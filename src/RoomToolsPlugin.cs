@@ -1,15 +1,18 @@
 using System.Collections.Generic;
-using System.Globalization;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
+using Photon.Realtime;
 using RoomTools.Features.Players;
+using RoomTools.Features.Rooms;
+using RoomTools.Features.Saves;
 using RoomTools.Features.Settings;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using VisualElement = UnityEngine.UIElements.VisualElement;
 
 namespace RoomTools;
 
@@ -21,12 +24,22 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private Harmony? harmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
+    private ConfigEntry<string> languagePreference = null!;
+    private ConfigEntry<int> interfaceScale = null!;
+    private string currentLanguage = string.Empty;
     private PlayersPage playersPage = null!;
+    private ReviveRules reviveRules = null!;
+    private RoomPage roomPage = null!;
+    private SavesPage savesPage = null!;
+    private LoadingPanel loadingPanel = null!;
+    private readonly LoadingStatus loadingStatus = new();
+    private Room? activeRoom;
     private SettingsPage settingsPage = null!;
     private MenuPage? menuPage;
-    private MenuPage? openedPause;
     private float nextRefresh;
+    private float nextRoomCheck;
     private bool wasCursorVisible;
+    private CursorLockMode previousCursorLock;
 
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
     private MouseDiagnostics? mouseDiagnostics;
@@ -36,22 +49,51 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         toggleShortcut = Config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
             "Keyboard shortcut to open or close RoomTools.");
-        string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        languagePreference = Config.Bind("Interface", "Language", "auto", new ConfigDescription(
+            "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
+        interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
+            "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
+        reviveRules = new ReviveRules(Config);
+        BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
+        NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && settingsPage.IsCapturing;
+        NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
+        SceneManager.activeSceneChanged += OnSceneChanged;
+        harmony = new Harmony(PluginId);
+        harmony.PatchAll(typeof(RoomToolsPlugin).Assembly);
+        Logger.LogInfo("RoomTools player list initialized.");
+    }
+
+    private void BuildWindow(string language)
+    {
+        var layout = window?.Layout;
+        int roomTab = roomPage?.Tabs.Selected ?? 0;
+        bool reopen = window?.IsOpen == true;
+        window?.Close();
+        window?.Dispose();
+        currentLanguage = language;
         var text = new UiText(language);
-        playersPage = new PlayersPage(text);
-        settingsPage = new SettingsPage(text, toggleShortcut);
-        window = new RoomToolsWindow(transform, text["close"], text["players"], text["settings"], playersPage, settingsPage);
+        playersPage = new PlayersPage(text, RevivePlayer,
+            player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
+            player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
+            CopyPlayerOutfit);
+        settingsPage = new SettingsPage(text, toggleShortcut, languagePreference, interfaceScale, percent => window?.SetScale(percent));
+        savesPage = new SavesPage(text, Logger, () => window?.Close());
+        roomPage = new RoomPage(text, Logger, savesPage);
+        roomPage.Tabs.Select(roomTab);
+        var round = new VisualElement();
+        round.Add(UiStyle.MakePageTitle(text["round"]));
+        loadingPanel = new LoadingPanel(text);
+        window = new RoomToolsWindow(transform, text["close"], loadingPanel, layout, interfaceScale.Value,
+            (text["room"], roomPage), (text["players"], playersPage), (text["round"], round),
+            (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
 #endif
         window.Closed += OnWindowClosed;
         NativeMenu.Window = window;
-        NativeMenu.IsCapturingShortcut = () => window.IsOpen && settingsPage.IsCapturing;
-        SceneManager.activeSceneChanged += OnSceneChanged;
-        harmony = new Harmony(PluginId);
-        harmony.PatchAll(typeof(RoomToolsPlugin).Assembly);
-        Logger.LogInfo("RoomTools player list initialized.");
+        if (reopen)
+            OpenWindow();
     }
 
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
@@ -67,17 +109,47 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (window == null)
             return;
 
-        var page = NativeMenu.GetAvailablePage();
-        if (menuPage != page)
+        var room = RoomControls.CurrentRoom;
+        if (room != activeRoom)
+        {
+            activeRoom = room;
+            playersPage.ClearSelection();
+            playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
+            roomPage.Tabs.Select(0);
+            if (room != null)
+                window.ShowPage(0);
+            nextRoomCheck = nextRefresh = 0;
+        }
+
+        float now = Time.unscaledTime;
+        if (now >= nextRoomCheck)
+        {
+            nextRoomCheck = now + 0.5f;
+            string language = UiText.ResolveLanguage(languagePreference.Value);
+            if (language != currentLanguage)
+                BuildWindow(language);
+            loadingStatus.Refresh(RoomControls.HostRoom, now);
+            loadingPanel.Refresh(loadingStatus);
+            if (window.IsOpen)
+            {
+                roomPage.Refresh(room);
+                roomPage.RefreshLoading(loadingStatus);
+                window.SetRoomStatus(roomPage.StatusText);
+            }
+        }
+
+        var page = NativeMenu.GetCurrentPage();
+        if (window.IsOpen && (menuPage != page
+            || (NativeMenu.OwnsGameplayInput ? !NativeMenu.CanOpenInRun() : !NativeMenu.IsAvailablePage(page))))
             window.Close();
         menuPage = page;
 
         bool capturedInput = window.IsOpen && settingsPage.PollCapture();
-        if (!capturedInput && toggleShortcut.Value.IsDown())
+        if (!capturedInput && !window.IsEditingText && toggleShortcut.Value.IsDown())
         {
             if (window.IsOpen)
                 window.Close();
-            else if (NativeMenu.LastCloseFrame != Time.frameCount && SemiFunc.NoTextInputsActive())
+            else if (CanOpenWindow(page))
                 OpenWindow();
         }
 
@@ -95,45 +167,115 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (Time.unscaledTime < nextRefresh)
             return;
 
+        RefreshPlayers();
+    }
+
+    private void RefreshPlayers()
+    {
         nextRefresh = Time.unscaledTime + 0.5f;
-        if (menuPage!.menuPageIndex == MenuPageIndex.Main)
+        if (menuPage && menuPage.menuPageIndex == MenuPageIndex.Main)
             roster.Clear();
         else
             PlayerRoster.ReadInto(roster);
         playersPage.SetPlayers(roster);
     }
 
+    private ReviveResult RevivePlayer(PlayerSummary player)
+    {
+        if (RoomControls.CurrentRoom != activeRoom)
+            return ReviveResult.PlayerUnavailable;
+
+        nextRefresh = 0;
+        try
+        {
+            var result = PlayerRoster.TryRevive(player, reviveRules.Health);
+            Logger.LogInfo($"Manual revive actor={player.ActorNumber}, avatar={player.AvatarId}, configuredHP={reviveRules.Health}, result={result}.");
+            return result;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogError($"Revive actor={player.ActorNumber}, avatar={player.AvatarId} failed: {error}");
+            return ReviveResult.Unconfirmed;
+        }
+    }
+
+    private bool ApplyPlayerAction(PlayerSummary player, string action, System.Func<PlayerSummary, bool> apply)
+    {
+        if (RoomControls.CurrentRoom != activeRoom)
+            return false;
+
+        nextRefresh = 0;
+        try
+        {
+            bool dispatched = apply(player);
+            Logger.LogInfo($"Player action={action}, actor={player.ActorNumber}, dispatched={dispatched}.");
+            return dispatched;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogError($"Player action={action}, actor={player.ActorNumber} failed: {error}");
+            return false;
+        }
+    }
+
+    private (bool Changed, int Items, int Skipped)? CopyPlayerOutfit(PlayerSummary player)
+    {
+        if (RoomControls.CurrentRoom != activeRoom)
+            return null;
+
+        try
+        {
+            var result = PlayerOutfit.TryCopy(player);
+            Logger.LogInfo(result is { } outfit
+                ? $"Copy outfit actor={player.ActorNumber}, changed={outfit.Changed}, equipped={outfit.Items}, skipped={outfit.Skipped}."
+                : $"Copy outfit actor={player.ActorNumber}: could not confirm local outfit.");
+            return result;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogError($"Copy outfit actor={player.ActorNumber} failed: {error}");
+            return null;
+        }
+    }
+
+    private bool IsOpeningShortcut() => window?.IsOpen == false && toggleShortcut.Value.IsDown()
+        && CanOpenWindow(NativeMenu.GetCurrentPage());
+
+    private static bool CanOpenWindow(MenuPage? page) => NativeMenu.LastCloseFrame != Time.frameCount
+        && (NativeMenu.IsAvailablePage(page) || NativeMenu.CanOpenInRun()) && SemiFunc.NoTextInputsActive();
+
     private void OpenWindow()
     {
-        if (!menuPage)
-        {
-            openedPause = NativeMenu.TryOpenPause();
-            if (!openedPause)
-                return;
-            menuPage = openedPause;
-        }
-
         settingsPage.Refresh();
+        roomPage.Refresh(RoomControls.CurrentRoom);
+        roomPage.RefreshLoading(loadingStatus);
         wasCursorVisible = Cursor.visible;
-        window!.Open();
-        Logger.LogDebug($"RoomTools opened from {menuPage.menuPageIndex}.");
+        previousCursorLock = Cursor.lockState;
+        NativeMenu.OwnsGameplayInput = !menuPage;
+        window!.SetRoomStatus(roomPage.StatusText);
+        window.Open();
+        Logger.LogDebug($"RoomTools opened from {(menuPage ? menuPage.menuPageIndex.ToString() : "gameplay")}.");
     }
 
     private void OnWindowClosed()
     {
-        NativeMenu.RestoreGameCursor(wasCursorVisible);
+        settingsPage.FinishScaleDrag();
+        playersPage.HideKickConfirmation();
+        roomPage.ResetConfirmation();
+        savesPage.ResetConfirmation();
+        NativeMenu.OwnsGameplayInput = false;
+        NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
         settingsPage.Refresh();
         NativeMenu.LastCloseFrame = Time.frameCount;
         nextRefresh = 0;
-        if (openedPause is { } page)
-            NativeMenu.ClosePauseIfCurrent(page);
-        openedPause = null;
     }
 
     private void OnSceneChanged(Scene previous, Scene current)
     {
         menuPage = null;
-        openedPause = null;
+        playersPage.ClearSelection();
+        roster.Clear();
+        playersPage.SetPlayers(roster);
         window?.Close();
     }
 
@@ -147,6 +289,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             NativeMenu.Window = null;
             NativeMenu.IsCapturingShortcut = null;
+            NativeMenu.IsOpeningShortcut = null;
         }
     }
 }

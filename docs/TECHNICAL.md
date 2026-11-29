@@ -7,7 +7,7 @@
 - `src/RoomToolsPlugin.cs` 负责插件启动、关闭和界面刷新。
 - `src/Game/` 放原版菜单接入、Harmony 补丁和玩家数据读取。
 - `src/UI/` 放共用窗口、拖动、调整尺寸和基础样式。
-- `src/Features/Players/` 放玩家页和它使用的数据。后续房间、升级和存档各用自己的功能目录，共用同一套窗口。
+- `src/Features/` 按玩家、房间、对局、存档和设置组织，各模块共用同一套窗口。
 - `src/Localization/` 放界面文案和语言选择逻辑。
 
 ## 插件与游戏接口
@@ -18,16 +18,17 @@
 
 ## 游戏内界面
 
-- **首选 Unity UI Toolkit，先过游戏内验证。** 用 UXML 编排界面、USS 统一样式、C# 连接状态和动作。列表复用 `ListView` 行模板。房间、玩家、升级和存档页共用样式与组件，窗口调整宽度时由布局规则重排。Unity 6.3 的玩家运行时支持这些能力，本机游戏程序集也包含 `UIDocument`、`PanelSettings` 和 `ListView` 公共类型。 [Unity 界面系统](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/ui-system-compare) · [UI Toolkit 运行时](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui)
+- 游戏内界面使用 Unity UI Toolkit。当前由 C# 构建界面元素，共用窗口、样式和控件。窗口宽度变化时页面重新排版。 [UI Toolkit 运行时](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui)
 - 先在游戏里验证一页玩家列表，覆盖 UI 资源加载、原版暂停菜单的输入焦点、中文输入、窗口移动与调整大小、切场景重开和关闭后恢复输入。若资源或输入接入无法稳定工作，采用已有 R.E.P.O. 模组先例的 **uGUI + TextMeshPro**。 [Unity 运行时输入](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui/uie-render-runtime-ui/uie-runtime-event-system) · [Imperium Repo 发布包分析](https://old.thunderstore.io/c/repo/p/giosuel/Imperium_Repo/source/)
-- 统一窗口、列表、滑条和确认弹窗。标题栏移动窗口，角落调整宽高，切页保留位置与尺寸。宽窗口使用列表和详情两栏，缩窄时重排，正文单独滚动。低频细节在当前页展开。
+- 标题栏移动窗口，角落调整宽高，切页保留位置与尺寸。一级菜单在左侧，子标签在右侧顶部。玩家名单独立滚动，操作区在宽窗位于右侧，在窄窗移至上方。 [界面评审稿](DESIGN.md)
+- 存档使用 Unity `ListView` 提供固定行高、滚动和行复用。表格按存档、关卡、保存日期和备份数量分列。 [Carbon 数据表](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines)
 - 界面读取当前状态并提交操作。简中和英文用文本键与资源表，支持跟随游戏语言。日志保存事件与参数，打开时按当前语言显示。
 
 ## 功能组织与数据
 
-- 同一个项目内按房间、玩家、对局、存档组织功能。页面调用对应功能入口，房主端统一检查权限、目标和当前阶段。游戏适配集中处理版本差异。
+- 同一个项目内按功能模块组织。页面调用对应入口，由游戏适配核对目标和当前阶段。每个功能在实施与联机验证时确认房主、管理员和普通玩家的操作权限及客户端要求，按实际支持开放入口。
 - 沿用游戏的联机流程。共享升级由房主维护当前团队值，购买、手动修改、晚加入和重进沿用同一套规则。按目标值补齐，重试时同一操作只生效一次。
-- 用 BepInEx 保存界面偏好，用本地 JSON 保存封禁、授权和操作记录。游戏存档沿用原版格式，备份、恢复和删除统一走存档功能入口。
+- 用 BepInEx 保存界面偏好。目标设计中，大厅封禁跟随当前房间会话，永久封禁和持久授权保存在本地。存档沿用原版格式，区分团灭触发的自动删档与房主在存档页确认的手动删除。 [功能与界面评审稿](DESIGN.md)
 - 参考模组按功能逐项研究。复用代码时记录来源、提交和许可证。现有布局和扩展范围见功能清单。 [FEATURES.md](FEATURES.md)
 
 ## 开工顺序
@@ -51,8 +52,16 @@
 </Project>
 ```
 
-游戏内验证时，把 Release 生成的 `bin/Release/netstandard2.1/RoomTools.dll` 放入独立 Gale 测试配置的 `BepInEx/plugins`。用该配置启动游戏，在游戏主菜单、房主大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。检查名单刷新、拖动、调整尺寸、滚动和关闭后恢复原版输入。
+游戏内验证使用独立 Gale 测试配置。通过 ScriptEngine 热重载时，将 Release 生成的 `RoomTools.dll` 和 `RoomTools.pdb` 放到 `BepInEx/scripts`，在游戏内按 `F6`。常规 BepInEx 加载使用 `BepInEx/plugins`。同一配置只从一个目录加载 RoomTools。
 
-在 RoomTools 的「设置」中点击「开关 RoomTools」右侧的当前按键，再按下新键。按 `Esc` 取消录入。修改立即生效并保存到 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg` 中的 `[Input] / ToggleMenu`。
+在游戏主菜单、联机大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。「设置 → 面板快捷键」可改绑，按 `Esc` 取消录入。「界面大小」支持 70%–125% 实时缩放。偏好保存在 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg`。
 
 鼠标在窗口内时，点击和滚轮由 RoomTools 处理。可直接点击窗口外的原版菜单。在窗口内按下鼠标后，即使拖出窗口，松手也由 RoomTools 处理。验证时将窗口拖到原版按钮上，分别点击窗口内外，并拖动右下角到窗口外再松手。
+
+## 当前联机功能
+
+- 自动复活原型暂不运行，界面归入后续的「对局 → 规则」。进行中的关卡仍可手动复活，额外血量由原版治疗接口发给玩家，受最大血量限制。
+- 「房间」显示在线房间的人数、阶段和加入状态。Steam 邀请复用游戏的 `SteamLobbyManager.OpenSteamOverlayToInvite`，打开当前 Steam 大厅的房间邀请窗口。地图切换原型使用原版 `ChangeLevel`，留到对局模块接入。
+- 关卡加载超过 3 秒时，房主可看到已确认生成的人数与仍在等待的玩家。提示依据游戏收到的阶段确认，超时原因未知时明确显示未知。
+
+联机时核对房间设置、Steam 邀请、指定地图和撤离点的原版客机表现。用测试档确认删除后档位移出列表，并分别验收单人和联机读档。功能进度与后续核对点见 [FEATURES.md](FEATURES.md)。

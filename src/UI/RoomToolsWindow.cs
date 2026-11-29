@@ -11,24 +11,42 @@ internal sealed class RoomToolsWindow : IDisposable
 {
     private readonly GameObject documentObject;
     private readonly PanelSettings panelSettings;
+    private readonly ThemeStyleSheet theme;
     private readonly FontAsset? font;
     private readonly VisualElement root;
     private readonly VisualElement panel;
     private readonly Button close;
+    private readonly ScrollView navigation;
+    private readonly VisualElement body;
+    private readonly (Button Button, VisualElement Page)[] routes;
+    private readonly Label roomStatus;
     private Vector2 position;
-    private Vector2 size = new(600, 440);
+    private Vector2 size = new(1080, 660);
+    private Vector2 visibleSize;
     private bool positioned;
     private int mouseSampleFrame = -1;
     private int buttonsPressedInWindow;
     private bool blocksMouseThisFrame;
 
-    public RoomToolsWindow(Transform parent, string closeCaption, string playersCaption,
-        string settingsCaption, VisualElement players, VisualElement settings)
+    public RoomToolsWindow(Transform parent, string closeCaption, VisualElement loading,
+        (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
+        params (string Caption, VisualElement Page)[] pages)
     {
+        if (layout is { } previous)
+        {
+            position = previous.Position;
+            size = previous.Size;
+            positioned = true;
+        }
+
         panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
         panelSettings.name = "RoomTools";
+        // Runtime dropdowns locate their popup host through the attached theme.
+        theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+        panelSettings.themeStyleSheet = theme;
         panelSettings.sortingOrder = 1000;
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+        panelSettings.scale = scalePercent / 100f;
         panelSettings.referenceResolution = new Vector2Int(1600, 900);
         panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
         panelSettings.match = 1f;
@@ -47,7 +65,8 @@ internal sealed class RoomToolsWindow : IDisposable
         if (font != null)
             root.style.unityFontDefinition = FontDefinition.FromSDFFont(font);
         root.style.color = Ink;
-        root.style.fontSize = 16;
+        root.style.fontSize = BodyText;
+        root.Add(loading);
 
         panel = new VisualElement();
         panel.style.position = Position.Absolute;
@@ -61,14 +80,16 @@ internal sealed class RoomToolsWindow : IDisposable
         header.style.flexDirection = FlexDirection.Row;
         header.style.alignItems = Align.Center;
         header.style.justifyContent = Justify.SpaceBetween;
-        header.style.height = 52;
+        header.style.height = 50;
         header.style.flexShrink = 0;
-        header.style.paddingLeft = 22;
-        header.style.paddingRight = 16;
+        header.style.paddingLeft = 16;
+        header.style.paddingRight = 12;
         header.style.backgroundColor = Surface;
+        header.style.borderBottomWidth = 1;
+        header.style.borderBottomColor = Divider;
         panel.Add(header);
 
-        var brand = MakeLabel("RoomTools", 18, Ink);
+        var brand = MakeLabel("RoomTools", 16, Ink);
         header.Add(brand);
         close = MakeButton(closeCaption, Close, Surface, Muted);
         close.name = "close-window";
@@ -76,37 +97,61 @@ internal sealed class RoomToolsWindow : IDisposable
         header.Add(close);
         EnableDrag(header, resize: false);
 
-        var navigation = new VisualElement();
-        navigation.style.flexDirection = FlexDirection.Row;
-        navigation.style.alignItems = Align.Center;
-        navigation.style.height = 44;
-        navigation.style.flexShrink = 0;
-        navigation.style.paddingLeft = 22;
-        navigation.style.backgroundColor = Surface;
-        navigation.style.borderBottomWidth = 1;
-        navigation.style.borderBottomColor = Divider;
-        panel.Add(navigation);
+        var workspace = new VisualElement();
+        workspace.style.flexGrow = 1;
+        workspace.style.flexDirection = FlexDirection.Row;
+        workspace.style.minHeight = 0;
+        workspace.style.alignItems = Align.Stretch;
+        panel.Add(workspace);
 
-        var body = new VisualElement();
-        var playersTab = MakeButton(playersCaption, null, AccentBackground, Accent);
-        var settingsTab = MakeButton(settingsCaption, null, Surface, Muted);
-        playersTab.name = "players-tab";
-        settingsTab.name = "settings-tab";
-        playersTab.style.marginRight = 6;
-        navigation.Add(playersTab);
-        navigation.Add(settingsTab);
-        playersTab.clicked += () => ShowPage(players);
-        settingsTab.clicked += () => ShowPage(settings);
+        navigation = MakeScrollView();
+        navigation.style.flexGrow = 0;
+        navigation.style.flexShrink = 0;
+        navigation.style.width = 152;
+        navigation.style.backgroundColor = SidebarBackground;
+        navigation.style.borderRightWidth = 1;
+        navigation.style.borderRightColor = Divider;
+        navigation.contentContainer.style.paddingLeft = navigation.contentContainer.style.paddingRight = 8;
+        navigation.contentContainer.style.paddingTop = navigation.contentContainer.style.paddingBottom = 12;
+        workspace.Add(navigation);
+
+        body = new VisualElement();
+        routes = new (Button, VisualElement)[pages.Length];
+        for (int index = 0; index < pages.Length; index++)
+        {
+            int tabIndex = index;
+            var tab = MakeButton(pages[index].Caption, () => ShowPage(tabIndex), WindowBackground, Muted);
+            Outline(tab);
+            tab.style.height = 36;
+            tab.style.marginBottom = 6;
+            tab.style.unityTextAlign = TextAnchor.MiddleLeft;
+            tab.tooltip = pages[index].Caption;
+            navigation.Add(tab);
+            routes[index] = (tab, pages[index].Page);
+        }
 
         body.style.flexGrow = 1;
-        body.style.paddingLeft = 22;
-        body.style.paddingRight = 22;
-        body.style.paddingTop = 16;
-        body.style.paddingBottom = 22;
-        panel.Add(body);
-        body.Add(players);
+        body.style.minHeight = 0;
+        body.style.minWidth = 0;
+        body.style.paddingLeft = body.style.paddingRight = 16;
+        body.style.paddingTop = 14;
+        body.style.paddingBottom = 12;
+        workspace.Add(body);
+        ShowPage(layout?.Page ?? 0);
 
-        var resizeGrip = MakeLabel("◢", 16, Muted);
+        roomStatus = MakeLabel(string.Empty, SmallText, Muted);
+        Truncate(roomStatus);
+        roomStatus.style.height = 30;
+        roomStatus.style.paddingLeft = 16;
+        roomStatus.style.paddingRight = 28;
+        roomStatus.style.unityTextAlign = TextAnchor.MiddleLeft;
+        roomStatus.style.flexShrink = 0;
+        roomStatus.style.backgroundColor = Surface;
+        roomStatus.style.borderTopWidth = 1;
+        roomStatus.style.borderTopColor = Divider;
+        panel.Add(roomStatus);
+
+        var resizeGrip = MakeLabel("◢", SectionTitle, Muted);
         resizeGrip.name = "resize-window";
         resizeGrip.pickingMode = PickingMode.Position;
         resizeGrip.style.unityTextAlign = TextAnchor.LowerRight;
@@ -120,24 +165,51 @@ internal sealed class RoomToolsWindow : IDisposable
 
         root.RegisterCallback<GeometryChangedEvent>(_ => Arrange());
         panel.style.display = DisplayStyle.None;
+    }
 
-        void ShowPage(VisualElement page)
+    internal void ShowPage(int selected)
+    {
+        var page = routes[selected].Page;
+        if (page.parent == body)
+            return;
+
+        currentPage = selected;
+        for (int index = 0; index < routes.Length; index++)
         {
-            if (page.parent == body)
-                return;
-
-            bool showingSettings = page == settings;
-            playersTab.style.backgroundColor = showingSettings ? Surface : AccentBackground;
-            playersTab.style.color = showingSettings ? Muted : Accent;
-            settingsTab.style.backgroundColor = showingSettings ? AccentBackground : Surface;
-            settingsTab.style.color = showingSettings ? Accent : Muted;
-            body.Clear();
-            body.Add(page);
+            var button = routes[index].Button;
+            bool active = index == selected;
+            button.style.color = active ? Accent : Muted;
+            SetButtonSelected(button, active, WindowBackground);
         }
+        body.Clear();
+        body.Add(page);
     }
 
     public bool IsOpen { get; private set; }
     public event Action? Closed;
+    private int currentPage;
+    internal (Vector2 Position, Vector2 Size, int Page)? Layout =>
+        positioned ? (position, size, currentPage) : null;
+
+    internal bool IsEditingText => root.focusController?.focusedElement is VisualElement focus
+        && (focus is TextField || focus.GetFirstAncestorOfType<TextField>() != null);
+
+    internal void SetRoomStatus(string status) => roomStatus.text = status;
+
+    internal void SetScale(int percent)
+    {
+        float nextScale = percent / 100f;
+        if (nextScale == panelSettings.scale)
+            return;
+
+        if (positioned)
+        {
+            Vector2 center = position + visibleSize / 2;
+            position = center * (panelSettings.scale / nextScale) - size / 2;
+        }
+        // The root geometry callback clamps the window once the panel has rescaled.
+        panelSettings.scale = nextScale;
+    }
 
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
     internal VisualElement DiagnosticRoot => root;
@@ -157,7 +229,8 @@ internal sealed class RoomToolsWindow : IDisposable
             return;
 
         IsOpen = false;
-        close.Blur();
+        root.focusController?.focusedElement?.Blur();
+        root.panel?.visualTree.Q(className: GenericDropdownMenu.ussClassName)?.RemoveFromHierarchy();
         panel.style.display = DisplayStyle.None;
         Closed?.Invoke();
     }
@@ -177,7 +250,8 @@ internal sealed class RoomToolsWindow : IDisposable
         {
             Vector2 mouse = Input.mousePosition;
             Vector2 pointer = RuntimePanelUtils.ScreenToPanel(runtimePanel, new Vector2(mouse.x, Screen.height - mouse.y));
-            pointerInside = panel.worldBound.Contains(pointer);
+            var dropdown = runtimePanel.visualTree.Q(className: GenericDropdownMenu.containerOuterUssClassName);
+            pointerInside = panel.worldBound.Contains(pointer) || dropdown?.worldBound.Contains(pointer) == true;
         }
 
         // Game code may read input before UI Toolkit dispatches the corresponding pointer event.
@@ -204,19 +278,20 @@ internal sealed class RoomToolsWindow : IDisposable
         if (float.IsNaN(availableWidth) || float.IsNaN(availableHeight) || availableWidth <= 0 || availableHeight <= 0)
             return;
 
-        size.x = Mathf.Clamp(size.x, Mathf.Min(340, availableWidth), availableWidth);
-        size.y = Mathf.Clamp(size.y, Mathf.Min(230, availableHeight), availableHeight);
+        visibleSize.x = Mathf.Clamp(size.x, Mathf.Min(400, availableWidth), availableWidth);
+        visibleSize.y = Mathf.Clamp(size.y, Mathf.Min(330, availableHeight), availableHeight);
         if (!positioned)
         {
-            position = new Vector2((availableWidth - size.x) / 2, (availableHeight - size.y) / 2);
+            position = new Vector2((availableWidth - visibleSize.x) / 2, (availableHeight - visibleSize.y) / 2);
             positioned = true;
         }
-        position.x = Mathf.Clamp(position.x, 0, availableWidth - size.x);
-        position.y = Mathf.Clamp(position.y, 0, availableHeight - size.y);
+        position.x = Mathf.Clamp(position.x, 0, availableWidth - visibleSize.x);
+        position.y = Mathf.Clamp(position.y, 0, availableHeight - visibleSize.y);
         panel.style.left = position.x;
         panel.style.top = position.y;
-        panel.style.width = size.x;
-        panel.style.height = size.y;
+        panel.style.width = visibleSize.x;
+        panel.style.height = visibleSize.y;
+        navigation.style.width = visibleSize.x < 600 ? 112 : 152;
     }
 
     private void EnableDrag(VisualElement handle, bool resize)
@@ -228,7 +303,7 @@ internal sealed class RoomToolsWindow : IDisposable
             if (evt.button != 0 || evt.target == close)
                 return;
             startPointer = evt.position;
-            startValue = resize ? size : position;
+            startValue = resize ? visibleSize : position;
             handle.CapturePointer(evt.pointerId);
             evt.StopPropagation();
         });
@@ -239,8 +314,8 @@ internal sealed class RoomToolsWindow : IDisposable
             Vector2 updated = startValue + (Vector2)evt.position - startPointer;
             if (resize)
             {
-                size.x = Mathf.Min(updated.x, root.layout.width - position.x);
-                size.y = Mathf.Min(updated.y, root.layout.height - position.y);
+                size.x = Mathf.Clamp(updated.x, 400, Mathf.Max(400, root.layout.width - position.x));
+                size.y = Mathf.Clamp(updated.y, 330, Mathf.Max(330, root.layout.height - position.y));
             }
             else
             {
@@ -264,6 +339,7 @@ internal sealed class RoomToolsWindow : IDisposable
         documentObject.SetActive(false);
         Object.Destroy(documentObject);
         Object.Destroy(panelSettings);
+        Object.Destroy(theme);
         if (font)
             Object.Destroy(font);
     }

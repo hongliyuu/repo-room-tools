@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -6,13 +7,22 @@ namespace RoomTools.UI;
 
 internal static class UiStyle
 {
-    internal static readonly Color Ink = new Color32(24, 34, 48, 255);
-    internal static readonly Color Muted = new Color32(87, 102, 123, 255);
+    private const string SelectedClass = "roomtools-selected";
+    internal const int SmallText = 11;
+    internal const int BodyText = 12;
+    internal const int SectionTitle = 15;
+    internal const int PageTitle = 20;
+    internal static readonly Color Ink = new Color32(23, 35, 32, 255);
+    internal static readonly Color Muted = new Color32(81, 101, 95, 255);
     internal static readonly Color Surface = new Color32(255, 255, 255, 255);
-    internal static readonly Color WindowBackground = new Color32(249, 250, 252, 255);
-    internal static readonly Color Accent = new Color32(36, 74, 163, 255);
-    internal static readonly Color AccentBackground = new Color32(234, 241, 255, 255);
-    internal static readonly Color Divider = new Color32(222, 228, 237, 255);
+    internal static readonly Color WindowBackground = new Color32(245, 248, 246, 255);
+    internal static readonly Color SidebarBackground = new Color32(237, 243, 239, 255);
+    internal static readonly Color Accent = new Color32(0, 107, 87, 255);
+    internal static readonly Color AccentBackground = new Color32(224, 244, 235, 255);
+    internal static readonly Color Divider = new Color32(219, 229, 224, 255);
+    internal static readonly Color Positive = new Color32(17, 105, 81, 255);
+    internal static readonly Color Danger = new Color32(155, 42, 52, 255);
+    internal static readonly Color DangerBackground = new Color32(255, 239, 240, 255);
 
     internal static Label MakeLabel(string value, int size, Color color)
     {
@@ -22,19 +32,199 @@ internal static class UiStyle
         return label;
     }
 
+    internal static Label MakeHeading(string caption, int size = SectionTitle)
+    {
+        var heading = MakeLabel(caption, size, Ink);
+        heading.style.marginBottom = 8;
+        heading.style.whiteSpace = WhiteSpace.Normal;
+        return heading;
+    }
+
+    internal static Label MakePageTitle(string caption)
+    {
+        var title = MakeHeading(caption, PageTitle);
+        title.style.flexShrink = 0;
+        title.style.marginBottom = 12;
+        return title;
+    }
+
+    internal static VisualElement MakeActionRow()
+    {
+        var row = new VisualElement();
+        row.style.flexDirection = FlexDirection.Row;
+        row.style.flexWrap = Wrap.Wrap;
+        row.style.alignItems = Align.Center;
+        return row;
+    }
+
+    internal static VisualElement MakeControlRow(VisualElement parent, string caption, bool first = false)
+    {
+        var row = MakeActionRow();
+        row.style.justifyContent = Justify.SpaceBetween;
+        row.style.minHeight = 44;
+        row.style.flexShrink = 0;
+        row.style.paddingTop = row.style.paddingBottom = 5;
+        row.style.borderTopWidth = first ? 0 : 1;
+        row.style.borderTopColor = Divider;
+        var label = MakeLabel(caption, BodyText, Ink);
+        Truncate(label);
+        label.style.flexShrink = 0;
+        label.style.maxWidth = Length.Percent(100);
+        label.style.paddingRight = 12;
+        label.tooltip = caption;
+        row.Add(label);
+        parent.Add(row);
+        return row;
+    }
+
+    internal static DropdownField MakeDropdown(List<string> choices, int index, int width)
+    {
+        var field = new DropdownField(null, choices, index);
+        field.style.width = width;
+        field.style.maxWidth = Length.Percent(100);
+        field.style.height = 32;
+        field.style.flexShrink = 0;
+        field.style.fontSize = BodyText;
+        field.labelElement.style.display = DisplayStyle.None;
+        var input = field.Q(className: DropdownField.inputUssClassName);
+        if (input != null)
+        {
+            Outline(input);
+            Round(input, 6);
+            input.style.height = 32;
+            input.style.flexDirection = FlexDirection.Row;
+            input.style.alignItems = Align.Center;
+            input.style.paddingLeft = input.style.paddingRight = 10;
+            input.style.backgroundColor = Surface;
+            if (input.Q<TextElement>() is { } caption)
+            {
+                Truncate(caption);
+                caption.style.flexGrow = 1;
+            }
+            var arrow = input.Q(className: BasePopupField<string, string>.arrowUssClassName);
+            if (arrow != null)
+            {
+                arrow.Add(MakeLabel("▾", BodyText, Muted));
+                arrow.style.flexShrink = 0;
+            }
+        }
+
+        field.RegisterCallback<PointerUpEvent>(_ => StyleAfterOpen(), TrickleDown.TrickleDown);
+        field.RegisterCallback<PointerDownEvent>(_ => StyleAfterOpen(), TrickleDown.TrickleDown);
+        field.RegisterCallback<NavigationSubmitEvent>(_ => StyleAfterOpen(), TrickleDown.TrickleDown);
+        return field;
+
+        void StyleAfterOpen() => field.schedule.Execute(() => field.schedule.Execute(StyleMenu));
+
+        void StyleMenu()
+        {
+            var popup = field.panel?.visualTree.Q<ScrollView>(className: GenericDropdownMenu.containerInnerUssClassName);
+            if (popup == null)
+                return;
+            if (popup.ClassListContains("roomtools-styled-menu"))
+                return;
+            popup.AddToClassList("roomtools-styled-menu");
+            StyleScrollView(popup);
+            popup.style.backgroundColor = Surface;
+            popup.parent.style.position = Position.Absolute;
+            var menu = popup.parent.parent;
+            menu.style.position = Position.Absolute;
+            Outline(popup);
+            Round(popup, 6);
+            popup.Query(className: GenericDropdownMenu.itemUssClassName).ForEach(item =>
+            {
+                item.style.minHeight = 30;
+                item.style.paddingLeft = item.style.paddingRight = 8;
+                item.style.justifyContent = Justify.Center;
+                if (item.Q<Label>() is { } label)
+                {
+                    Truncate(label);
+                    label.style.color = Ink;
+                    label.style.fontSize = BodyText;
+                    label.tooltip = label.text;
+                    label.style.unityFontDefinition = field.resolvedStyle.unityFontDefinition;
+                    label.enableRichText = false;
+                }
+                item.RegisterCallback<PointerEnterEvent>(_ => item.style.backgroundColor = AccentBackground);
+                item.RegisterCallback<PointerLeaveEvent>(_ => item.style.backgroundColor = Surface);
+            });
+        }
+    }
+
+    internal static void Truncate(TextElement element)
+    {
+        element.style.minWidth = 0;
+        element.style.overflow = Overflow.Hidden;
+        element.style.whiteSpace = WhiteSpace.NoWrap;
+        element.style.textOverflow = TextOverflow.Ellipsis;
+    }
+
     internal static Button MakeButton(string caption, Action? action, Color background, Color foreground)
     {
-        var button = new Button(action) { text = caption };
+        var button = new Button(action) { text = caption, enableRichText = false };
         button.style.backgroundColor = background;
         button.style.color = foreground;
-        button.style.fontSize = 14;
+        button.style.fontSize = BodyText;
         button.style.height = 32;
         button.style.minWidth = 60;
         button.style.paddingLeft = 12;
         button.style.paddingRight = 12;
+        button.style.whiteSpace = WhiteSpace.NoWrap;
         button.style.unityTextAlign = TextAnchor.MiddleCenter;
         Round(button, 6);
+        bool hovered = false;
+        button.RegisterCallback<PointerEnterEvent>(_ => UpdateHover(true));
+        button.RegisterCallback<PointerLeaveEvent>(_ => UpdateHover(false));
+        button.generateVisualContent += context =>
+        {
+            if (button.enabledInHierarchy && (hovered || button.ClassListContains(SelectedClass)))
+                DrawShadow(context.painter2D, button.layout.size);
+        };
         return button;
+
+        void UpdateHover(bool value)
+        {
+            hovered = value;
+            button.MarkDirtyRepaint();
+        }
+    }
+
+    internal static void SetButtonSelected(Button button, bool selected, Color? idle = null, Color? active = null)
+    {
+        button.EnableInClassList(SelectedClass, selected);
+        button.style.backgroundColor = selected ? active ?? Surface : idle ?? Color.clear;
+        button.MarkDirtyRepaint();
+    }
+
+    private static void DrawShadow(Painter2D painter, Vector2 size)
+    {
+        if (size.x < 14 || size.y < 14)
+            return;
+
+        for (int spread = 3; spread >= 1; spread--)
+        {
+            painter.fillColor = new Color(0.08f, 0.15f, 0.13f, 0.035f);
+            painter.BeginPath();
+            RoundedPath(-spread, 0, size.x + spread, size.y + spread + 1, 6 + spread);
+            RoundedPath(0, 0, size.x, size.y, 6);
+            painter.Fill(FillRule.OddEven);
+        }
+
+        void RoundedPath(float left, float top, float right, float bottom, float radius)
+        {
+            painter.MoveTo(new Vector2(left + radius, top));
+            painter.ArcTo(new Vector2(right, top), new Vector2(right, bottom), radius);
+            painter.ArcTo(new Vector2(right, bottom), new Vector2(left, bottom), radius);
+            painter.ArcTo(new Vector2(left, bottom), new Vector2(left, top), radius);
+            painter.ArcTo(new Vector2(left, top), new Vector2(right, top), radius);
+            painter.ClosePath();
+        }
+    }
+
+    internal static void SetControlEnabled(VisualElement control, bool enabled)
+    {
+        control.SetEnabled(enabled);
+        control.style.opacity = enabled ? 1 : 0.5f;
     }
 
     internal static void Outline(VisualElement element)
@@ -42,6 +232,106 @@ internal static class UiStyle
         var style = element.style;
         style.borderTopWidth = style.borderRightWidth = style.borderBottomWidth = style.borderLeftWidth = 1;
         style.borderTopColor = style.borderRightColor = style.borderBottomColor = style.borderLeftColor = Divider;
+    }
+
+    internal static VisualElement MakeCard()
+    {
+        var card = new VisualElement();
+        card.style.backgroundColor = Surface;
+        card.style.paddingLeft = card.style.paddingRight = 12;
+        card.style.paddingTop = card.style.paddingBottom = 10;
+        card.style.marginBottom = 8;
+        Round(card, 8);
+        Outline(card);
+        return card;
+    }
+
+    internal static void LimitWidth(VisualElement element, int width)
+    {
+        element.style.width = Length.Percent(100);
+        element.style.maxWidth = width;
+        element.style.alignSelf = Align.FlexStart;
+    }
+
+    internal static ScrollView MakeScrollView()
+    {
+        var scroll = new ScrollView(ScrollViewMode.Vertical);
+        StyleScrollView(scroll);
+        return scroll;
+    }
+
+    internal static void StyleScrollView(ScrollView scroll)
+    {
+        scroll.style.flexGrow = 1;
+        scroll.style.minHeight = 0;
+        scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+        scroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+        scroll.contentViewport.style.flexGrow = 1;
+        scroll.contentViewport.style.overflow = Overflow.Hidden;
+        scroll.contentViewport.parent.style.flexDirection = FlexDirection.Row;
+        scroll.contentViewport.parent.style.flexGrow = 1;
+        scroll.verticalScroller.style.width = 8;
+        scroll.verticalScroller.style.marginLeft = 5;
+        scroll.verticalScroller.style.backgroundColor = Divider;
+        scroll.verticalScroller.lowButton.style.display = DisplayStyle.None;
+        scroll.verticalScroller.highButton.style.display = DisplayStyle.None;
+        scroll.verticalScroller.slider.style.flexGrow = 1;
+        var thumb = scroll.verticalScroller.slider.Q(className: BaseSlider<float>.draggerUssClassName);
+        if (thumb != null)
+        {
+            thumb.style.width = 8;
+            thumb.style.backgroundColor = Muted;
+            Round(thumb, 4);
+        }
+    }
+
+    internal static SliderInt MakeNumberControl(string caption, int initialValue, int minimum, int maximum,
+        Action<int>? changed = null, string suffix = "")
+    {
+        var slider = new SliderInt(caption, minimum, maximum) { showInputField = false };
+        slider.style.fontSize = BodyText;
+        slider.style.marginTop = 8;
+        slider.style.flexDirection = FlexDirection.Column;
+        slider.labelElement.style.minWidth = 0;
+        slider.labelElement.style.marginBottom = 4;
+        var input = slider.Q(className: BaseField<int>.inputUssClassName);
+        if (input != null)
+            input.style.height = 24;
+        var tracker = slider.Q(className: BaseSlider<int>.trackerUssClassName);
+        if (tracker != null)
+        {
+            tracker.style.position = Position.Absolute;
+            tracker.style.left = tracker.style.right = 0;
+            tracker.style.top = 9;
+            tracker.style.height = 6;
+            tracker.style.backgroundColor = Divider;
+            Round(tracker, 3);
+        }
+        var thumb = slider.Q(className: BaseSlider<int>.draggerUssClassName);
+        if (thumb != null)
+        {
+            thumb.style.position = Position.Absolute;
+            thumb.style.top = 4;
+            thumb.style.width = thumb.style.height = 16;
+            thumb.style.backgroundColor = Accent;
+            Round(thumb, 8);
+        }
+        UpdateLabel(initialValue);
+        slider.SetValueWithoutNotify(initialValue);
+        slider.RegisterValueChangedCallback(evt => UpdateLabel(evt.newValue));
+        if (changed != null)
+        {
+            slider.RegisterCallback<PointerUpEvent>(_ => changed(slider.value), TrickleDown.TrickleDown);
+            slider.RegisterCallback<FocusOutEvent>(_ => changed(slider.value));
+            slider.RegisterCallback<KeyUpEvent>(_ => changed(slider.value));
+        }
+        return slider;
+
+        void UpdateLabel(int value)
+        {
+            string number = $"{value}{suffix}";
+            slider.label = string.IsNullOrEmpty(caption) ? number : $"{caption}  {number}";
+        }
     }
 
     internal static void Round(VisualElement element, int radius)

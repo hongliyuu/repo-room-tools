@@ -14,10 +14,54 @@ internal static class ModalInputPatches
         private static bool Prefix(InputKey __0, ref bool __result)
         {
             bool closesMenu = __0 is InputKey.Menu or InputKey.Back;
-            if (!NativeMenu.BlocksGameInput && !(closesMenu && NativeMenu.Window?.IsOpen == true))
+            if (!NativeMenu.BlocksGameInput && !(closesMenu
+                && (NativeMenu.Window?.IsOpen == true || NativeMenu.IsOpeningShortcut?.Invoke() == true)))
                 return true;
 
             __result = false;
+            return false;
+        }
+    }
+
+    [HarmonyPatch]
+    private static class GameplayFloatInput
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GetMovementX));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GetMovementY));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.VehicleThrottleGet));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.VehicleSteeringGet));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.VehicleGamepadLookGet));
+        }
+
+        private static bool Prefix(ref float __result)
+        {
+            if (!NativeMenu.OwnsGameplayInput)
+                return true;
+
+            __result = 0;
+            return false;
+        }
+    }
+
+    [HarmonyPatch]
+    private static class GameplayVectorInput
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GetMovement));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GamepadAimDeltaGet));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GetRawMouseDelta));
+            yield return AccessTools.DeclaredMethod(typeof(InputManager), nameof(InputManager.GrabCursorLookGet));
+        }
+
+        private static bool Prefix(ref Vector2 __result)
+        {
+            if (!NativeMenu.OwnsGameplayInput)
+                return true;
+
+            __result = Vector2.zero;
             return false;
         }
     }

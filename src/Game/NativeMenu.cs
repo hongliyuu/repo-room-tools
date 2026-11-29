@@ -12,42 +12,31 @@ internal static class NativeMenu
 
     internal static RoomToolsWindow? Window { get; set; }
     internal static Func<bool>? IsCapturingShortcut { get; set; }
+    internal static Func<bool>? IsOpeningShortcut { get; set; }
+    internal static bool OwnsGameplayInput { get; set; }
     internal static int LastCloseFrame { get; set; } = -1;
     internal static bool BlocksGameInput => LastCloseFrame == Time.frameCount
-        || Window?.BlocksMouseInput() == true || IsCapturingShortcut?.Invoke() == true;
+        || OwnsGameplayInput || Window?.BlocksMouseInput() == true || IsCapturingShortcut?.Invoke() == true;
 
-    internal static MenuPage? GetAvailablePage()
+    internal static MenuPage? GetCurrentPage() =>
+        MenuManager.instance ? CurrentPage(MenuManager.instance) : null;
+
+    internal static bool IsAvailablePage(MenuPage? page)
     {
-        var manager = MenuManager.instance;
-        var page = manager ? CurrentPage(manager) : null;
         if (!page || !page.isActiveAndEnabled)
-            return null;
+            return false;
 
         if (page.menuPageIndex == MenuPageIndex.Main)
-            return page;
+            return true;
 
-        return page.menuPageIndex is MenuPageIndex.Escape or MenuPageIndex.Lobby
-            && GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() ? page : null;
+        return page.menuPageIndex is MenuPageIndex.Escape or MenuPageIndex.Lobby && GameManager.instance;
     }
 
-    internal static MenuPage? TryOpenPause()
-    {
-        var manager = MenuManager.instance;
-        if (!manager || CurrentPage(manager) || !MenuHolder.instance || !RunManager.instance
-            || !GameManager.instance || !GameDirector.instance
-            || GameDirector.instance.currentState == GameDirector.gameState.Load
-            || SemiFunc.MenuLevel() || !SemiFunc.IsMasterClientOrSingleplayer())
-            return null;
-
-        return manager.PageOpen(MenuPageIndex.Escape, false);
-    }
-
-    internal static void ClosePauseIfCurrent(MenuPage page)
-    {
-        var manager = MenuManager.instance;
-        if (page && manager && CurrentPage(manager) == page)
-            page.PageStateSet(MenuPage.PageState.Closing);
-    }
+    internal static bool CanOpenInRun() =>
+        MenuManager.instance && !GetCurrentPage() && RunManager.instance && RunManager.instance.levelCurrent
+        && GameManager.instance && GameDirector.instance && CursorManager.instance
+        && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death
+        && !SemiFunc.MenuLevel();
 
     internal static void ShowRoomToolsCursor()
     {
@@ -58,10 +47,11 @@ internal static class NativeMenu
         Cursor.visible = true;
     }
 
-    internal static void RestoreGameCursor(bool wasVisible)
+    internal static void RestoreGameCursor(bool wasVisible, CursorLockMode lockMode)
     {
         if (MenuCursor.instance)
             MenuCursor.instance.OverrideHideReset();
+        Cursor.lockState = lockMode;
         Cursor.visible = wasVisible;
     }
 

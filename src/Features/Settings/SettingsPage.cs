@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
@@ -11,44 +12,211 @@ namespace RoomTools.Features.Settings;
 
 internal sealed class SettingsPage : VisualElement
 {
+    internal const int MinimumScale = 70;
+    internal const int MaximumScale = 125;
+
     private readonly UiText text;
     private readonly ConfigEntry<KeyboardShortcut> shortcut;
+    private readonly ConfigEntry<int> interfaceScale;
     private readonly Button editButton;
+    private readonly SliderInt scaleSlider;
+    private readonly Label scaleHint;
     private readonly Label hint;
     private int captureStartFrame = -1;
+    private int scalePointer = -1;
 
-    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut)
+    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<string> language,
+        ConfigEntry<int> interfaceScale, Action<int> applyScale)
     {
         this.text = text;
         this.shortcut = shortcut;
+        this.interfaceScale = interfaceScale;
 
-        var row = new VisualElement();
-        row.style.flexDirection = FlexDirection.Row;
-        row.style.alignItems = Align.Center;
-        row.style.justifyContent = Justify.SpaceBetween;
-        row.style.paddingTop = 8;
-        row.style.paddingBottom = 8;
-        row.style.paddingLeft = 12;
-        row.style.paddingRight = 12;
-        row.style.backgroundColor = Surface;
-        Round(row, 8);
-        Outline(row);
-        Add(row);
+        style.flexGrow = 1;
+        style.minHeight = 0;
+        Add(MakePageTitle(text["settings"]));
+        var scroll = MakeScrollView();
+        Add(scroll);
 
-        var label = MakeLabel(text["toggleShortcut"], 15, Ink);
-        label.style.flexShrink = 1;
-        label.style.whiteSpace = WhiteSpace.Normal;
-        label.style.marginRight = 8;
-        row.Add(label);
+        const int controlWidth = 144;
+        var appearance = MakeCard();
+        LimitWidth(appearance, 420);
+        appearance.style.paddingLeft = appearance.style.paddingRight = 16;
+        appearance.style.paddingTop = appearance.style.paddingBottom = 2;
+        var languages = MakeControlRow(appearance, text["displayLanguage"], first: true);
+        var codes = new[] { "auto", "zh", "en" };
+        var languagePicker = MakeDropdown(new List<string> { text["followGameLanguage"], "简体中文", "English" },
+            Math.Max(0, Array.IndexOf(codes, language.Value)), controlWidth);
+        languages.Add(languagePicker);
+        var languageHint = MakeLabel(string.Empty, BodyText, Danger);
+        languageHint.style.whiteSpace = WhiteSpace.Normal;
+        languageHint.style.display = DisplayStyle.None;
+        appearance.Add(languageHint);
+        languagePicker.RegisterValueChangedCallback(_ =>
+        {
+            if (languagePicker.index >= 0)
+                ChooseLanguage(codes[languagePicker.index]);
+        });
+
+        var scaleRow = MakeControlRow(appearance, text["interfaceScale"]);
+        scaleHint = MakeLabel(string.Empty, BodyText, Danger);
+        scaleHint.style.whiteSpace = WhiteSpace.Normal;
+        scaleHint.style.display = DisplayStyle.None;
+        appearance.Add(scaleHint);
+        scaleSlider = MakeNumberControl(string.Empty, interfaceScale.Value, MinimumScale, MaximumScale, suffix: "%");
+        scaleSlider.style.width = controlWidth;
+        scaleSlider.style.maxWidth = Length.Percent(100);
+        scaleSlider.style.flexShrink = 0;
+        scaleSlider.style.marginTop = 0;
+        scaleSlider.labelElement.style.unityTextAlign = TextAnchor.MiddleCenter;
+        scaleSlider.labelElement.style.marginBottom = 0;
+        scaleRow.Add(scaleSlider);
+        scaleSlider.RegisterValueChangedCallback(evt =>
+        {
+            applyScale(evt.newValue);
+            if (scalePointer < 0)
+                SaveScale();
+        });
+        BindScaleDrag();
+
+        scroll.Add(appearance);
+        var row = MakeControlRow(appearance, text["toggleShortcut"]);
 
         editButton = MakeButton(ShortcutCaption(), StartCapture, AccentBackground, Accent);
         editButton.name = "edit-shortcut";
+        editButton.style.width = controlWidth;
+        editButton.style.maxWidth = Length.Percent(100);
+        editButton.style.flexShrink = 0;
+        Truncate(editButton);
         row.Add(editButton);
-        hint = MakeLabel(string.Empty, 13, Muted);
-        hint.style.marginTop = 6;
+        hint = MakeLabel(string.Empty, BodyText, Muted);
+        hint.style.marginBottom = 6;
         hint.style.whiteSpace = WhiteSpace.Normal;
-        Add(hint);
-        RegisterCallback<DetachFromPanelEvent>(_ => Refresh());
+        appearance.Add(hint);
+        Refresh();
+        RegisterCallback<DetachFromPanelEvent>(evt =>
+        {
+            if (evt.target == this)
+            {
+                FinishScaleDrag();
+                Refresh();
+            }
+        });
+
+        void ChooseLanguage(string code)
+        {
+            try
+            {
+                language.Value = code;
+                languageHint.style.display = DisplayStyle.None;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                languageHint.text = text["languageSaveFailed"];
+                languageHint.style.display = DisplayStyle.Flex;
+            }
+        }
+    }
+
+    private void BindScaleDrag()
+    {
+        var track = scaleSlider.Q(className: BaseSlider<int>.dragContainerUssClassName);
+        var thumb = scaleSlider.Q(className: BaseSlider<int>.draggerUssClassName);
+        if (track == null || thumb == null)
+            return;
+
+        float start = 0;
+        float travel = 0;
+        scaleSlider.RegisterCallback<PointerDownEvent>(evt =>
+        {
+            if (evt.button != 0 || scalePointer >= 0 || !track.worldBound.Contains((Vector2)evt.position))
+                return;
+
+            // Keep the slider's screen-space range stable while its panel resizes.
+            Rect bounds = track.worldBound;
+            float thumbWidth = thumb.worldBound.width;
+            float left = bounds.xMin + thumbWidth / 2;
+            travel = ScreenX(bounds.xMax - thumbWidth / 2) - ScreenX(left);
+            if (travel <= 0)
+                return;
+
+            float pointerX = ScreenX(evt.position.x);
+            start = thumb.worldBound.Contains((Vector2)evt.position)
+                ? pointerX - Mathf.InverseLerp(MinimumScale, MaximumScale, scaleSlider.value) * travel
+                : ScreenX(left);
+            scalePointer = evt.pointerId;
+            scaleSlider.Focus();
+            scaleSlider.CapturePointer(scalePointer);
+            UpdateScale(pointerX);
+            evt.StopImmediatePropagation();
+        }, TrickleDown.TrickleDown);
+        scaleSlider.RegisterCallback<PointerMoveEvent>(evt =>
+        {
+            if (evt.pointerId != scalePointer)
+                return;
+
+            UpdateScale(ScreenX(evt.position.x));
+            evt.StopImmediatePropagation();
+        }, TrickleDown.TrickleDown);
+        scaleSlider.RegisterCallback<PointerUpEvent>(evt =>
+        {
+            if (evt.pointerId != scalePointer || evt.button != 0)
+                return;
+
+            UpdateScale(ScreenX(evt.position.x));
+            FinishScaleDrag();
+            evt.StopImmediatePropagation();
+        }, TrickleDown.TrickleDown);
+        scaleSlider.RegisterCallback<PointerCancelEvent>(evt =>
+        {
+            if (evt.pointerId == scalePointer)
+                FinishScaleDrag();
+        });
+        scaleSlider.RegisterCallback<PointerCaptureOutEvent>(evt =>
+        {
+            if (evt.pointerId == scalePointer)
+                FinishScaleDrag();
+        });
+
+        void UpdateScale(float pointerX) =>
+            scaleSlider.value = Mathf.RoundToInt(Mathf.Lerp(MinimumScale, MaximumScale, (pointerX - start) / travel));
+
+        float ScreenX(float panelX)
+        {
+            var panel = scaleSlider.panel;
+            float origin = RuntimePanelUtils.ScreenToPanel(panel, Vector2.zero).x;
+            float unitsPerPixel = RuntimePanelUtils.ScreenToPanel(panel, Vector2.right).x - origin;
+            return (panelX - origin) / unitsPerPixel;
+        }
+    }
+
+    internal void FinishScaleDrag()
+    {
+        if (scalePointer < 0)
+            return;
+
+        int pointer = scalePointer;
+        scalePointer = -1;
+        if (scaleSlider.panel != null && scaleSlider.HasPointerCapture(pointer))
+            scaleSlider.ReleasePointer(pointer);
+        SaveScale();
+    }
+
+    private void SaveScale()
+    {
+        if (scaleSlider.value == interfaceScale.Value)
+            return;
+
+        try
+        {
+            interfaceScale.Value = scaleSlider.value;
+            scaleHint.style.display = DisplayStyle.None;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            scaleHint.text = text["scaleSaveFailed"];
+            scaleHint.style.display = DisplayStyle.Flex;
+        }
     }
 
     internal bool IsCapturing => captureStartFrame >= 0;
@@ -57,7 +225,9 @@ internal sealed class SettingsPage : VisualElement
     {
         captureStartFrame = -1;
         editButton.text = ShortcutCaption();
+        editButton.tooltip = editButton.text;
         hint.text = string.Empty;
+        hint.style.display = DisplayStyle.None;
     }
 
     internal bool PollCapture()
@@ -88,6 +258,7 @@ internal sealed class SettingsPage : VisualElement
             {
                 Refresh();
                 hint.text = text["shortcutSaveFailed"];
+                hint.style.display = DisplayStyle.Flex;
             }
             break;
         }
@@ -99,7 +270,9 @@ internal sealed class SettingsPage : VisualElement
     {
         captureStartFrame = Time.frameCount;
         editButton.text = text["pressKey"];
+        editButton.tooltip = string.Empty;
         hint.text = text["captureHint"];
+        hint.style.display = DisplayStyle.Flex;
         editButton.Blur();
     }
 
