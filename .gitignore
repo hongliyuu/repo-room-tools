@@ -1,0 +1,5 @@
+bin/
+obj/
+.vs/
+*.csproj.user
+RoomTools.local.props

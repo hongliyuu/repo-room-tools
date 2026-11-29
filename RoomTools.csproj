@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="RoomTools.local.props" Condition="Exists('RoomTools.local.props')" />
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ManagedDir>$(GameDir)/REPO_Data/Managed</ManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GameAssembly Include="Assembly-CSharp;PhotonRealtime;PhotonUnityNetworking;UnityEngine;UnityEngine.CoreModule;UnityEngine.InputLegacyModule;UnityEngine.TextCoreTextEngineModule;UnityEngine.TextRenderingModule;UnityEngine.UIElementsModule" />
+    <GameAssembly Include="UnityEngine.UI;Unity.InputSystem" Condition="'$(RoomToolsMouseDiagnostics)' == 'true'" />
+    <LoaderAssembly Include="BepInEx;0Harmony" />
+    <Reference Include="@(GameAssembly->'$(ManagedDir)/%(Identity).dll')">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="@(LoaderAssembly->'$(BepInExCoreDir)/%(Identity).dll')">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(RoomToolsMouseDiagnostics)' == 'true'">
+    <DefineConstants>$(DefineConstants);ROOMTOOLS_MOUSE_DIAGNOSTICS</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="CheckLocalReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ManagedDir)/%(GameAssembly.Identity).dll')"
+           Text="Missing %(GameAssembly.Identity).dll. Set GameDir in RoomTools.local.props to the R.E.P.O. installation containing REPO_Data." />
+    <Error Condition="!Exists('$(BepInExCoreDir)/%(LoaderAssembly.Identity).dll')"
+           Text="Missing %(LoaderAssembly.Identity).dll. Set BepInExCoreDir in RoomTools.local.props to the profile's BepInEx/core directory." />
+  </Target>
+</Project>
