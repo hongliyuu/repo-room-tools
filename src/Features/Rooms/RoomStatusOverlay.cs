@@ -53,8 +53,10 @@ internal sealed class RoomStatusOverlay : VisualElement
         if (current == null)
             return;
 
-        room.text = $"{DescribeOccupancy(text, current)}  ·  {text[RoomControls.RoomTypeKey(current)]}  ·  "
+        string status = $"{DescribeOccupancy(text, current)}  ·  {text[RoomControls.RoomTypeKey(current)]}  ·  "
             + text[RoomControls.JoinStatusKey(current)];
+        string? roomName = RoomControls.PublicRoomName(current);
+        room.text = string.IsNullOrWhiteSpace(roomName) ? status : $"{roomName}  ·  {status}";
         int count = Math.Min(arrivals.Count, joining.Length);
         for (int index = 0; index < joining.Length; index++)
         {

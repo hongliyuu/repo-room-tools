@@ -3,7 +3,6 @@ using System.Reflection;
 using HarmonyLib;
 using Photon.Pun;
 using Photon.Realtime;
-using Steamworks;
 using Steamworks.Data;
 
 namespace RoomTools.Game;
@@ -24,20 +23,6 @@ internal static class RoomControls
 
     internal static bool CanSetCapacity(Room room) => IsLobby(room) || (room == HostRoom && RoundControls.CanEdit);
 
-    internal static bool CanChangeJoining(Room room) => IsLobby(room) && GetSteamLobby(room).HasValue;
-
-    internal static bool CanInvite(Room room) => CanSetCapacity(room) && room.IsOpen
-        && GetSteamLobby(room).HasValue && SteamClient.IsValid && SteamUtils.IsOverlayEnabled;
-
-    internal static bool OpenInvite(Room room)
-    {
-        if (!CanInvite(room))
-            return false;
-
-        SteamLobbyManager.instance.OpenSteamOverlayToInvite();
-        return true;
-    }
-
     internal static int CapacityLimit => GameManager.instance ? GameManager.instance.maxPlayersPhoton : 0;
 
     internal static bool SetCapacity(Room room, int capacity)
@@ -52,18 +37,21 @@ internal static class RoomControls
     internal static Lobby? GetSteamLobby(Room room)
     {
         var manager = SteamLobbyManager.instance;
-        if (manager && CurrentLobby?.GetValue(manager) is Lobby lobby && lobby.Id.IsValid
-            && lobby.GetData("RoomName") == room.Name)
-            return lobby;
+        if (manager && CurrentLobby?.GetValue(manager) is Lobby lobby && lobby.Id.IsValid)
+        {
+            string name = lobby.GetData("RoomName");
+            if (name == room.Name || (string.IsNullOrEmpty(name)
+                && ulong.TryParse(room.Name, out ulong id) && id == lobby.Id.Value))
+                return lobby;
+        }
         return null;
     }
 
-    internal static bool SetJoinable(Room room, bool joinable)
+    internal static bool SetSteamJoinable(Room room, Lobby lobby, bool joinable)
     {
-        if (!IsLobby(room) || GetSteamLobby(room) is not { } lobby || !lobby.SetJoinable(joinable))
+        if (joinable && RoomTypeKey(room) == "roomPrivate" && !lobby.SetFriendsOnly())
             return false;
-        PhotonNetwork.SetRoomOpen(joinable);
-        return room.IsOpen == joinable;
+        return lobby.SetJoinable(joinable);
     }
 
     internal static bool CanStart(Room room) => IsLobby(room)
@@ -83,7 +71,7 @@ internal static class RoomControls
     internal static string RoomTypeKey(Room room)
     {
         // Custom public rooms carry the server name even when the game closes the room for a run.
-        if (room.CustomProperties.TryGetValue("server_name", out var name) && name is string)
+        if (PublicRoomName(room) != null)
             return "roomPublic";
 
         return (GameManager.instance ? LobbyType?.GetValue(GameManager.instance) : null) switch
@@ -94,7 +82,13 @@ internal static class RoomControls
         };
     }
 
-    internal static string JoinStatusKey(Room room) => room.IsOpen ? "roomJoinable" : "roomClosed";
+    internal static string? PublicRoomName(Room room) =>
+        room.CustomProperties.TryGetValue("server_name", out var name) ? name as string : null;
+
+    private static bool IsFull(Room room) => room.MaxPlayers > 0 && room.PlayerCount >= room.MaxPlayers;
+
+    internal static string JoinStatusKey(Room room) =>
+        !room.IsOpen ? "roomClosed" : IsFull(room) ? "roomFull" : "roomJoinable";
 
     internal static string PhaseKey()
     {

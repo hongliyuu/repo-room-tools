@@ -11,6 +11,10 @@ internal static class PlayerRoster
     private static readonly FieldInfo? DeadSet = AccessTools.Field(typeof(PlayerAvatar), "deadSet");
     private static readonly FieldInfo? Disabled = AccessTools.Field(typeof(PlayerAvatar), "isDisabled");
     private static readonly FieldInfo? DeathHead = AccessTools.Field(typeof(PlayerAvatar), "playerDeathHead");
+    private static readonly FieldInfo? PlayerPing = AccessTools.Field(typeof(PlayerAvatar), "playerPing");
+    private static readonly FieldInfo? Health = AccessTools.Field(typeof(PlayerHealth), "health");
+    private static readonly FieldInfo? MaxHealth = AccessTools.Field(typeof(PlayerHealth), "maxHealth");
+    private static readonly FieldInfo? HealthSet = AccessTools.Field(typeof(PlayerHealth), "healthSet");
 
     internal static void ReadInto(List<PlayerSummary> players)
     {
@@ -80,17 +84,10 @@ internal static class PlayerRoster
             return false;
 
         var avatar = ResolveAvatar(selected);
-        if (!avatar || GetLife(avatar) != PlayerLife.Alive || !avatar.playerHealth || !StatsManager.instance)
+        if (!avatar || GetLife(avatar) != PlayerLife.Alive || TryReadHealth(avatar) is not { } hp || hp.Current >= hp.Max)
             return false;
 
-        string steamId = SemiFunc.PlayerGetSteamID(avatar);
-        if (string.IsNullOrEmpty(steamId))
-            return false;
-        int maxHealth = StatsManager.instance.GetPlayerMaxHealth(steamId);
-        if (maxHealth <= 0)
-            return false;
-
-        avatar.playerHealth.HealOther(maxHealth, true);
+        avatar.playerHealth.HealOther(hp.Max, true);
         return true;
     }
 
@@ -147,8 +144,19 @@ internal static class PlayerRoster
     private static PlayerSummary Summarize(int actor, PlayerAvatar? avatar, string name, bool isHost, bool inRound)
     {
         var life = GetLife(avatar);
+        int? ping = actor > 0 && avatar && PlayerPing?.GetValue(avatar) is int ms && ms > 0 ? ms : null;
+        var hp = RunManager.instance && !SemiFunc.RunIsLobbyMenu() ? TryReadHealth(avatar) : null;
         return new PlayerSummary(actor, avatar ? avatar.GetInstanceID() : 0, name, isHost, life,
-            inRound && life == PlayerLife.Dead);
+            inRound && life == PlayerLife.Dead, ping, hp);
+    }
+
+    internal static (int Current, int Max)? TryReadHealth(PlayerAvatar? avatar)
+    {
+        if (!avatar || !avatar.playerHealth || HealthSet?.GetValue(avatar.playerHealth) is not true
+            || Health?.GetValue(avatar.playerHealth) is not int current
+            || MaxHealth?.GetValue(avatar.playerHealth) is not int maximum || maximum <= 0)
+            return null;
+        return (current, maximum);
     }
 
     private static PlayerLife GetLife(PlayerAvatar? avatar)

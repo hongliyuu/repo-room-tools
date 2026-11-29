@@ -7,6 +7,7 @@ using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
 using RoomTools.Features.Saves;
 using RoomTools.Features.Settings;
+using RoomTools.Features.Upgrades;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI;
@@ -24,6 +25,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private Harmony? harmony;
     private Harmony? lateJoiningHarmony;
     private Harmony? lateJoinLevelHarmony;
+    private Harmony? teamUpgradeHarmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
     private ConfigEntry<string> languagePreference = null!;
@@ -39,6 +41,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private RoomStatusOverlay roomStatusOverlay = null!;
     private readonly LoadingStatus loadingStatus = new();
     private LateJoining? lateJoining;
+    private TeamUpgrades teamUpgrades = null!;
+    private UpgradesPage upgradesPage = null!;
     private Room? activeRoom;
     private SettingsPage settingsPage = null!;
     private MenuPage? menuPage;
@@ -61,7 +65,19 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
         showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
         reviveRules = new ReviveRules(Config);
-        LateJoining.Instance = lateJoining = new LateJoining(Logger);
+        LateJoining.Instance = lateJoining = new LateJoining(Config, Logger);
+        teamUpgrades = new TeamUpgrades(Config, Logger);
+        teamUpgradeHarmony = new Harmony($"{PluginId}.teamupgrades");
+        try
+        {
+            TeamUpgradePatches.Install(teamUpgradeHarmony);
+            TeamUpgrades.Instance = teamUpgrades;
+        }
+        catch (System.Exception error)
+        {
+            teamUpgradeHarmony.UnpatchSelf();
+            Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
+        }
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
         NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && settingsPage.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
@@ -125,11 +141,12 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomPage.Tabs.Select(roomTab);
         var round = new VisualElement();
         round.Add(UiStyle.MakePageTitle(text["round"]));
+        upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], round),
-            (text["settings"], settingsPage));
+            (text["upgrades"], upgradesPage), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
@@ -169,6 +186,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (now >= nextRoomCheck)
         {
             nextRoomCheck = now + 0.5f;
+            teamUpgrades.RefreshSession();
+            teamUpgrades.RestoreRules();
             string language = UiText.ResolveLanguage(languagePreference.Value);
             if (language != currentLanguage)
                 BuildWindow(language);
@@ -181,6 +200,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             {
                 roomPage.Refresh(room);
                 roomPage.RefreshLoading(loadingStatus);
+                if (upgradesPage.panel != null)
+                    upgradesPage.Refresh();
                 window.SetRoomStatus(roomPage.StatusText);
             }
         }
@@ -306,6 +327,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         settingsPage.Refresh();
         roomPage.Refresh(RoomControls.CurrentRoom);
         roomPage.RefreshLoading(loadingStatus);
+        upgradesPage.Refresh();
         wasCursorVisible = Cursor.visible;
         previousCursorLock = Cursor.lockState;
         NativeMenu.OwnsGameplayInput = !menuPage;
@@ -333,6 +355,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.ClearSelection();
         roster.Clear();
         playersPage.SetPlayers(roster);
+        teamUpgrades.ForgetDestroyedItems();
         window?.Close();
     }
 
@@ -352,6 +375,12 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         harmony?.UnpatchSelf();
         lateJoiningHarmony?.UnpatchSelf();
         lateJoinLevelHarmony?.UnpatchSelf();
+        if (TeamUpgrades.Instance == teamUpgrades)
+        {
+            TeamUpgrades.Instance = null;
+            teamUpgrades.Dispose();
+        }
+        teamUpgradeHarmony?.UnpatchSelf();
         window?.Close();
         window?.Dispose();
         if (NativeMenu.Window == window)

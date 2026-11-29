@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using ExitGames.Client.Photon;
 using HarmonyLib;
@@ -14,6 +15,7 @@ namespace RoomTools.Game;
 
 internal sealed class LateJoining
 {
+    private const string PreparedSceneKey = "hongliyuu.roomtools.latejoining.scene";
     internal enum Stage
     {
         Shop,
@@ -35,6 +37,8 @@ internal sealed class LateJoining
     private static readonly FieldInfo? CachePersistenceKey = AccessTools.Field(typeof(PhotonNetwork), "keyByteNine");
 
     private readonly ManualLogSource logger;
+    private readonly ConfigEntry<bool> enabled;
+    private readonly Dictionary<Stage, ConfigEntry<bool>> allowedStages = new();
     private readonly List<Arrival> arrivals = new();
     private readonly List<PlayerAvatar> spawnPlayers = new(1);
     private Room? room;
@@ -50,13 +54,25 @@ internal sealed class LateJoining
     private string? lastAccessError;
 
     internal static LateJoining? Instance { get; set; }
-    internal bool Enabled { get; private set; }
-    private readonly HashSet<Stage> allowedStages = new();
-    internal string? AccessError => lastAccessError;
+    internal bool Enabled => enabled.Value;
     internal List<(string Name, string Stage, int Seconds)> Progress { get; } = new();
     internal (string Name, string Stage, int Seconds)? LastInterrupted { get; private set; }
 
-    internal LateJoining(ManualLogSource logger) => this.logger = logger;
+    internal LateJoining(ConfigFile config, ManualLogSource logger)
+    {
+        this.logger = logger;
+        const string previousRulesKey = "hongliyuu.roomtools.latejoining.rules";
+        var previous = AppDomain.CurrentDomain.GetData(previousRulesKey) is ValueTuple<Room, bool, int> legacy
+            && legacy.Item1 == RoomControls.HostRoom ? legacy : default;
+        enabled = config.Bind("LateJoining", "Enabled", previous.Item2, "Allow mid-run joining when hosting.");
+        foreach (Stage stage in Enum.GetValues(typeof(Stage)))
+        {
+            bool defaultValue = (previous.Item3 & (1 << (int)stage)) != 0;
+            allowedStages.Add(stage, config.Bind("LateJoining", stage.ToString(), defaultValue,
+                $"Allow mid-run joining during {stage}."));
+        }
+        AppDomain.CurrentDomain.SetData(previousRulesKey, null);
+    }
 
     internal static bool CanConfigure(Room? current) => current != null && current == RoomControls.HostRoom
         && SteamClient.IsValid && RoomControls.GetSteamLobby(current) is { } lobby && lobby.IsOwnedBy(SteamClient.SteamId);
@@ -66,7 +82,7 @@ internal sealed class LateJoining
         && ShoppingNames != null && ShoppingValues != null && LoadingStatus.Modules != null && LoadingStatus.Spawn != null
         && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null;
 
-    internal bool Allows(Stage stage) => allowedStages.Contains(stage);
+    internal bool Allows(Stage stage) => allowedStages[stage].Value;
 
     private static Stage? GetStage(Level level)
     {
@@ -77,16 +93,16 @@ internal sealed class LateJoining
         return SemiFunc.RunIsLevel(level) && RunManager.instance.levels.Contains(level) ? Stage.Level : null;
     }
 
-    internal void SetEnabled(Room current, bool enabled)
+    internal void SetEnabled(Room current, bool value)
     {
         RefreshRoom();
         if (!IsSupported || current != room || !CanConfigure(current))
             return;
 
-        Enabled = enabled;
+        enabled.Value = value;
         nextAccessAttempt = 0;
         RefreshAccess(Time.unscaledTime);
-        logger.LogInfo($"Late joining enabled={enabled}.");
+        logger.LogInfo($"Late joining enabled={value}.");
     }
 
     internal void SetStage(Room current, Stage stage, bool enabled)
@@ -96,11 +112,7 @@ internal sealed class LateJoining
             || (stage == Stage.Level && !LateJoinLevel.IsSupported))
             return;
 
-        if (enabled)
-            allowedStages.Add(stage);
-        else
-            allowedStages.Remove(stage);
-
+        allowedStages[stage].Value = enabled;
         nextAccessAttempt = 0;
         RefreshAccess(Time.unscaledTime);
         logger.LogInfo($"Late joining rule: {stage}={enabled}.");
@@ -121,13 +133,37 @@ internal sealed class LateJoining
         cachePreparationFailed = false;
         prefabCacheView = 0;
         managesAccess = false;
-        Enabled = false;
-        allowedStages.Clear();
+        if (current != null && AppDomain.CurrentDomain.GetData(PreparedSceneKey)
+            is ValueTuple<Room, LevelGenerator, Level, Scene, int> saved
+            && saved.Item1 == current && saved.Item2 && saved.Item2 == LevelGenerator.Instance
+            && saved.Item2.PhotonView && saved.Item2.PhotonView.ViewID == saved.Item5)
+        {
+            cachedLevel = saved.Item3;
+            sourceScene = saved.Item4;
+            prefabCacheView = saved.Item5;
+        }
+        AppDomain.CurrentDomain.SetData(PreparedSceneKey, null);
         arrivals.Clear();
         Progress.Clear();
         LastInterrupted = null;
         lastAccessError = null;
         nextAccessAttempt = 0;
+    }
+
+    internal string? ClosedReason(Room current)
+    {
+        if (current != room || current != RoomControls.HostRoom || current.IsOpen || !RunManager.instance
+            || !RunManager.instance.levelCurrent || GetStage(RunManager.instance.levelCurrent) is not { } stage)
+            return null;
+        if (!IsSupported || (stage == Stage.Level && !LateJoinLevel.IsSupported))
+            return "midRunUnsupported";
+        if (!CanConfigure(current))
+            return "roomSteamUnavailable";
+        if (!Enabled)
+            return "midRunTurnOn";
+        if (!Allows(stage))
+            return "midRunEnableHere";
+        return lastAccessError ?? "midRunPreparing";
     }
 
     private static bool IsCurrentStage(LevelGenerator? scene)
@@ -139,6 +175,10 @@ internal sealed class LateJoining
             && RoundControls.CanEdit && scene.Level == run.levelCurrent && HandoffActive?.Invoke(run, null) is false;
     }
 
+    private bool HasPreparedScene(LevelGenerator scene) =>
+        prefabCacheView != 0 && scene.Level == cachedLevel && scene.gameObject.scene != sourceScene
+        && scene.PhotonView && scene.PhotonView.ViewID == prefabCacheView;
+
     internal void RefreshAccess(float now)
     {
         RefreshRoom();
@@ -149,7 +189,7 @@ internal sealed class LateJoining
         var scene = LevelGenerator.Instance;
         var stage = IsCurrentStage(scene) ? GetStage(scene!.Level) : null;
         bool requested = Enabled && scene != closingScene && stage is { } activeStage && Allows(activeStage);
-        bool hasSceneCache = requested && scene!.Level == cachedLevel && scene.gameObject.scene != sourceScene;
+        bool hasSceneCache = requested && HasPreparedScene(scene!);
         bool stageReady = stage switch
         {
             Stage.Level => LateJoinLevel.CanAdmit,
@@ -172,8 +212,6 @@ internal sealed class LateJoining
         }
 
         SetAccess(current, shouldOpen ? scene : null, now);
-        if (shouldOpen && managesAccess && current.IsOpen && lastAccessError == null)
-            admissionScene = scene;
     }
 
     private static bool IsAdvertisedScene(Room current, Scene scene) =>
@@ -196,11 +234,14 @@ internal sealed class LateJoining
                 }
                 else if (!PhotonNetwork.IsConnectedAndReady || !DeferGenerationCompletion(openScene!))
                     error = "midRunAccessFailed";
-                else if (!lobby.SetJoinable(true))
+                else if (!RoomControls.SetSteamJoinable(current, lobby, true))
                     error = "midRunAccessFailed";
                 else
                 {
+                    if (admissionScene != openScene || !current.IsOpen)
+                        logger.LogInfo($"Late joining opened: {GetStage(openScene!.Level)}, type={RoomControls.RoomTypeKey(current)}.");
                     managesAccess = true;
+                    admissionScene = openScene;
                     if (!current.IsOpen)
                         PhotonNetwork.SetRoomOpen(true);
                 }
@@ -209,8 +250,12 @@ internal sealed class LateJoining
             {
                 if (current.IsOpen)
                     PhotonNetwork.SetRoomOpen(false);
-                if (CanConfigure(current) && RoomControls.GetSteamLobby(current) is { } lobby && lobby.SetJoinable(false))
+                if (CanConfigure(current) && RoomControls.GetSteamLobby(current) is { } lobby
+                    && RoomControls.SetSteamJoinable(current, lobby, false))
+                {
                     managesAccess = false;
+                    admissionScene = null;
+                }
                 else
                     error = "midRunAccessFailed";
             }
@@ -299,10 +344,11 @@ internal sealed class LateJoining
         cachePreparationFailed = false;
         var current = room;
         var run = RunManager.instance;
-        if (!IsSupported || current == null || !run || !run.levelCurrent)
+        if (!IsSupported || current == null || !CanConfigure(current) || !run || !run.levelCurrent)
             return;
 
-        if (!Enabled || GetStage(run.levelCurrent) is not { } stage || !Allows(stage)
+        // Prepare the scene before spawns so enabling its rule later has the same cached data.
+        if (GetStage(run.levelCurrent) is not { } stage
             || (stage == Stage.Level && !LateJoinLevel.IsSupported))
             return;
 
@@ -344,7 +390,18 @@ internal sealed class LateJoining
     {
         try
         {
-            Suspend();
+            var current = LevelGenerator.Instance;
+            if (room != null && room == RoomControls.HostRoom && current && current != closingScene
+                && cachedLevel && HasPreparedScene(current))
+            {
+                AppDomain.CurrentDomain.SetData(PreparedSceneKey, (room, current, cachedLevel, sourceScene, prefabCacheView));
+                if (managesAccess)
+                    SetAccess(room, null, Time.unscaledTime);
+            }
+            else
+            {
+                Suspend();
+            }
             var scene = sceneWithDeferredCompletion;
             if (room != null && room == RoomControls.HostRoom && scene && scene == LevelGenerator.Instance
                 && scene!.PhotonView && scene.PhotonView.ViewID != 0)
@@ -371,6 +428,9 @@ internal sealed class LateJoining
 
     private Arrival? FindArrival(LevelGenerator scene, Player? player) =>
         arrivals.Find(entry => entry.Scene == scene && entry.Player == player);
+
+    internal bool IsJoining(PlayerAvatar avatar) => avatar.photonView
+        && arrivals.Exists(entry => entry.Player == avatar.photonView.Owner);
 
     internal bool QueueSpawn(LevelGenerator scene, PlayerAvatar avatar)
     {
@@ -426,6 +486,7 @@ internal sealed class LateJoining
                 {
                     try
                     {
+                        TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
                         if (GetStage(arrival.Scene.Level) == Stage.Level)
                             LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
@@ -445,6 +506,9 @@ internal sealed class LateJoining
             {
                 { PreparationFailed: true } => "midRunPreparationFailed",
                 { SpawnSent: true } => "midRunAwaitSpawn",
+                _ when avatar && modules?.Contains(arrival.Player) == true
+                    && TeamUpgrades.Instance?.RequiresPlayerIdentity == true
+                    && string.IsNullOrEmpty(SemiFunc.PlayerGetSteamID(avatar!)) => "midRunAwaitIdentity",
                 _ when instantiated?.Contains(arrival.Player) == true => "midRunAwaitModules",
                 _ => "midRunAwaitAvatar"
             };
@@ -473,9 +537,13 @@ internal sealed class LateJoining
             var director = GameDirector.instance;
             if (!director.PlayerList.Contains(avatar))
                 return;
+            if (TeamUpgrades.Instance?.RequiresPlayerIdentity == true && string.IsNullOrEmpty(SemiFunc.PlayerGetSteamID(avatar)))
+                return;
 
             bool inLevel = GetStage(arrival.Scene.Level) == Stage.Level;
+            TeamUpgrades.Instance?.PreparePlayer(avatar);
             PunManager.instance.SyncAllDictionaries();
+            TeamUpgrades.Instance?.SyncItemLocks(arrival.Player);
             if (SemiFunc.RunIsShop())
                 SyncShop(arrival);
             else if (inLevel)

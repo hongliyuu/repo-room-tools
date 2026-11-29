@@ -22,9 +22,6 @@ internal sealed class RoomPage : VisualElement
     private readonly Label currentLocation;
     private readonly Label roomType;
     private readonly Label accessStatus;
-    private readonly Button join;
-    private readonly Button invite;
-    private readonly Label inviteHint;
     private readonly VisualElement startConfirmation;
     private readonly Button start;
     private readonly SliderInt capacity;
@@ -88,16 +85,7 @@ internal sealed class RoomPage : VisualElement
         joining.style.marginBottom = 12;
         summary.Add(joining);
 
-        AddOverviewCaption(joining, "roomAccess");
-        var joinRow = MakeActionRow();
-        joining.Add(joinRow);
-        accessStatus = MakeLabel(string.Empty, SectionTitle, Ink);
-        accessStatus.style.marginRight = 8;
-        joinRow.Add(accessStatus);
-        join = MakeButton(string.Empty, ToggleJoin, AccentBackground, Accent);
-        join.style.height = 26;
-        join.style.flexShrink = 0;
-        joinRow.Add(join);
+        accessStatus = AddOverviewValue(joining, "roomAccess", SectionTitle);
 
         roomNotice = MakeLabel(text["noHostedRoom"], BodyText, Muted);
         roomNotice.style.whiteSpace = WhiteSpace.Normal;
@@ -107,14 +95,7 @@ internal sealed class RoomPage : VisualElement
         controls.style.paddingTop = controls.style.paddingBottom = 2;
         scroll.Add(controls);
 
-        var steamRow = MakeControlRow(controls, text["inviteSteam"], first: true);
-        invite = MakeButton(text["openSteamInvite"], OpenInvite, AccentBackground, Accent);
-        steamRow.Add(invite);
-        inviteHint = MakeLabel(string.Empty, BodyText, Muted);
-        inviteHint.style.whiteSpace = WhiteSpace.Normal;
-        controls.Add(inviteHint);
-
-        var startRow = MakeControlRow(controls, text["roomOperations"]);
+        var startRow = MakeControlRow(controls, text["roomOperations"], first: true);
         start = MakeButton(text["startRun"], AskStart, Accent, Surface);
         startRow.Add(start);
         startConfirmation = MakeActionRow();
@@ -264,8 +245,6 @@ internal sealed class RoomPage : VisualElement
         roomNotice.text = text[room == null ? "noHostedRoom" : "midRunHostOnly"];
         roomNotice.style.display = canManage ? DisplayStyle.None : DisplayStyle.Flex;
         overview.style.display = room != null ? DisplayStyle.Flex : DisplayStyle.None;
-        SetControlEnabled(join, room != null && RoomControls.CanChangeJoining(room));
-        SetControlEnabled(invite, room != null && RoomControls.CanInvite(room));
         SetControlEnabled(start, room != null && RoomControls.CanStart(room));
         SetControlEnabled(capacity, room != null && RoomControls.CanSetCapacity(room));
         if (!start.enabledSelf)
@@ -274,10 +253,8 @@ internal sealed class RoomPage : VisualElement
         if (room == null)
         {
             StatusText = string.Empty;
-            join.text = text["openJoining"];
             midRunAccess.text = text["noHostedRoom"];
             midRunAccess.style.color = Muted;
-            inviteHint.style.display = DisplayStyle.None;
             RefreshCapacityButton();
             return;
         }
@@ -292,21 +269,9 @@ internal sealed class RoomPage : VisualElement
         roomType.text = type;
         StatusText = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
         accessStatus.text = text[joinStatus];
-        accessStatus.style.color = room.IsOpen ? Positive : Ink;
+        accessStatus.style.color = joinStatus == "roomJoinable" ? Positive : Ink;
         midRunAccess.text = accessStatus.text;
         midRunAccess.style.color = accessStatus.style.color;
-        join.text = text[room.IsOpen ? "closeJoining" : "openJoining"];
-        bool showInviteHint = canManage && !invite.enabledSelf;
-        inviteHint.style.display = showInviteHint ? DisplayStyle.Flex : DisplayStyle.None;
-        if (showInviteHint)
-        {
-            if (!room.IsOpen)
-                inviteHint.text = text["inviteRequiresOpenRoom"];
-            else if (RoomControls.GetSteamLobby(room).HasValue && RoomControls.CanSetCapacity(room))
-                inviteHint.text = text["steamOverlayRequired"];
-            else
-                inviteHint.text = text["roomSteamUnavailable"];
-        }
         int minimum = Math.Max(1, room.PlayerCount);
         capacity.highValue = Math.Max(minimum, Math.Max(room.MaxPlayers, RoomControls.CapacityLimit));
         capacity.lowValue = minimum;
@@ -375,7 +340,7 @@ internal sealed class RoomPage : VisualElement
                 check.tooltip = text[available ? "midRunLevelHint" : "midRunUnsupported"];
             SetCheckboxValue(check, lateJoining.Allows(stage));
         }
-        midRunNotice.text = text[lateJoining.AccessError ?? (current == null ? "noHostedRoom"
+        midRunNotice.text = text[(current == null ? null : lateJoining.ClosedReason(current)) ?? (current == null ? "noHostedRoom"
             : current != RoomControls.HostRoom ? "midRunHostOnly"
             : !LateJoining.IsSupported ? "midRunUnsupported" : !canConfigure ? "roomSteamUnavailable" : "midRunRuleHint")];
     }
@@ -394,8 +359,12 @@ internal sealed class RoomPage : VisualElement
         }
     }
 
-    private void RefreshCapacityButton() => SetControlEnabled(applyCapacity,
-        room != null && capacity.enabledSelf && capacity.value != room.MaxPlayers);
+    private void RefreshCapacityButton()
+    {
+        // A range change can move the slider and clamp its value without sending a change event.
+        capacity.label = capacity.value.ToString();
+        SetControlEnabled(applyCapacity, room != null && capacity.enabledSelf && capacity.value != room.MaxPlayers);
+    }
 
     private void ChangeCapacity(int value)
     {
@@ -403,18 +372,6 @@ internal sealed class RoomPage : VisualElement
             return;
         if (!Apply(() => RoomControls.SetCapacity(current, value), "capacity", result: capacityFeedback) && room == current)
             capacity.value = current.MaxPlayers;
-    }
-
-    private void ToggleJoin()
-    {
-        if (room is { } current)
-            Apply(() => RoomControls.SetJoinable(current, !current.IsOpen), "joinable");
-    }
-
-    private void OpenInvite()
-    {
-        if (room is { } current)
-            Apply(() => RoomControls.OpenInvite(current), "steam invite dialog", "steamInviteDialogRequested", "roomInviteFailed");
     }
 
     internal void ResetConfirmation()

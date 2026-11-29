@@ -21,7 +21,8 @@ internal enum ReviveResult
 
 internal readonly struct PlayerSummary
 {
-    internal PlayerSummary(int actorNumber, int avatarId, string name, bool isHost, PlayerLife life, bool canRevive)
+    internal PlayerSummary(int actorNumber, int avatarId, string name, bool isHost, PlayerLife life, bool canRevive,
+        int? ping, (int Current, int Max)? health)
     {
         ActorNumber = actorNumber;
         AvatarId = avatarId;
@@ -29,6 +30,8 @@ internal readonly struct PlayerSummary
         IsHost = isHost;
         Life = life;
         CanRevive = canRevive;
+        Ping = ping;
+        Health = health;
     }
 
     internal int ActorNumber { get; }
@@ -37,4 +40,7 @@ internal readonly struct PlayerSummary
     internal bool IsHost { get; }
     internal PlayerLife Life { get; }
     internal bool CanRevive { get; }
+    internal int? Ping { get; }
+    internal (int Current, int Max)? Health { get; }
+    internal bool NeedsHealing => Life == PlayerLife.Alive && Health is { } hp && hp.Current < hp.Max;
 }

@@ -30,13 +30,10 @@ internal sealed class NativePlayerListLayout
             || MenuHeight?.GetValue(MenuManager.instance) is not int menuHeight)
             return;
 
-        RectTransform? lobbyList = null;
         if (page.TryGetComponent<MenuPageLobby>(out var lobby) && lobby.playerListTransform)
         {
-            lobbyList = lobby.playerListTransform;
-            foreach (var player in lobbyList!.GetComponentsInChildren<MenuPlayerListed>())
-                if (!player.forceCrown && player.transform.parent == lobbyList && player.transform is RectTransform row)
-                    rows.Add(row);
+            FitLobby(lobby);
+            return;
         }
         else if (page.TryGetComponent<MenuPageEsc>(out var pause)
             && PauseSliders?.GetValue(pause) is Dictionary<Player, MenuSliderPlayerMicGain> sliders)
@@ -59,18 +56,45 @@ internal sealed class NativePlayerListLayout
         }
 
         float origin = page.transform.position.y;
-        float lower = origin + (lobbyList ? 52f : 16f);
+        float lower = origin + 16f;
         float upper = origin + menuHeight - 16f;
-        float anchor = lobbyList ? top : bottom;
+        float anchor = bottom;
         var (factor, offset) = Fit(bottom, top, lower, upper, anchor);
         if (Mathf.Approximately(factor, 1f) && Mathf.Approximately(offset, 0f))
             return;
 
-        if (lobbyList)
-            Resize(lobbyList!, anchor, factor, offset);
-        else
-            foreach (var row in rows)
-                Resize(row, anchor, factor, offset);
+        foreach (var row in rows)
+            Resize(row, anchor, factor, offset);
+    }
+
+    private void FitLobby(MenuPageLobby lobby)
+    {
+        var list = lobby.playerListTransform;
+        float top = float.NegativeInfinity;
+        float bottom = float.PositiveInfinity;
+        int count = 0;
+        foreach (var player in list.GetComponentsInChildren<MenuPlayerListed>())
+        {
+            if (player.forceCrown || player.transform.parent != list || player.transform is not RectTransform row)
+                continue;
+            count++;
+            top = Mathf.Max(top, row.position.y + row.rect.yMax * row.lossyScale.y);
+            bottom = Mathf.Min(bottom, row.position.y + row.rect.yMin * row.lossyScale.y);
+        }
+        if (count <= 1)
+            return;
+
+        float footerTop = float.NegativeInfinity;
+        foreach (var button in new[] { lobby.leaveButton, lobby.customizeButton, lobby.inviteButton, lobby.startButton })
+        {
+            if (button && button.isActiveAndEnabled && button.transform is RectTransform rect)
+                footerTop = Mathf.Max(footerTop, rect.position.y + rect.rect.yMax * rect.lossyScale.y);
+        }
+
+        // Anchor at the stock first row and compress only enough to clear the native buttons.
+        float available = top - footerTop - 4f * list.lossyScale.y;
+        if (available > 0f && available < top - bottom)
+            Resize(list, top, available / (top - bottom), 0);
     }
 
     private static (float Factor, float Offset) Fit(float bottom, float top, float lower, float upper, float anchor)

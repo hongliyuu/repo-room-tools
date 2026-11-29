@@ -35,6 +35,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly Func<PlayerSummary, bool> kickPlayer;
     private readonly Func<PlayerSummary, (bool Changed, int Items, int Skipped)?> copyPlayerOutfit;
     private readonly List<PlayerSummary> roster = new();
+    private readonly Dictionary<(int Actor, int Avatar), Label> rowReadouts = new();
     private PlayerSummary? selection;
     private Button? selectedRow;
 
@@ -173,6 +174,15 @@ internal sealed class PlayersPage : VisualElement
     {
         if (!roster.SequenceEqual(players))
         {
+            bool rebuild = roster.Count != players.Count;
+            for (int i = 0; i < roster.Count && !rebuild; i++)
+            {
+                var previousRow = roster[i];
+                var nextRow = players[i];
+                rebuild = !IsSamePlayer(previousRow, nextRow) || previousRow.Name != nextRow.Name
+                    || previousRow.AvatarId != nextRow.AvatarId || previousRow.Life != nextRow.Life
+                    || previousRow.IsHost != nextRow.IsHost;
+            }
             if (selection is { } previous)
             {
                 int index = IndexOfPlayer(players, previous);
@@ -183,7 +193,11 @@ internal sealed class PlayersPage : VisualElement
             }
             roster.Clear();
             roster.AddRange(players);
-            RenderRows();
+            if (rebuild)
+                RenderRows();
+            else
+                foreach (var current in roster)
+                    rowReadouts[(current.ActorNumber, current.AvatarId)].text = Readout(current);
         }
         RefreshActions();
     }
@@ -203,6 +217,7 @@ internal sealed class PlayersPage : VisualElement
     private void RenderRows()
     {
         rows.Clear();
+        rowReadouts.Clear();
         selectedRow = null;
         count.text = text.Format("count", roster.Count);
         if (roster.Count == 0)
@@ -218,7 +233,7 @@ internal sealed class PlayersPage : VisualElement
         foreach (var player in roster.OrderByDescending(player => player.IsHost))
         {
             var row = MakeButton(string.Empty, null, WindowBackground, Ink);
-            row.style.height = 40;
+            row.style.height = 46;
             row.style.flexShrink = 0;
             string displayName = DisplayName(player);
             bool duplicate = duplicateNames.Contains(displayName) && player.ActorNumber > 0;
@@ -229,7 +244,10 @@ internal sealed class PlayersPage : VisualElement
                     SetRosterSelection(selectedRow, false);
                 selectedRow = row;
                 SetRosterSelection(row, true);
-                selection = player;
+                int index = IndexOfPlayer(roster, player);
+                if (index < 0)
+                    return;
+                selection = roster[index];
                 detailScroll.scrollOffset = UnityEngine.Vector2.zero;
                 feedback.text = string.Empty;
                 HideKickConfirmation();
@@ -240,7 +258,6 @@ internal sealed class PlayersPage : VisualElement
             row.style.paddingLeft = row.style.paddingRight = 12;
             row.style.marginBottom = 5;
             row.style.marginTop = 0;
-            row.style.justifyContent = Justify.SpaceBetween;
             if (selection is { } selected && IsSamePlayer(player, selected))
             {
                 SetRosterSelection(row, true);
@@ -250,7 +267,17 @@ internal sealed class PlayersPage : VisualElement
             var name = MakeLabel(displayName, BodyText, Ink);
             Truncate(name);
             name.style.flexShrink = 1;
-            row.Add(name);
+            name.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
+            var identity = new VisualElement();
+            identity.style.flexGrow = 1;
+            identity.style.minWidth = 0;
+            identity.Add(name);
+            var readout = MakeLabel(Readout(player), SmallText, Muted);
+            Truncate(readout);
+            readout.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
+            identity.Add(readout);
+            row.Add(identity);
+            rowReadouts[(player.ActorNumber, player.AvatarId)] = readout;
             string status = Status(player);
             if (duplicate)
                 status = $"#{player.ActorNumber} · {status}";
@@ -281,15 +308,17 @@ internal sealed class PlayersPage : VisualElement
         bool canCopy = selection is { } source && PlayerOutfit.CanSelect(source);
         selectedName.text = selection is { } selected ? DisplayName(selected) : text["playerActions"];
         selectedName.tooltip = selectedName.text;
-        selectedStatus.text = selection is { } target ? Status(target) : text["selectPlayer"];
+        selectedStatus.text = selection is { } target
+            ? $"{Status(target)}\n{text.Format("playerHealthReadout", HealthText(target))}   ·   {text.Format("playerPingReadout", PingText(target))}"
+            : text["selectPlayer"];
         rescue.text = selection?.Life == PlayerLife.Dead ? text["revive"] : text["healPlayer"];
-        SetControlEnabled(rescue, canRescue && (selection is { Life: PlayerLife.Alive } || selection is { CanRevive: true }));
+        SetControlEnabled(rescue, canRescue && (selection is { NeedsHealing: true } || selection is { CanRevive: true }));
         SetControlEnabled(kick, canKick);
         SetControlEnabled(copyOutfit, canCopy);
         if (!canKick)
             HideKickConfirmation();
 
-        SetControlEnabled(healTeam, canRescue && roster.Any(player => player.Life == PlayerLife.Alive));
+        SetControlEnabled(healTeam, canRescue && roster.Any(player => player.NeedsHealing));
         SetControlEnabled(reviveTeam, canRescue && roster.Any(player => player.CanRevive));
     }
 
@@ -323,7 +352,7 @@ internal sealed class PlayersPage : VisualElement
         int accepted = 0;
         foreach (var player in roster)
         {
-            if (reviveDead ? !player.CanRevive : player.Life != PlayerLife.Alive)
+            if (reviveDead ? !player.CanRevive : !player.NeedsHealing)
                 continue;
             attempted++;
             if (reviveDead ? revivePlayer(player) == ReviveResult.Revived : healPlayer(player))
@@ -353,6 +382,12 @@ internal sealed class PlayersPage : VisualElement
 
     private string Status(PlayerSummary player) => player.IsHost
         ? $"{text["host"]} · {text[player.Life.ToString()]}" : text[player.Life.ToString()];
+
+    private string HealthText(PlayerSummary player) => player.Health is { } hp ? $"{hp.Current}/{hp.Max}" : "—";
+
+    private string PingText(PlayerSummary player) => player.Ping is int ping ? text.Format("playerMilliseconds", ping) : "—";
+
+    private string Readout(PlayerSummary player) => $"{HealthText(player)}  ·  {PingText(player)}";
 
     private static int IndexOfPlayer(IReadOnlyList<PlayerSummary> players, PlayerSummary previous)
     {
