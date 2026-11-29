@@ -151,6 +151,52 @@ internal static class UiStyle
         }
     }
 
+    internal static Toggle MakeCheckbox(string caption, Action<bool> changed)
+    {
+        var toggle = new Toggle { text = caption };
+        toggle.style.color = Ink;
+        toggle.style.fontSize = BodyText;
+        toggle.style.marginLeft = 0;
+        toggle.style.minHeight = 26;
+        var input = toggle.Q(className: Toggle.inputUssClassName);
+        if (input != null)
+        {
+            input.style.flexDirection = FlexDirection.Row;
+            input.style.alignItems = Align.Center;
+            if (input.Q(className: Toggle.checkmarkUssClassName) is { } box)
+            {
+                box.style.width = box.style.height = 16;
+                box.style.marginRight = 7;
+                box.style.flexShrink = 0;
+                box.style.backgroundImage = StyleKeyword.None;
+                Round(box, 4);
+                Outline(box);
+                var tick = MakeLabel("✓", SmallText, Accent);
+                tick.StretchToParentSize();
+                tick.style.unityTextAlign = TextAnchor.MiddleCenter;
+                tick.name = "roomtools-checkmark";
+                box.Add(tick);
+            }
+        }
+        SetCheckboxValue(toggle, toggle.value);
+        toggle.RegisterValueChangedCallback(change =>
+        {
+            SetCheckboxValue(toggle, change.newValue);
+            changed(change.newValue);
+        });
+        return toggle;
+    }
+
+    internal static void SetCheckboxValue(Toggle toggle, bool value)
+    {
+        toggle.SetValueWithoutNotify(value);
+        if (toggle.Q<Label>("roomtools-checkmark") is { } tick)
+        {
+            tick.style.visibility = value ? Visibility.Visible : Visibility.Hidden;
+            tick.parent.style.backgroundColor = value ? AccentBackground : Surface;
+        }
+    }
+
     internal static void Truncate(TextElement element)
     {
         element.style.minWidth = 0;

@@ -1,10 +1,33 @@
 using System.Collections.Generic;
 using System.Globalization;
+using HarmonyLib;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 
 namespace RoomTools.Localization;
 
 internal sealed class UiText
 {
+    private readonly string language;
+    private static readonly System.Reflection.FieldInfo? LocalizedReference =
+        AccessTools.Field(typeof(LocalizedAsset), "stringReference");
+
+    internal string MapName(Level level)
+    {
+        var manager = LocalizationManager.instance;
+        if (manager && level.NarrativeNameLocalized
+            && manager.Locales.TryGetValue(language == "zh" ? "zh-CN" : "en-US", out var locale)
+            && locale && locale.LocaleReference
+            && LocalizedReference?.GetValue(level.NarrativeNameLocalized) is LocalizedString reference)
+        {
+            string? localized = LocalizationSettings.StringDatabase.GetLocalizedString(
+                reference.TableReference, reference.TableEntryReference, locale.LocaleReference);
+            if (!string.IsNullOrWhiteSpace(localized))
+                return localized;
+        }
+        return string.IsNullOrWhiteSpace(level.NarrativeName) ? level.name : level.NarrativeName;
+    }
+
     internal static string ResolveLanguage(string preference)
     {
         if (preference is "zh" or "en")
@@ -26,7 +49,26 @@ internal sealed class UiText
         ["steamInviteDialogRequested"] = "Requested the Steam lobby invite dialog.",
         ["roomOverview"] = "Overview",
         ["midRunJoining"] = "Mid-run joining",
-        ["midRunRulesPending"] = "Joining during a run requires state sync for new players. Per-stage controls are pending.",
+        ["midRunEnable"] = "Allow late joining",
+        ["midRunLevel"] = "In level",
+        ["midRunLevelHint"] = "Joining pauses while an extraction is active or the level is ending.",
+        ["midRunLevelWaiting"] = "Joining is paused until extraction is idle.",
+        ["roomHudToggle"] = "Show room and joining status in the lower left",
+        ["roomHudMoreArrivals"] = "+{0} joining",
+        ["midRunHostOnly"] = "Only the host can change these controls.",
+        ["midRunUnsupported"] = "Late joining is unavailable on this game build.",
+        ["midRunRuleHint"] = "Rules apply to this room. Joining pauses during scene changes.",
+        ["midRunAccessFailed"] = "Could not update room access. Check the game log.",
+        ["midRunNeedsSceneLoad"] = "Joining becomes available after this stage loads with the rule enabled.",
+        ["midRunCacheFailed"] = "Could not prepare this scene for late joining. Check the game log.",
+        ["midRunProgress"] = "Late join progress",
+        ["midRunAwaitAvatar"] = "Waiting for client scene startup",
+        ["midRunAwaitModules"] = "Waiting for scene confirmation",
+        ["midRunAwaitSpawn"] = "Waiting for spawn confirmation",
+        ["midRunPreparationFailed"] = "Host preparation failed",
+        ["midRunStageTime"] = "{0} · {1} s",
+        ["midRunDelayed"] = "Delayed · {0}",
+        ["midRunInterrupted"] = "Last interrupted · {0}",
         ["loadingDiagnostics"] = "Loading diagnostics",
         ["noActiveLoading"] = "No active level load.",
         ["lastLoadingDelay"] = "Last loading delay · {0} s",
@@ -53,8 +95,6 @@ internal sealed class UiText
         ["scaleSaveFailed"] = "Interface size changed for this session. Saving failed.",
         ["followGameLanguage"] = "Follow game",
         ["languageSaveFailed"] = "Language changed for this session. Saving failed.",
-        ["roomClosedInRun"] = "Closed during run",
-        ["roomOpenInRun"] = "Connection open",
         ["roomInviteFailed"] = "Could not open Steam invites.",
         ["extractionPoints"] = "Extraction points",
         ["extractionCount"] = "{0} of {1} complete",
@@ -124,9 +164,12 @@ internal sealed class UiText
         ["roomUnlimitedCapacity"] = "Unlimited",
         ["roomOccupancyUnlimited"] = "{0} players · no limit",
         ["roomOccupancy"] = "{0} / {1} players in room",
-        ["roomOpen"] = "Room open to joining",
-        ["roomClosed"] = "Room closed to joining",
-        ["roomFull"] = "Room full",
+        ["roomType"] = "Room type",
+        ["roomPublic"] = "Public",
+        ["roomPrivate"] = "Friends only",
+        ["roomTypeUnknown"] = "Unknown room type",
+        ["roomJoinable"] = "Joining allowed",
+        ["roomClosed"] = "Closed",
         ["roomTransition"] = "Transitioning",
         ["roomLobby"] = "Lobby",
         ["roomTruck"] = "Truck",
@@ -188,7 +231,26 @@ internal sealed class UiText
         ["steamInviteDialogRequested"] = "已请求打开 Steam 房间邀请窗口。",
         ["roomOverview"] = "概况",
         ["midRunJoining"] = "中途加入",
-        ["midRunRulesPending"] = "局内开放加入需要同步当前对局状态。分阶段的加入规则待接入。",
+        ["midRunEnable"] = "允许中途加入",
+        ["midRunLevel"] = "游戏中",
+        ["midRunLevelHint"] = "撤离正在进行或关卡结算时暂停加入。",
+        ["midRunLevelWaiting"] = "当前暂停加入，等待撤离流程结束。",
+        ["roomHudToggle"] = "在左下角显示房间和加入状态",
+        ["roomHudMoreArrivals"] = "另有 {0} 人正在加入",
+        ["midRunHostOnly"] = "这些操作仅房主可用。",
+        ["midRunUnsupported"] = "当前游戏版本无法启用中途加入。",
+        ["midRunRuleHint"] = "规则仅在当前房间生效，切换场景时暂停加入。",
+        ["midRunAccessFailed"] = "无法更新加入状态，请查看游戏日志。",
+        ["midRunNeedsSceneLoad"] = "请保持规则开启，等该场景重新加载后才会开放加入。",
+        ["midRunCacheFailed"] = "当前场景的加入数据准备失败，请查看游戏日志。",
+        ["midRunProgress"] = "中途加入进度",
+        ["midRunAwaitAvatar"] = "等待客机启动场景",
+        ["midRunAwaitModules"] = "等待场景确认",
+        ["midRunAwaitSpawn"] = "等待出生确认",
+        ["midRunPreparationFailed"] = "房主同步准备失败",
+        ["midRunStageTime"] = "{0} · {1} 秒",
+        ["midRunDelayed"] = "等待较久 · {0}",
+        ["midRunInterrupted"] = "最近中断 · {0}",
         ["loadingDiagnostics"] = "加载诊断",
         ["noActiveLoading"] = "当前没有关卡加载任务。",
         ["lastLoadingDelay"] = "最近一次加载等待 · {0} 秒",
@@ -215,8 +277,6 @@ internal sealed class UiText
         ["scaleSaveFailed"] = "本次游戏已调整界面大小，保存设置失败。",
         ["followGameLanguage"] = "跟随游戏",
         ["languageSaveFailed"] = "本次游戏已切换语言，保存设置失败。",
-        ["roomClosedInRun"] = "对局中暂停加入",
-        ["roomOpenInRun"] = "连接已开放",
         ["roomInviteFailed"] = "未能打开 Steam 邀请。",
         ["extractionPoints"] = "撤离点",
         ["extractionCount"] = "已完成 {0} / {1}",
@@ -286,9 +346,12 @@ internal sealed class UiText
         ["roomUnlimitedCapacity"] = "不限",
         ["roomOccupancyUnlimited"] = "房间人数 {0} · 不限",
         ["roomOccupancy"] = "房间人数 {0} / {1}",
-        ["roomOpen"] = "房间允许加入",
-        ["roomClosed"] = "房间已暂停加入",
-        ["roomFull"] = "房间已满",
+        ["roomType"] = "房间类型",
+        ["roomPublic"] = "公开",
+        ["roomPrivate"] = "仅限好友",
+        ["roomTypeUnknown"] = "类型未知",
+        ["roomJoinable"] = "允许加入",
+        ["roomClosed"] = "关闭",
         ["roomTransition"] = "切换场景中",
         ["roomLobby"] = "大厅",
         ["roomTruck"] = "卡车",
@@ -345,6 +408,7 @@ internal sealed class UiText
 
     public UiText(string language)
     {
+        this.language = language;
         strings = language == "zh" ? Chinese : English;
     }
 
@@ -353,4 +417,5 @@ internal sealed class UiText
     public string Format(string key, int value) => string.Format(CultureInfo.CurrentCulture, this[key], value);
     public string Format(string key, string value) => string.Format(CultureInfo.CurrentCulture, this[key], value);
     public string Format(string key, int first, int second) => string.Format(CultureInfo.CurrentCulture, this[key], first, second);
+    public string Format(string key, string first, int second) => string.Format(CultureInfo.CurrentCulture, this[key], first, second);
 }

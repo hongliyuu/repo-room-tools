@@ -22,17 +22,23 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private const string PluginId = "hongliyuu.roomtools";
     private readonly List<PlayerSummary> roster = new();
     private Harmony? harmony;
+    private Harmony? lateJoiningHarmony;
+    private Harmony? lateJoinLevelHarmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
     private ConfigEntry<string> languagePreference = null!;
     private ConfigEntry<int> interfaceScale = null!;
+    private readonly NativePlayerListLayout nativePlayerListLayout = new();
+    private ConfigEntry<bool> showRoomStatus = null!;
     private string currentLanguage = string.Empty;
     private PlayersPage playersPage = null!;
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
     private SavesPage savesPage = null!;
     private LoadingPanel loadingPanel = null!;
+    private RoomStatusOverlay roomStatusOverlay = null!;
     private readonly LoadingStatus loadingStatus = new();
+    private LateJoining? lateJoining;
     private Room? activeRoom;
     private SettingsPage settingsPage = null!;
     private MenuPage? menuPage;
@@ -53,13 +59,49 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
+        showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
         reviveRules = new ReviveRules(Config);
+        LateJoining.Instance = lateJoining = new LateJoining(Logger);
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
         NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && settingsPage.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
         SceneManager.activeSceneChanged += OnSceneChanged;
         harmony = new Harmony(PluginId);
-        harmony.PatchAll(typeof(RoomToolsPlugin).Assembly);
+        ModalInputPatches.Install(harmony);
+        try
+        {
+            NativePlayerListLayout.Install(harmony);
+            NativePlayerListLayout.Instance = nativePlayerListLayout;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Native player list layout is unavailable: {error}");
+        }
+        lateJoiningHarmony = new Harmony($"{PluginId}.latejoining");
+        try
+        {
+            LateJoiningPatches.Install(lateJoiningHarmony);
+        }
+        catch (System.Exception error)
+        {
+            LateJoining.Instance = null;
+            lateJoiningHarmony.UnpatchSelf();
+            Logger.LogWarning($"Late joining patches are unavailable: {error}");
+        }
+        if (LateJoining.IsSupported)
+        {
+            lateJoinLevelHarmony = new Harmony($"{PluginId}.latejoinlevel");
+            try
+            {
+                lateJoinLevelHarmony.PatchAll(typeof(LateJoinLevelPatches));
+            }
+            catch (System.Exception error)
+            {
+                LateJoinLevelPatches.Reset();
+                lateJoinLevelHarmony.UnpatchSelf();
+                Logger.LogWarning($"In-level joining patches are unavailable: {error}");
+            }
+        }
         Logger.LogInfo("RoomTools player list initialized.");
     }
 
@@ -76,14 +118,16 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
             CopyPlayerOutfit);
-        settingsPage = new SettingsPage(text, toggleShortcut, languagePreference, interfaceScale, percent => window?.SetScale(percent));
+        settingsPage = new SettingsPage(text, toggleShortcut, languagePreference, interfaceScale,
+            percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, () => window?.Close());
-        roomPage = new RoomPage(text, Logger, savesPage);
+        roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
         var round = new VisualElement();
         round.Add(UiStyle.MakePageTitle(text["round"]));
         loadingPanel = new LoadingPanel(text);
-        window = new RoomToolsWindow(transform, text["close"], loadingPanel, layout, interfaceScale.Value,
+        roomStatusOverlay = new RoomStatusOverlay(text);
+        window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], round),
             (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
@@ -129,7 +173,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             if (language != currentLanguage)
                 BuildWindow(language);
             loadingStatus.Refresh(RoomControls.HostRoom, now);
+            lateJoining?.RefreshAccess(now);
+            lateJoining?.RefreshProgress(now);
             loadingPanel.Refresh(loadingStatus);
+            RefreshRoomStatusOverlay();
             if (window.IsOpen)
             {
                 roomPage.Refresh(room);
@@ -139,6 +186,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
 
         var page = NativeMenu.GetCurrentPage();
+        NativePlayerListLayout.Instance?.Refresh(page);
         if (window.IsOpen && (menuPage != page
             || (NativeMenu.OwnsGameplayInput ? !NativeMenu.CanOpenInRun() : !NativeMenu.IsAvailablePage(page))))
             window.Close();
@@ -169,6 +217,15 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
         RefreshPlayers();
     }
+
+    private void SetRoomStatusDisplay(bool shown)
+    {
+        showRoomStatus.Value = shown;
+        RefreshRoomStatusOverlay();
+    }
+
+    private void RefreshRoomStatusOverlay() => roomStatusOverlay.Refresh(
+        showRoomStatus.Value ? RoomControls.CurrentRoom : null, lateJoining!.Progress);
 
     private void RefreshPlayers()
     {
@@ -282,7 +339,19 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private void OnDestroy()
     {
         SceneManager.activeSceneChanged -= OnSceneChanged;
+        if (NativePlayerListLayout.Instance == nativePlayerListLayout)
+        {
+            nativePlayerListLayout.Restore();
+            NativePlayerListLayout.Instance = null;
+        }
+        if (LateJoining.Instance == lateJoining)
+        {
+            lateJoining?.Dispose();
+            LateJoining.Instance = null;
+        }
         harmony?.UnpatchSelf();
+        lateJoiningHarmony?.UnpatchSelf();
+        lateJoinLevelHarmony?.UnpatchSelf();
         window?.Close();
         window?.Dispose();
         if (NativeMenu.Window == window)

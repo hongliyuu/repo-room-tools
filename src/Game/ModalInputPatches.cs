@@ -7,6 +7,12 @@ namespace RoomTools.Game;
 
 internal static class ModalInputPatches
 {
+    internal static void Install(Harmony harmony)
+    {
+        foreach (var patch in typeof(ModalInputPatches).GetNestedTypes(BindingFlags.NonPublic))
+            harmony.PatchAll(patch);
+    }
+
     // Keep native Escape handling from closing a game page before RoomTools handles the key.
     [HarmonyPatch(typeof(SemiFunc), nameof(SemiFunc.InputDown))]
     private static class MenuInput

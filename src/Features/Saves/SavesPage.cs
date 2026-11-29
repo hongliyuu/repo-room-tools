@@ -307,7 +307,9 @@ internal sealed class SavesPage : VisualElement
     {
         selection.text = selected == null ? text["selectSave"] : selected.Team;
         bool canManage = selected != null && CanManage(selected);
-        saveActions.style.display = canManage ? DisplayStyle.Flex : DisplayStyle.None;
+        SetControlEnabled(saveActions, canManage);
+        if (!canManage)
+            ResetConfirmation();
         manageHint.style.display = selected != null && !AtMainMenu() ? DisplayStyle.Flex : DisplayStyle.None;
         SetControlEnabled(load, selected?.Valid == true);
     }

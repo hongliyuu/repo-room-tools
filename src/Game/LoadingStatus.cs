@@ -8,11 +8,11 @@ namespace RoomTools.Game;
 internal sealed class LoadingStatus
 {
     internal const int DelayedAfterSeconds = 20;
-    private static readonly System.Reflection.FieldInfo? Modules =
+    internal static readonly System.Reflection.FieldInfo? Modules =
         AccessTools.Field(typeof(LevelGenerator), "ModulesReadyPlayerList");
     private static readonly System.Reflection.FieldInfo? Enemies =
         AccessTools.Field(typeof(LevelGenerator), "EnemyReadyPlayerList");
-    private static readonly System.Reflection.FieldInfo? Spawn =
+    internal static readonly System.Reflection.FieldInfo? Spawn =
         AccessTools.Field(typeof(LevelGenerator), "SpawnedReadyPlayerList");
 
     private Room? observedRoom;

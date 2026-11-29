@@ -14,6 +14,7 @@ internal static class RoomControls
         AccessTools.Field(typeof(SteamLobbyManager), "currentLobby");
     private static readonly FieldInfo? WaitingForJoin =
         AccessTools.Field(typeof(MenuPageLobby), "joiningPlayer");
+    private static readonly FieldInfo? LobbyType = AccessTools.Field(typeof(GameManager), "lobbyType");
 
     internal static Room? CurrentRoom => PhotonNetwork.InRoom ? PhotonNetwork.CurrentRoom : null;
     internal static Room? HostRoom => CurrentRoom is { } room && PhotonNetwork.IsMasterClient ? room : null;
@@ -79,16 +80,21 @@ internal static class RoomControls
         return true;
     }
 
-    internal static string JoinStatusKey(Room room)
+    internal static string RoomTypeKey(Room room)
     {
-        if (PhaseKey() == "roomTransition")
-            return "roomTransition";
-        if (!room.IsOpen)
-            return SemiFunc.RunIsLobbyMenu() ? "roomClosed" : "roomClosedInRun";
-        if (room.MaxPlayers > 0 && room.PlayerCount >= room.MaxPlayers)
-            return "roomFull";
-        return SemiFunc.RunIsLobbyMenu() ? "roomOpen" : "roomOpenInRun";
+        // Custom public rooms carry the server name even when the game closes the room for a run.
+        if (room.CustomProperties.TryGetValue("server_name", out var name) && name is string)
+            return "roomPublic";
+
+        return (GameManager.instance ? LobbyType?.GetValue(GameManager.instance) : null) switch
+        {
+            GameManager.LobbyTypes.Private => "roomPrivate",
+            GameManager.LobbyTypes.Public or GameManager.LobbyTypes.Matchmaking => "roomPublic",
+            _ => "roomTypeUnknown"
+        };
     }
+
+    internal static string JoinStatusKey(Room room) => room.IsOpen ? "roomJoinable" : "roomClosed";
 
     internal static string PhaseKey()
     {
@@ -96,7 +102,8 @@ internal static class RoomControls
             return "roomTransition";
         if (SemiFunc.RunIsLobbyMenu())
             return "roomLobby";
-        if (GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Load)
+        if (GameDirector.instance && GameDirector.instance.currentState is not
+            (GameDirector.gameState.Main or GameDirector.gameState.Death))
             return "roomTransition";
         if (SemiFunc.RunIsLobby())
             return "roomTruck";

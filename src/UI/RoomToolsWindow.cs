@@ -28,7 +28,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private int buttonsPressedInWindow;
     private bool blocksMouseThisFrame;
 
-    public RoomToolsWindow(Transform parent, string closeCaption, VisualElement loading,
+    public RoomToolsWindow(Transform parent, string closeCaption, VisualElement loading, VisualElement roomStatusOverlay,
         (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, VisualElement Page)[] pages)
     {
@@ -67,6 +67,7 @@ internal sealed class RoomToolsWindow : IDisposable
         root.style.color = Ink;
         root.style.fontSize = BodyText;
         root.Add(loading);
+        root.Add(roomStatusOverlay);
 
         panel = new VisualElement();
         panel.style.position = Position.Absolute;

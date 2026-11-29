@@ -1,0 +1,554 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using BepInEx.Logging;
+using ExitGames.Client.Photon;
+using HarmonyLib;
+using Photon.Pun;
+using Photon.Realtime;
+using Steamworks;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace RoomTools.Game;
+
+internal sealed class LateJoining
+{
+    internal enum Stage
+    {
+        Shop,
+        Truck,
+        Level
+    }
+
+    private static readonly MethodInfo? HandoffActive =
+        AccessTools.PropertyGetter(typeof(RunManager), "SceneHandoffActive");
+    private static readonly FieldInfo? AvatarsReady =
+        AccessTools.Field(typeof(NetworkManager), "instantiatedPlayerAvatarsList");
+    private static readonly FieldInfo? Spawned = AccessTools.Field(typeof(PlayerAvatar), "spawned");
+    private static readonly FieldInfo? ItemValue = AccessTools.Field(typeof(ItemAttributes), "value");
+    private static readonly FieldInfo? ShoppingNames = AccessTools.Field(typeof(ShopManager), "shoppingListItemNames");
+    private static readonly FieldInfo? ShoppingValues = AccessTools.Field(typeof(ShopManager), "shoppingListItemValues");
+    private static readonly FieldInfo? RunNetwork = AccessTools.Field(typeof(RunManager), "runManagerPUN");
+    private static readonly MethodInfo? SupportsCacheCleanup =
+        AccessTools.DeclaredMethod(typeof(PhotonNetwork), "PersistentObjectsSupported");
+    private static readonly FieldInfo? CachePersistenceKey = AccessTools.Field(typeof(PhotonNetwork), "keyByteNine");
+
+    private readonly ManualLogSource logger;
+    private readonly List<Arrival> arrivals = new();
+    private readonly List<PlayerAvatar> spawnPlayers = new(1);
+    private Room? room;
+    private LevelGenerator? admissionScene;
+    private LevelGenerator? sceneWithDeferredCompletion;
+    private LevelGenerator? closingScene;
+    private Level? cachedLevel;
+    private Scene sourceScene;
+    private bool cachePreparationFailed;
+    private int prefabCacheView;
+    private bool managesAccess;
+    private float nextAccessAttempt;
+    private string? lastAccessError;
+
+    internal static LateJoining? Instance { get; set; }
+    internal bool Enabled { get; private set; }
+    private readonly HashSet<Stage> allowedStages = new();
+    internal string? AccessError => lastAccessError;
+    internal List<(string Name, string Stage, int Seconds)> Progress { get; } = new();
+    internal (string Name, string Stage, int Seconds)? LastInterrupted { get; private set; }
+
+    internal LateJoining(ManualLogSource logger) => this.logger = logger;
+
+    internal static bool CanConfigure(Room? current) => current != null && current == RoomControls.HostRoom
+        && SteamClient.IsValid && RoomControls.GetSteamLobby(current) is { } lobby && lobby.IsOwnedBy(SteamClient.SteamId);
+
+    internal static bool IsSupported => Instance != null && LateJoiningPatches.IsSupported && HandoffActive != null
+        && AvatarsReady != null && Spawned != null && ItemValue != null
+        && ShoppingNames != null && ShoppingValues != null && LoadingStatus.Modules != null && LoadingStatus.Spawn != null
+        && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null;
+
+    internal bool Allows(Stage stage) => allowedStages.Contains(stage);
+
+    private static Stage? GetStage(Level level)
+    {
+        if (level == RunManager.instance.levelLobby)
+            return Stage.Truck;
+        if (SemiFunc.IsLevelShop(level))
+            return Stage.Shop;
+        return SemiFunc.RunIsLevel(level) && RunManager.instance.levels.Contains(level) ? Stage.Level : null;
+    }
+
+    internal void SetEnabled(Room current, bool enabled)
+    {
+        RefreshRoom();
+        if (!IsSupported || current != room || !CanConfigure(current))
+            return;
+
+        Enabled = enabled;
+        nextAccessAttempt = 0;
+        RefreshAccess(Time.unscaledTime);
+        logger.LogInfo($"Late joining enabled={enabled}.");
+    }
+
+    internal void SetStage(Room current, Stage stage, bool enabled)
+    {
+        RefreshRoom();
+        if (!IsSupported || current != room || !CanConfigure(current)
+            || (stage == Stage.Level && !LateJoinLevel.IsSupported))
+            return;
+
+        if (enabled)
+            allowedStages.Add(stage);
+        else
+            allowedStages.Remove(stage);
+
+        nextAccessAttempt = 0;
+        RefreshAccess(Time.unscaledTime);
+        logger.LogInfo($"Late joining rule: {stage}={enabled}.");
+    }
+
+    private void RefreshRoom()
+    {
+        var current = RoomControls.HostRoom;
+        if (room == current)
+            return;
+
+        room = current;
+        admissionScene = null;
+        sceneWithDeferredCompletion = null;
+        closingScene = null;
+        cachedLevel = null;
+        sourceScene = default;
+        cachePreparationFailed = false;
+        prefabCacheView = 0;
+        managesAccess = false;
+        Enabled = false;
+        allowedStages.Clear();
+        arrivals.Clear();
+        Progress.Clear();
+        LastInterrupted = null;
+        lastAccessError = null;
+        nextAccessAttempt = 0;
+    }
+
+    private static bool IsCurrentStage(LevelGenerator? scene)
+    {
+        var run = RunManager.instance;
+        return run && GameDirector.instance && NetworkManager.instance && PunManager.instance
+            && scene && scene == LevelGenerator.Instance && scene!.Generated && scene.isActiveAndEnabled
+            && scene.gameObject.scene == SceneManager.GetActiveScene() && scene.Level
+            && RoundControls.CanEdit && scene.Level == run.levelCurrent && HandoffActive?.Invoke(run, null) is false;
+    }
+
+    internal void RefreshAccess(float now)
+    {
+        RefreshRoom();
+        var current = room;
+        if (current == null || now < nextAccessAttempt)
+            return;
+
+        var scene = LevelGenerator.Instance;
+        var stage = IsCurrentStage(scene) ? GetStage(scene!.Level) : null;
+        bool requested = Enabled && scene != closingScene && stage is { } activeStage && Allows(activeStage);
+        bool hasSceneCache = requested && scene!.Level == cachedLevel && scene.gameObject.scene != sourceScene;
+        bool stageReady = stage switch
+        {
+            Stage.Level => LateJoinLevel.CanAdmit,
+            Stage.Shop => ShopManager.instance,
+            _ => true
+        };
+        bool shouldOpen = hasSceneCache && stageReady && PhotonNetwork.AutomaticallySyncScene
+            && IsAdvertisedScene(current, scene!.gameObject.scene);
+        if (shouldOpen && managesAccess && current.IsOpen && scene == admissionScene && CanConfigure(current))
+            return;
+
+        if (!shouldOpen && !managesAccess)
+        {
+            lastAccessError = null;
+            if (requested && !hasSceneCache)
+                lastAccessError = cachePreparationFailed ? "midRunCacheFailed" : "midRunNeedsSceneLoad";
+            else if (requested && stage == Stage.Level && !stageReady)
+                lastAccessError = "midRunLevelWaiting";
+            return;
+        }
+
+        SetAccess(current, shouldOpen ? scene : null, now);
+        if (shouldOpen && managesAccess && current.IsOpen && lastAccessError == null)
+            admissionScene = scene;
+    }
+
+    private static bool IsAdvertisedScene(Room current, Scene scene) =>
+        current.CustomProperties.TryGetValue("curScn", out var value)
+        && (value is string name && scene.name == name || value is int index && scene.buildIndex == index);
+
+    private void SetAccess(Room current, LevelGenerator? openScene, float now)
+    {
+        nextAccessAttempt = now + 1f;
+        string? error = null;
+        try
+        {
+            if (openScene)
+            {
+                if (!CanConfigure(current) || RoomControls.GetSteamLobby(current) is not { } lobby)
+                {
+                    if (managesAccess && current.IsOpen)
+                        PhotonNetwork.SetRoomOpen(false);
+                    error = "roomSteamUnavailable";
+                }
+                else if (!PhotonNetwork.IsConnectedAndReady || !DeferGenerationCompletion(openScene!))
+                    error = "midRunAccessFailed";
+                else if (!lobby.SetJoinable(true))
+                    error = "midRunAccessFailed";
+                else
+                {
+                    managesAccess = true;
+                    if (!current.IsOpen)
+                        PhotonNetwork.SetRoomOpen(true);
+                }
+            }
+            else
+            {
+                if (current.IsOpen)
+                    PhotonNetwork.SetRoomOpen(false);
+                if (CanConfigure(current) && RoomControls.GetSteamLobby(current) is { } lobby && lobby.SetJoinable(false))
+                    managesAccess = false;
+                else
+                    error = "midRunAccessFailed";
+            }
+        }
+        catch (Exception exception)
+        {
+            if (lastAccessError == null)
+                logger.LogWarning($"Could not set late joining open={openScene != null}: {exception}");
+            error = "midRunAccessFailed";
+        }
+
+        if (error != lastAccessError && error != null)
+            logger.LogWarning($"Late joining access update failed: open={openScene != null}, state={error}.");
+        lastAccessError = error;
+    }
+
+    private bool DeferGenerationCompletion(LevelGenerator scene)
+    {
+        if (sceneWithDeferredCompletion == scene)
+            return true;
+
+        // A cached GenerateDone can stop a vanilla client from sending its spawn confirmation.
+        var view = scene.PhotonView;
+        if (!view || view.ViewID == 0 || !PhotonNetwork.RemoveBufferedRPCs(
+            view.ViewID, "GenerateDone", new[] { PhotonNetwork.LocalPlayer.ActorNumber }))
+            return false;
+
+        sceneWithDeferredCompletion = scene;
+        return true;
+    }
+
+    internal RpcTarget BufferPrefabPreparation(PhotonView view, RpcTarget target)
+    {
+        if (!IsSupported || target != RpcTarget.Others || !view || view.ViewID == 0 || !cachedLevel
+            || room != RoomControls.HostRoom || cachedLevel != RunManager.instance.levelCurrent
+            || view.gameObject.scene == sourceScene)
+            return target;
+
+        prefabCacheView = view.ViewID;
+        return RpcTarget.OthersBuffered;
+    }
+
+    internal bool CanBufferLevelGeometry(PhotonView view) => IsSupported && LateJoinLevel.IsSupported && cachedLevel && RunManager.instance
+        && room != null && room == RoomControls.HostRoom && cachedLevel == RunManager.instance.levelCurrent
+        && GetStage(cachedLevel!) == Stage.Level && view.gameObject.scene != sourceScene;
+
+    private void Suspend()
+    {
+        if (room == null || room != RoomControls.HostRoom)
+            return;
+
+        if (managesAccess && (room.IsOpen || Time.unscaledTime >= nextAccessAttempt))
+            SetAccess(room, null, Time.unscaledTime);
+        if (prefabCacheView != 0 && PhotonNetwork.RemoveBufferedRPCs(
+            prefabCacheView, "PrefabsLoadRPC", new[] { PhotonNetwork.LocalPlayer.ActorNumber }))
+            prefabCacheView = 0;
+    }
+
+    internal void BeginTransition()
+    {
+        try
+        {
+            Suspend();
+            var scene = sceneWithDeferredCompletion;
+            if (room == null || room != RoomControls.HostRoom || !scene || scene != LevelGenerator.Instance
+                || scene == closingScene || !scene!.PhotonView)
+                return;
+
+            closingScene = scene;
+            foreach (var arrival in arrivals)
+            {
+                if (arrival.Scene == scene && room.GetPlayer(arrival.Player.ActorNumber) == arrival.Player)
+                    scene.PhotonView.RPC("GenerateDone", arrival.Player);
+            }
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Could not finish closing late joining for this scene: {error}");
+        }
+    }
+
+    internal void PrepareSceneCache()
+    {
+        RefreshRoom();
+        cachedLevel = null;
+        cachePreparationFailed = false;
+        var current = room;
+        var run = RunManager.instance;
+        if (!IsSupported || current == null || !run || !run.levelCurrent)
+            return;
+
+        if (!Enabled || GetStage(run.levelCurrent) is not { } stage || !Allows(stage)
+            || (stage == Stage.Level && !LateJoinLevel.IsSupported))
+            return;
+
+        cachePreparationFailed = true;
+        try
+        {
+            if (current.IsOpen || SupportsCacheCleanup?.Invoke(null, null) is not true
+                || CachePersistenceKey?.GetValue(null) is not byte key
+                || RunNetwork?.GetValue(run) is not RunManagerPUN manager || !manager
+                || !manager.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)
+            {
+                logger.LogWarning($"Late join scene cache unavailable for {run.levelCurrent.name}.");
+                return;
+            }
+
+            // Clear the outgoing scene's events the same way PUN does, retaining persistent voice objects.
+            var filter = new Hashtable { [key] = false };
+            var options = new RaiseEventOptions
+            {
+                CachingOption = EventCaching.RemoveFromRoomCache,
+                Receivers = ReceiverGroup.MasterClient
+            };
+            if (!PhotonNetwork.RaiseEvent(0, filter, options, SendOptions.SendReliable))
+                return;
+
+            view.RPC("UpdateLevelRPC", RpcTarget.OthersBuffered, run.levelCurrent.name, run.levelsCompleted, false);
+            sourceScene = SceneManager.GetActiveScene();
+            cachedLevel = run.levelCurrent;
+            cachePreparationFailed = false;
+            logger.LogInfo($"Late join scene cache prepared: {cachedLevel.name}.");
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Could not prepare late joining for {run.levelCurrent.name}: {error}");
+        }
+    }
+
+    internal void Dispose()
+    {
+        try
+        {
+            Suspend();
+            var scene = sceneWithDeferredCompletion;
+            if (room != null && room == RoomControls.HostRoom && scene && scene == LevelGenerator.Instance
+                && scene!.PhotonView && scene.PhotonView.ViewID != 0)
+                scene.PhotonView.RPC("GenerateDone", RpcTarget.OthersBuffered);
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Could not restore late joining state on unload: {error}");
+        }
+    }
+
+    internal void Register(Player player)
+    {
+        var scene = admissionScene;
+        if (room == null || room != RoomControls.HostRoom || !scene || scene != LevelGenerator.Instance
+            || room.GetPlayer(player.ActorNumber) != player || player.IsLocal
+            || FindArrival(scene!, player) != null)
+            return;
+
+        var completed = GetStage(scene!.Level) == Stage.Level ? LateJoinLevel.CompletedExtractions() : null;
+        arrivals.Add(new Arrival(player, scene, Time.unscaledTime, completed));
+        logger.LogInfo($"Late join entered: actor={player.ActorNumber}, phase={RoomControls.PhaseKey()}.");
+    }
+
+    private Arrival? FindArrival(LevelGenerator scene, Player? player) =>
+        arrivals.Find(entry => entry.Scene == scene && entry.Player == player);
+
+    internal bool QueueSpawn(LevelGenerator scene, PlayerAvatar avatar)
+    {
+        if (room == null || room != RoomControls.HostRoom || !avatar.photonView
+            || FindArrival(scene, avatar.photonView.Owner) is not { } arrival)
+            return false;
+
+        arrival.Avatar = avatar;
+        if (scene == closingScene)
+        {
+            scene.PhotonView.RPC("GenerateDone", arrival.Player);
+            avatar.OutroStart();
+        }
+        return true;
+    }
+
+    internal List<PlayerAvatar> GetSpawnPlayers(GameDirector director) =>
+        spawnPlayers.Count == 0 ? director.PlayerList : spawnPlayers;
+
+    internal void RefreshProgress(float now)
+    {
+        RefreshRoom();
+        Progress.Clear();
+        if (room == null || arrivals.Count == 0)
+            return;
+
+        var network = NetworkManager.instance;
+        var instantiated = network ? AvatarsReady?.GetValue(network) as List<Player> : null;
+        var currentScene = LevelGenerator.Instance;
+        var modules = currentScene ? LoadingStatus.Modules?.GetValue(currentScene) as List<Player> : null;
+        var ready = currentScene ? LoadingStatus.Spawn?.GetValue(currentScene) as List<Player> : null;
+        for (int i = arrivals.Count - 1; i >= 0; i--)
+        {
+            var arrival = arrivals[i];
+            int seconds = Mathf.FloorToInt(now - arrival.Started);
+            if (room.GetPlayer(arrival.Player.ActorNumber) != arrival.Player || arrival.Player.IsInactive
+                || !arrival.Scene || arrival.Scene != currentScene)
+            {
+                if (seconds >= LoadingStatus.DelayedAfterSeconds)
+                    LastInterrupted = (arrival.Player.NickName, arrival.Stage, seconds);
+                logger.LogInfo($"Late join interrupted: actor={arrival.Player.ActorNumber}, stage={arrival.Stage}, elapsed={seconds}s.");
+                arrivals.RemoveAt(i);
+                continue;
+            }
+
+            var avatar = arrival.Avatar;
+            if (avatar && arrival.Scene != closingScene && IsCurrentStage(arrival.Scene)
+                && modules?.Contains(arrival.Player) == true)
+            {
+                if (!arrival.SpawnSent)
+                    PrepareArrival(arrival, avatar!);
+                if (arrival.SpawnSent && !arrival.PreparationFailed && ready?.Contains(arrival.Player) == true)
+                {
+                    try
+                    {
+                        if (GetStage(arrival.Scene.Level) == Stage.Level)
+                            LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
+                        arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
+                        logger.LogInfo($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
+                        arrivals.RemoveAt(i);
+                        continue;
+                    }
+                    catch (Exception error)
+                    {
+                        arrival.PreparationFailed = true;
+                        logger.LogError($"Late join final sync failed: actor={arrival.Player.ActorNumber}, {error}");
+                    }
+                }
+            }
+
+            string stage = arrival switch
+            {
+                { PreparationFailed: true } => "midRunPreparationFailed",
+                { SpawnSent: true } => "midRunAwaitSpawn",
+                _ when instantiated?.Contains(arrival.Player) == true => "midRunAwaitModules",
+                _ => "midRunAwaitAvatar"
+            };
+            if (arrival.Stage != stage)
+            {
+                arrival.Stage = stage;
+                logger.LogInfo($"Late join progress: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
+            }
+            if (!arrival.ReportedDelay && seconds >= LoadingStatus.DelayedAfterSeconds)
+            {
+                arrival.ReportedDelay = true;
+                logger.LogWarning($"Late join waiting: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
+            }
+            Progress.Add((arrival.Player.NickName, stage, seconds));
+        }
+        Progress.Reverse();
+    }
+
+    private void PrepareArrival(Arrival arrival, PlayerAvatar avatar)
+    {
+        if (arrival.PreparationFailed || !StatsManager.instance)
+            return;
+
+        try
+        {
+            var director = GameDirector.instance;
+            if (!director.PlayerList.Contains(avatar))
+                return;
+
+            bool inLevel = GetStage(arrival.Scene.Level) == Stage.Level;
+            PunManager.instance.SyncAllDictionaries();
+            if (SemiFunc.RunIsShop())
+                SyncShop(arrival);
+            else if (inLevel)
+                LateJoinLevel.SyncBeforeSpawn(arrival.Scene, arrival.Player);
+
+            foreach (var teammate in director.PlayerList)
+            {
+                if (!teammate || teammate == avatar || Spawned?.GetValue(teammate) is not true
+                    || !teammate.photonView || teammate.photonView.ViewID == 0)
+                    continue;
+
+                teammate.photonView.RPC("SpawnRPC", arrival.Player,
+                    teammate.transform.position, teammate.transform.rotation, false);
+                if (inLevel)
+                    LateJoinLevel.SyncTeammate(teammate, arrival.Player);
+            }
+
+            // Reuse the game's spawn and auxiliary objects without changing the live roster.
+            spawnPlayers.Add(avatar);
+            arrival.Scene.PlayerSpawn();
+            arrival.SpawnSent = Spawned?.GetValue(avatar) is true;
+            if (!arrival.SpawnSent)
+                throw new InvalidOperationException("The native spawn did not mark the avatar as spawned.");
+        }
+        catch (Exception error)
+        {
+            arrival.PreparationFailed = true;
+            logger.LogError($"Late join preparation failed: actor={arrival.Player.ActorNumber}, {error}");
+        }
+        finally
+        {
+            spawnPlayers.Clear();
+        }
+    }
+
+    private static void SyncShop(Arrival arrival)
+    {
+        foreach (var item in UnityEngine.Object.FindObjectsByType<ItemAttributes>(FindObjectsSortMode.None))
+        {
+            if (item.gameObject.scene != arrival.Scene.gameObject.scene || ItemValue?.GetValue(item) is not int value || value <= 0
+                || !item.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)
+                continue;
+
+            view.RPC(nameof(ItemAttributes.GetValueRPC), arrival.Player, value);
+        }
+
+        var shop = ShopManager.instance;
+        if (!PunManager.instance.TryGetComponent<PhotonView>(out var managerView) || managerView.ViewID == 0
+            || ShoppingNames?.GetValue(shop) is not List<string> names
+            || ShoppingValues?.GetValue(shop) is not List<int> values)
+            throw new InvalidOperationException("The shop network view or shopping list is unavailable.");
+
+        managerView.RPC("UpdateShoppingListRPC", arrival.Player, shop.totalCost, names.ToArray(), values.ToArray());
+    }
+
+    private sealed class Arrival
+    {
+        internal readonly Player Player;
+        internal readonly LevelGenerator Scene;
+        internal readonly float Started;
+        internal readonly int[]? CompletedExtractions;
+        internal PlayerAvatar? Avatar;
+        internal string Stage = "midRunAwaitAvatar";
+        internal bool ReportedDelay;
+        internal bool SpawnSent;
+        internal bool PreparationFailed;
+
+        internal Arrival(Player player, LevelGenerator scene, float started, int[]? completedExtractions)
+        {
+            Player = player;
+            Scene = scene;
+            Started = started;
+            CompletedExtractions = completedExtractions;
+        }
+    }
+}

@@ -23,13 +23,11 @@ internal sealed class PlayersPage : VisualElement
     private readonly Label selectedName;
     private readonly Label selectedStatus;
     private readonly Label feedback;
-    private readonly VisualElement actionBar;
     private readonly Button rescue;
     private readonly Button kick;
     private readonly Button copyOutfit;
     private readonly VisualElement kickConfirmation;
     private readonly Label kickPrompt;
-    private readonly VisualElement teamActions;
     private readonly Button healTeam;
     private readonly Button reviveTeam;
     private readonly Func<PlayerSummary, ReviveResult> revivePlayer;
@@ -76,7 +74,7 @@ internal sealed class PlayersPage : VisualElement
         rosterHeader.style.marginBottom = 6;
         count = MakeLabel(string.Empty, SmallText, Muted);
         rosterHeader.Add(count);
-        teamActions = MakeActionRow();
+        var teamActions = MakeActionRow();
         teamActions.style.flexShrink = 0;
         teamActions.style.paddingBottom = 6;
         list.Add(teamActions);
@@ -114,7 +112,7 @@ internal sealed class PlayersPage : VisualElement
         selectedStatus.style.whiteSpace = WhiteSpace.Normal;
         selectedStatus.style.marginBottom = 12;
         detailScroll.Add(selectedStatus);
-        actionBar = MakeActionRow();
+        var actionBar = MakeActionRow();
         detailScroll.Add(actionBar);
         rescue = MakeButton(text["healPlayer"], RescueSelected, AccentBackground, Accent);
         rescue.style.marginRight = 6;
@@ -285,17 +283,14 @@ internal sealed class PlayersPage : VisualElement
         selectedName.tooltip = selectedName.text;
         selectedStatus.text = selection is { } target ? Status(target) : text["selectPlayer"];
         rescue.text = selection?.Life == PlayerLife.Dead ? text["revive"] : text["healPlayer"];
-        actionBar.style.display = selection.HasValue && (canManage || canCopy) ? DisplayStyle.Flex : DisplayStyle.None;
-        rescue.style.display = kick.style.display = canManage ? DisplayStyle.Flex : DisplayStyle.None;
         SetControlEnabled(rescue, canRescue && (selection is { Life: PlayerLife.Alive } || selection is { CanRevive: true }));
         SetControlEnabled(kick, canKick);
-        copyOutfit.style.display = canCopy ? DisplayStyle.Flex : DisplayStyle.None;
+        SetControlEnabled(copyOutfit, canCopy);
         if (!canKick)
             HideKickConfirmation();
 
-        teamActions.style.display = canRescue ? DisplayStyle.Flex : DisplayStyle.None;
-        SetControlEnabled(healTeam, roster.Any(player => player.Life == PlayerLife.Alive));
-        SetControlEnabled(reviveTeam, roster.Any(player => player.CanRevive));
+        SetControlEnabled(healTeam, canRescue && roster.Any(player => player.Life == PlayerLife.Alive));
+        SetControlEnabled(reviveTeam, canRescue && roster.Any(player => player.CanRevive));
     }
 
     private void RescueSelected()

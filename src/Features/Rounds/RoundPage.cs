@@ -252,7 +252,7 @@ internal sealed class RoundPage : VisualElement
         confirmation.style.display = DisplayStyle.Flex;
     }
 
-    private static string MapName(Level level) => string.IsNullOrWhiteSpace(level.NarrativeName) ? level.name : level.NarrativeName;
+    private string MapName(Level level) => text.MapName(level);
 
     private void ConfirmTransition()
     {
