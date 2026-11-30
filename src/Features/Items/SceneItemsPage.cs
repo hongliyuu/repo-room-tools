@@ -23,13 +23,12 @@ internal sealed class SceneItemsPage : VisualElement
     private readonly TextField search;
     private readonly Toggle[] filters;
     private readonly Label count;
-    private readonly VisualElement? protectionOptions;
     private readonly ScrollView rows;
     private readonly InlineConfirmation deleteConfirmation;
     private readonly List<SceneItems.Entry> snapshot = new();
     private readonly List<SceneItems.Entry> items = new();
     private readonly Dictionary<(Item Definition, string PrefabName), string> itemNames = new();
-    private readonly List<(Toggle Checkbox, ConfigEntry<bool> Setting)> protectionChecks = new();
+    private readonly List<(Toggle Checkbox, ConfigEntry<bool> Setting, Func<string?> BlockReason)> ruleChecks = new();
     private readonly List<(SceneItems.Entry Item, VisualElement Row, Button Name, Label Distance, Label? Value,
         Button Move, Button? Extra, Button? Protect, Button? Delete)> itemRows = new();
     private HashSet<PhysGrabObject> cartContents = new();
@@ -37,7 +36,7 @@ internal sealed class SceneItemsPage : VisualElement
     private bool compactRows = true;
 
     internal SceneItemsPage(UiText text, SceneItemProtection protection, ConfigFile config, ManualLogSource logger,
-        Action<string, bool> notify, bool vehiclesOnly = false)
+        Action<string, bool> notify, bool vehiclesOnly = false, EnemyOrbRules? orbRules = null)
     {
         this.text = text;
         this.logger = logger;
@@ -53,11 +52,22 @@ internal sealed class SceneItemsPage : VisualElement
             protectionCard.style.flexShrink = 0;
             Add(protectionCard);
             protectionCard.Add(MakeHeading(text["sceneItemProtection"]));
-            protectionOptions = MakeActionRow();
+            var protectionOptions = MakeActionRow();
             protectionCard.Add(protectionOptions);
-            AddProtectionOption(protectionOptions, "sceneItemsValuables", protection.Valuables);
-            AddProtectionOption(protectionOptions, "sceneItemsOrbs", protection.Orbs);
-            AddProtectionOption(protectionOptions, "sceneItemsCosmetics", protection.CosmeticBoxes);
+            AddRule(protectionOptions, "sceneItemsValuables", protection.Valuables, ProtectionBlockReason);
+            AddRule(protectionOptions, "sceneItemsOrbs", protection.Orbs, ProtectionBlockReason);
+            AddRule(protectionOptions, "sceneItemsCosmetics", protection.CosmeticBoxes, ProtectionBlockReason);
+
+            if (orbRules != null)
+            {
+                var heading = MakeHeading(text["sceneItemsOrbs"]);
+                heading.style.marginTop = 6;
+                protectionCard.Add(heading);
+                var orbOptions = MakeActionRow();
+                protectionCard.Add(orbOptions);
+                AddRule(orbOptions, "orbMerge", orbRules.Merge, () => orbRules.BlockReason(orbRules.Merge));
+                AddRule(orbOptions, "orbDropCap", orbRules.RemoveDropCap, () => orbRules.BlockReason(orbRules.RemoveDropCap));
+            }
         }
 
         var inventory = MakeCard();
@@ -125,36 +135,37 @@ internal sealed class SceneItemsPage : VisualElement
         RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
         RenderRows();
 
-        void AddProtectionOption(VisualElement parent, string key, ConfigEntry<bool> setting)
+        string? ProtectionBlockReason() => protection.CanConfigure ? null
+            : protection.Available ? "midRunHostOnly" : "sceneItemProtectionUnavailable";
+
+        void AddRule(VisualElement parent, string key, ConfigEntry<bool> setting, Func<string?> blockReason)
         {
             var checkbox = MakeCheckbox(text[key], enabled =>
             {
-                if (!protection.CanConfigure)
+                if (blockReason() != null)
                 {
                     Refresh();
                     return;
                 }
 
                 setting.Value = enabled;
-                logger.LogInfo($"Scene item protection {setting.Definition.Key}: {enabled}.");
+                logger.LogInfo($"Scene item rule {setting.Definition.Key}: {enabled}.");
             });
             checkbox.style.marginRight = 16;
             parent.Add(checkbox);
-            protectionChecks.Add((checkbox, setting));
+            ruleChecks.Add((checkbox, setting, blockReason));
         }
     }
 
     internal void Refresh()
     {
-        if (protectionOptions != null)
+        foreach (var (checkbox, setting, blockReason) in ruleChecks)
         {
-            bool canConfigure = protection.CanConfigure;
-            SetControlEnabled(protectionOptions, canConfigure);
-            foreach (var (checkbox, setting) in protectionChecks)
-                if (checkbox.value != setting.Value)
-                    SetCheckboxValue(checkbox, setting.Value);
-            protectionOptions.tooltip = canConfigure ? string.Empty
-                : text[protection.Available ? "midRunHostOnly" : "sceneItemProtectionUnavailable"];
+            string? reason = blockReason();
+            SetControlEnabled(checkbox, reason == null);
+            if (checkbox.value != setting.Value)
+                SetCheckboxValue(checkbox, setting.Value);
+            checkbox.tooltip = reason == null ? string.Empty : text[reason];
         }
 
         SceneItems.ReadInto(snapshot);

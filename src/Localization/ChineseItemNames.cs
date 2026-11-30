@@ -9,6 +9,9 @@ internal static class ChineseItemNames
     internal static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["Item Melee Whip"] = "探险鞭",
+        ["Enemy Valuable - Small"] = "小型怪物珠子",
+        ["Enemy Valuable - Medium"] = "中型怪物珠子",
+        ["Enemy Valuable - Big"] = "大型怪物珠子",
         ["Valuable Arctic 3D Printer"] = "3D 打印机",
         ["Valuable Arctic Barrel"] = "铁桶",
         ["Valuable Arctic Big Sample"] = "大型样本",

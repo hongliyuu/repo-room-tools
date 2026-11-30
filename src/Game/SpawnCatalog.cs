@@ -77,6 +77,22 @@ internal static class SpawnCatalog
             yield break;
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var assets = AssetManager.instance;
+        if (assets)
+        {
+            foreach (var orb in new[] { assets.enemyValuableSmall, assets.enemyValuableMedium, assets.enemyValuableBig })
+            {
+                if (!orb || !orb.TryGetComponent<EnemyValuable>(out _))
+                    continue;
+
+                // EnemyParent.Despawn uses this resource path for the stock networked drop.
+                var prefab = new PrefabRef();
+                prefab.SetPrefab(orb, $"Valuables/{orb.name}");
+                if (seen.Add(prefab.ResourcePath))
+                    yield return new Entry(Kind.Valuables, prefab.PrefabName, "sceneItemsOrbs", new[] { prefab });
+            }
+        }
+
         foreach (var level in RunManager.instance.levels)
         {
             if (!level || level.ValuablePresets == null)

@@ -57,6 +57,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private SceneItemsPage sceneItemsPage = null!;
     private SceneItemsPage sceneVehiclesPage = null!;
     private SceneItemProtection sceneItemProtection = null!;
+    private EnemyOrbRules enemyOrbRules = null!;
     private ItemUtilityRules itemUtility = null!;
     private CartCargoScaling cartCargoScaling = null!;
     private PageTabs itemTabs = null!;
@@ -178,6 +179,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             Logger.LogWarning($"Scene item damage protection is unavailable: {error}");
         }
+        enemyOrbRules = new EnemyOrbRules(Config);
+        enemyOrbRules.Install(harmony, Logger);
         itemUtility = new ItemUtilityRules(Config);
         cartCargoScaling = new CartCargoScaling(Config, Logger);
         cartCargoScaling.Install(harmony);
@@ -299,7 +302,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage));
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
-        sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify);
+        sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
         sceneVehiclesPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, vehiclesOnly: true);
         itemTabs = new PageTabs(text["items"], (text["sceneItems"], sceneItemsPage),
             (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)));
@@ -762,6 +765,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             PlayerBans.Instance = null;
         ShopStock.Percentage = null;
         SceneItemProtection.Instance = null;
+        enemyOrbRules?.Uninstall();
         ItemUtilityRules.Instance = null;
         WipeRestartPatch.PollAutomaticRevival = null;
         WipeRestartPatch.RestoreCheckpoint = null;
