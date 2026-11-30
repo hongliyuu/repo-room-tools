@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx.Logging;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
 
@@ -14,70 +15,74 @@ internal sealed class RoundPage : VisualElement
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly Label currentCurrency;
+    private readonly Label currentLevel;
     private readonly Label extractionProgress;
     private readonly VisualElement extractionRows;
-    private readonly Button shop;
     private readonly Label currentMap;
     private readonly DropdownField mapPicker;
     private readonly Button changeMap;
-    private readonly Label transitionPrompt;
-    private readonly Button confirmTransition;
-    private readonly VisualElement confirmation;
+    private readonly InlineConfirmation confirmation;
     private readonly Label feedback;
-    private readonly List<(ExtractionPoint Point, string Status, bool CanFinish)> points = new();
-    private readonly List<(ExtractionPoint Point, string Status, bool CanFinish)> displayedPoints = new();
+    private readonly List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> points = new();
+    private readonly List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> displayedPoints = new();
+    private readonly List<(Button Button, Func<bool> Available)> transitionButtons = new();
     private Level? transitionOrigin;
-    private Level? pendingMap;
+    private Func<bool>? transitionAvailable;
     private readonly List<Level> selectableMaps = new();
     private ExtractionPoint? pendingExtraction;
     private bool canOpenPoints;
+    internal PageTabs Tabs { get; }
 
     internal RoundPage(UiText text, ManualLogSource logger)
     {
         this.text = text;
         this.logger = logger;
+        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
+        style.minHeight = 0;
         var scroll = MakeScrollView();
-        Add(scroll);
-        scroll.Add(MakePageTitle(text["round"]));
+        var extractionScroll = MakeScrollView();
 
         var actions = MakeCard();
+        LimitWidth(actions, 680);
         actions.style.paddingTop = actions.style.paddingBottom = 2;
         scroll.Add(actions);
         var currentRow = MakeControlRow(actions, text["currentMap"], first: true);
         currentMap = MakeLabel("—", BodyText, Muted);
         currentMap.style.whiteSpace = WhiteSpace.Normal;
         currentRow.Add(currentMap);
+        var levelRow = MakeControlRow(actions, text["roundCompleted"]);
+        currentLevel = MakeLabel("—", BodyText, Muted);
+        levelRow.Add(currentLevel);
         var mapRow = MakeControlRow(actions, text["selectMap"]);
         var mapActions = MakeActionRow();
+        mapActions.style.maxWidth = Length.Percent(100);
         mapRow.Add(mapActions);
         mapPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 194);
         mapActions.Add(mapPicker);
-        changeMap = MakeButton(text["changeMap"], AskForMap, Accent, Surface);
+        var mapPrompt = MakePrompt();
+        changeMap = MakeButton(text["changeMap"], () => AskForMap(mapPrompt), Surface, Ink);
         changeMap.style.marginLeft = 6;
         mapActions.Add(changeMap);
+        actions.Add(mapPrompt);
+        mapPicker.RegisterValueChangedCallback(_ => ResetConfirmation());
+        var operations = MakeActionRow();
+        operations.style.marginTop = 6;
+        operations.style.marginBottom = 8;
+        actions.Add(operations);
+        var operationsPrompt = MakePrompt();
+        actions.Add(operationsPrompt);
+        AddTransition("returnShop", "confirmReturnShop", "shopConfirmPrompt", () => RoundControls.CanGoToShop, RoundControls.TryGoToShop);
+        AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart);
+        AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip);
+        AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby);
         var shopRow = MakeControlRow(actions, text["roomShop"]);
-        var shopActions = MakeActionRow();
-        shopRow.Add(shopActions);
         currentCurrency = MakeLabel(string.Empty, BodyText, Muted);
-        currentCurrency.style.marginRight = 8;
-        shopActions.Add(currentCurrency);
-        shop = MakeButton(text["returnShop"], AskForShop, WindowBackground, Ink);
-        shopActions.Add(shop);
-        confirmation = new VisualElement();
-        confirmation.style.marginBottom = 8;
-        transitionPrompt = MakeLabel(string.Empty, BodyText, Muted);
-        transitionPrompt.style.whiteSpace = WhiteSpace.Normal;
-        confirmation.Add(transitionPrompt);
-        var confirmActions = MakeActionRow();
-        confirmTransition = MakeButton(string.Empty, ConfirmTransition, Accent, Surface);
-        confirmActions.Add(confirmTransition);
-        confirmActions.Add(MakeButton(text["cancel"], ResetConfirmation, WindowBackground, Ink));
-        confirmation.Add(confirmActions);
-        actions.Add(confirmation);
+        shopRow.Add(currentCurrency);
 
         var extraction = MakeCard();
-        scroll.Add(extraction);
+        LimitWidth(extraction, 680);
+        extractionScroll.Add(extraction);
         var toolbar = MakeActionRow();
         toolbar.style.justifyContent = Justify.SpaceBetween;
         var heading = MakeHeading(text["extractionPoints"]);
@@ -93,20 +98,45 @@ internal sealed class RoundPage : VisualElement
         feedback = MakeLabel(string.Empty, BodyText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;
         feedback.style.display = DisplayStyle.None;
-        scroll.Add(feedback);
+        Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll));
+        Add(Tabs);
+        Add(feedback);
+        scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
+        extractionScroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
+        RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         ResetConfirmation();
         RenderPoints();
+
+        void AddTransition(string caption, string confirmCaption, string prompt, Func<bool> available, Func<Level, bool> execute)
+        {
+            var button = MakeButton(text[caption], null, Surface, Ink);
+            button.clicked += () => AskForTransition(button, text[confirmCaption], operationsPrompt, text[prompt], available, execute);
+            button.style.marginRight = 6;
+            button.style.marginBottom = 4;
+            transitionButtons.Add((button, available));
+            operations.Add(button);
+        }
+    }
+
+    private static Label MakePrompt()
+    {
+        var label = MakeLabel(string.Empty, BodyText, Danger);
+        label.style.whiteSpace = WhiteSpace.Normal;
+        label.style.marginBottom = 8;
+        label.style.display = DisplayStyle.None;
+        return label;
     }
 
     internal void Refresh()
     {
         int? actual = RoundControls.Currency;
         currentCurrency.text = actual is { } value
-            ? text.Format("currentCurrency", SemiFunc.DollarGetString(value)) : string.Empty;
-        bool canShop = RoundControls.CanGoToShop;
-        SetControlEnabled(shop, canShop);
+            ? text.Format("currentCurrency", SemiFunc.DollarGetString(value)) : "—";
+        foreach (var (button, canExecute) in transitionButtons)
+            SetControlEnabled(button, canExecute());
         var run = RunManager.instance;
         var current = run ? run.levelCurrent : null;
+        currentLevel.text = actual.HasValue && run ? $"{run.levelsCompleted}" : "—";
         string phase = RoomControls.PhaseKey();
         currentMap.text = phase == "roomLevel" && current ? MapName(current) : text[phase];
         bool canChange = RoundControls.CanChooseMap;
@@ -129,19 +159,15 @@ internal sealed class RoundPage : VisualElement
         }
         SetControlEnabled(mapPicker, selectableMaps.Count > 0 && canChange);
         SetControlEnabled(changeMap, selectableMaps.Count > 0 && canChange);
-        if (transitionOrigin && (transitionOrigin != current || (pendingMap ? !canChange : !canShop)))
-        {
-            transitionOrigin = null;
-            pendingMap = null;
-            confirmation.style.display = DisplayStyle.None;
-        }
+        if (transitionOrigin && (transitionOrigin != current || transitionAvailable?.Invoke() != true))
+            ResetConfirmation();
 
         RoundControls.ReadExtractionPoints(points);
-        bool canOpen = RoundControls.CanEdit;
+        bool canOpen = RoundControls.CanGoToShop;
         if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen)
         {
-            if (!points.Any(point => point.Point == pendingExtraction && point.CanFinish))
-                pendingExtraction = null;
+            if (pendingExtraction != null)
+                ResetConfirmation();
             canOpenPoints = canOpen;
             displayedPoints.Clear();
             displayedPoints.AddRange(points);
@@ -163,7 +189,7 @@ internal sealed class RoundPage : VisualElement
 
         for (int index = 0; index < displayedPoints.Count; index++)
         {
-            var (point, status, canFinish) = displayedPoints[index];
+            var (point, status, canFinish, canCancel) = displayedPoints[index];
             string name = text.Format("extractionPointNumber", index + 1);
             var row = MakeActionRow();
             row.style.justifyContent = Justify.SpaceBetween;
@@ -174,50 +200,60 @@ internal sealed class RoundPage : VisualElement
             Round(row, 6);
             var statusColor = status == "extractionComplete" ? Positive : Ink;
             row.Add(MakeLabel($"{name}  ·  {text[status]}", BodyText, statusColor));
-
-            if (status == "extractionAvailable" && canOpenPoints)
-                row.Add(MakeButton(text["openExtraction"], () =>
-                    Apply("activate extraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested"), Accent, Surface));
-            if (canFinish && pendingExtraction != point)
-                row.Add(MakeButton(text["finishExtraction"], () =>
-                {
-                    transitionOrigin = null;
-                    pendingMap = null;
-                    confirmation.style.display = DisplayStyle.None;
-                    pendingExtraction = point;
-                    RenderPoints();
-                }, AccentBackground, Accent));
             extractionRows.Add(row);
 
-            if (canFinish && pendingExtraction == point)
+            Button? action = null;
+            if (status is "extractionAvailable" or "extractionLocked")
             {
-                var prompt = MakeLabel(text.Format("finishExtractionPrompt", name), BodyText, Muted);
-                prompt.style.whiteSpace = WhiteSpace.Normal;
-                extractionRows.Add(prompt);
-                var confirm = MakeActionRow();
-                confirm.style.marginBottom = 8;
-                confirm.Add(MakeButton(text["confirmFinishExtraction"], () =>
-                {
-                    pendingExtraction = null;
-                    RenderPoints();
-                    Apply("finish extraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested");
-                }, Danger, Surface));
-                confirm.Add(MakeButton(text["cancel"], ResetConfirmation, WindowBackground, Ink));
-                extractionRows.Add(confirm);
+                action = MakeButton(text["openExtraction"], () =>
+                    Apply("activate extraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested"), Surface, Ink);
+                SetControlEnabled(action, status == "extractionAvailable" && canOpenPoints);
             }
+            else if (status is "extractionWarning" or "extractionSuccess")
+            {
+                action = MakeButton(text["cancelExtraction"], () =>
+                    Apply("cancel extraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested"), Surface, Ink);
+                SetControlEnabled(action, canCancel);
+            }
+            else if (status == "extractionActive")
+            {
+                var hint = MakePrompt();
+                extractionRows.Add(hint);
+                var finish = MakeButton(text["finishExtraction"], null, Surface, Ink);
+                finish.clicked += () =>
+                {
+                    if (confirmation.TryConfirm(finish))
+                        return;
+                    ResetConfirmation();
+                    pendingExtraction = point;
+                    confirmation.Arm(finish, text["confirmFinishExtraction"], () =>
+                    {
+                        pendingExtraction = null;
+                        Apply("finish extraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested");
+                    }, hint, text.Format("finishExtractionPrompt", name));
+                };
+                SetControlEnabled(finish, canFinish);
+                action = finish;
+            }
+            if (action == null)
+                continue;
+
+            var actions = MakeActionRow();
+            actions.style.justifyContent = Justify.FlexEnd;
+            actions.style.marginLeft = StyleKeyword.Auto;
+            actions.style.maxWidth = Length.Percent(100);
+            action.style.width = 146;
+            actions.Add(action);
+            row.Add(actions);
         }
     }
 
     internal void ResetConfirmation()
     {
         transitionOrigin = null;
-        pendingMap = null;
-        confirmation.style.display = DisplayStyle.None;
-        if (pendingExtraction)
-        {
-            pendingExtraction = null;
-            RenderPoints();
-        }
+        transitionAvailable = null;
+        pendingExtraction = null;
+        confirmation.Reset();
     }
 
     internal void Reset()
@@ -229,42 +265,34 @@ internal sealed class RoundPage : VisualElement
         feedback.style.display = DisplayStyle.None;
     }
 
-    private void AskForShop()
+    private void AskForTransition(Button button, string caption, Label hint, string prompt, Func<bool> available,
+        Func<Level, bool> execute)
     {
-        if (!RoundControls.CanGoToShop)
+        if (confirmation.TryConfirm(button))
+            return;
+        if (!available())
             return;
         ResetConfirmation();
-        transitionOrigin = RunManager.instance.levelCurrent;
-        transitionPrompt.text = text["shopConfirmPrompt"];
-        confirmTransition.text = text["confirmShop"];
-        confirmation.style.display = DisplayStyle.Flex;
+        var origin = RunManager.instance.levelCurrent;
+        transitionOrigin = origin;
+        transitionAvailable = available;
+        confirmation.Arm(button, caption, () =>
+        {
+            ResetConfirmation();
+            Apply("run transition", () => execute(origin), "roundTransitionRequested");
+        }, hint, prompt);
     }
 
-    private void AskForMap()
+    private void AskForMap(Label hint)
     {
         if (!RoundControls.CanChooseMap || mapPicker.index < 0 || mapPicker.index >= selectableMaps.Count)
             return;
-        ResetConfirmation();
-        transitionOrigin = RunManager.instance.levelCurrent;
-        pendingMap = selectableMaps[mapPicker.index];
-        transitionPrompt.text = text.Format("mapChangePrompt", MapName(pendingMap));
-        confirmTransition.text = text["confirmMapChange"];
-        confirmation.style.display = DisplayStyle.Flex;
+        var target = selectableMaps[mapPicker.index];
+        AskForTransition(changeMap, text["confirmMapChange"], hint, text.Format("mapChangePrompt", MapName(target)),
+            () => RoundControls.CanChooseMap, origin => RoundControls.TryChangeMap(origin, target));
     }
 
     private string MapName(Level level) => text.MapName(level);
-
-    private void ConfirmTransition()
-    {
-        if (transitionOrigin is not { } origin)
-            return;
-        var target = pendingMap;
-        ResetConfirmation();
-        if (target)
-            Apply("map", () => RoundControls.TryChangeMap(origin, target), "mapChangeRequested");
-        else
-            Apply("shop", () => RoundControls.TryGoToShop(origin), "shopRequested");
-    }
 
     private void Apply(string operation, Func<bool> action, string success)
     {

@@ -94,7 +94,6 @@ internal sealed class RoomToolsWindow : IDisposable
         header.Add(brand);
         close = MakeButton(closeCaption, Close, Surface, Muted);
         close.name = "close-window";
-        Outline(close);
         header.Add(close);
         EnableDrag(header, resize: false);
 
@@ -122,7 +121,6 @@ internal sealed class RoomToolsWindow : IDisposable
         {
             int tabIndex = index;
             var tab = MakeButton(pages[index].Caption, () => ShowPage(tabIndex), WindowBackground, Muted);
-            Outline(tab);
             tab.style.height = 36;
             tab.style.marginBottom = 6;
             tab.style.unityTextAlign = TextAnchor.MiddleLeft;

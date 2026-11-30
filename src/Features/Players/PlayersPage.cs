@@ -26,7 +26,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly Button rescue;
     private readonly Button kick;
     private readonly Button copyOutfit;
-    private readonly VisualElement kickConfirmation;
+    private readonly InlineConfirmation kickConfirmation;
     private readonly Label kickPrompt;
     private readonly Button healTeam;
     private readonly Button reviveTeam;
@@ -48,6 +48,7 @@ internal sealed class PlayersPage : VisualElement
         this.healPlayer = healPlayer;
         this.kickPlayer = kickPlayer;
         this.copyPlayerOutfit = copyPlayerOutfit;
+        kickConfirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
 
@@ -126,19 +127,11 @@ internal sealed class PlayersPage : VisualElement
         copyOutfit = MakeButton(text["copyOutfit"], CopyOutfit, AccentBackground, Accent);
         copyOutfit.style.marginBottom = 4;
         actionBar.Add(copyOutfit);
-        kickConfirmation = new VisualElement();
-        kickConfirmation.style.marginTop = 8;
         kickPrompt = MakeLabel(string.Empty, BodyText, Danger);
         kickPrompt.style.whiteSpace = WhiteSpace.Normal;
         kickPrompt.style.marginBottom = 6;
-        kickConfirmation.Add(kickPrompt);
-        var confirmActions = MakeActionRow();
-        var confirm = MakeButton(text["confirmKick"], KickSelected, Danger, Surface);
-        confirm.style.marginRight = 6;
-        confirmActions.Add(confirm);
-        confirmActions.Add(MakeButton(text["cancel"], HideKickConfirmation, WindowBackground, Ink));
-        kickConfirmation.Add(confirmActions);
-        detailScroll.Add(kickConfirmation);
+        kickPrompt.style.display = DisplayStyle.None;
+        detailScroll.Add(kickPrompt);
 
         feedback = MakeLabel(string.Empty, BodyText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;
@@ -363,13 +356,15 @@ internal sealed class PlayersPage : VisualElement
 
     private void AskKick()
     {
+        if (kickConfirmation.TryConfirm(kick))
+            return;
         if (selection is not { } player || !PlayerRoster.CanKick(player))
             return;
-        kickPrompt.text = text.Format("kickPrompt", $"{DisplayName(player)} · #{player.ActorNumber}");
-        kickConfirmation.style.display = DisplayStyle.Flex;
+        kickConfirmation.Arm(kick, text["confirmKick"], KickSelected, kickPrompt,
+            text.Format("kickPrompt", $"{DisplayName(player)} · #{player.ActorNumber}"));
     }
 
-    internal void HideKickConfirmation() => kickConfirmation.style.display = DisplayStyle.None;
+    internal void HideKickConfirmation() => kickConfirmation.Reset();
 
     private void KickSelected()
     {

@@ -218,6 +218,7 @@ internal static class UiStyle
         button.style.whiteSpace = WhiteSpace.NoWrap;
         button.style.unityTextAlign = TextAnchor.MiddleCenter;
         Round(button, 6);
+        Outline(button);
         bool hovered = false;
         button.RegisterCallback<PointerEnterEvent>(_ => UpdateHover(true));
         button.RegisterCallback<PointerLeaveEvent>(_ => UpdateHover(false));

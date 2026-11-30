@@ -12,6 +12,8 @@ internal static class RoundControls
     private static readonly FieldInfo? LevelOverride = AccessTools.Field(typeof(RunManager), "debugLevel");
     private static readonly FieldInfo? Points = AccessTools.Field(typeof(RoundDirector), "extractionPointList");
     private static readonly FieldInfo? Active = AccessTools.Field(typeof(RoundDirector), "extractionPointActive");
+    private static readonly FieldInfo? CurrentPoint = AccessTools.Field(typeof(RoundDirector), "extractionPointCurrent");
+    private static readonly FieldInfo? AllComplete = AccessTools.Field(typeof(RoundDirector), "allExtractionPointsCompleted");
     private static readonly FieldInfo? State = AccessTools.Field(typeof(ExtractionPoint), "currentState");
     private static readonly FieldInfo? Locked = AccessTools.Field(typeof(ExtractionPoint), "isLocked");
     private static readonly FieldInfo? Pending = AccessTools.Field(typeof(ExtractionPoint), "stateSetTo");
@@ -23,16 +25,28 @@ internal static class RoundControls
         && Restarting?.GetValue(RunManager.instance) is false && Waiting?.GetValue(RunManager.instance) is false
         && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main;
 
-    internal static int? Currency => CanEdit && StatsManager.instance
-        && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby())
-        ? StatsManager.instance.GetRunStatCurrency() : null;
-
-    internal static bool CanGoToShop => CanEdit && SemiFunc.RunIsLevel();
-
-    internal static bool CanChooseMap => LevelOverride != null && CanEdit
+    private static bool InRun => RunManager.instance && RunManager.instance.levelCurrent
         && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby());
 
-    internal static bool TryChangeMap(Level origin, Level target)
+    private static bool CanMove => CanEdit && InRun && LevelGenerator.Instance && LevelGenerator.Instance.Generated;
+
+    internal static int? Currency => InRun && StatsManager.instance
+        ? StatsManager.instance.GetRunStatCurrency() : null;
+
+    internal static bool CanGoToShop => CanMove && SemiFunc.RunIsLevel();
+    internal static bool CanRestart => CanGoToShop && LevelOverride != null;
+    internal static bool CanSkip => CanGoToShop && ValuableDirector.instance;
+    internal static bool CanReturnToLobby => CanMove && RoomControls.HostRoom != null && RunManager.instance.levelLobbyMenu;
+
+    internal static bool CanChooseMap => LevelOverride != null && CanMove;
+
+    internal static bool TryChangeMap(Level origin, Level target) =>
+        ChangeMap(origin, target, RunManager.ChangeLevelType.RunLevel);
+
+    internal static bool TryRestart(Level origin) => CanRestart
+        && ChangeMap(origin, origin, RunManager.ChangeLevelType.Normal);
+
+    private static bool ChangeMap(Level origin, Level target, RunManager.ChangeLevelType transition)
     {
         var run = RunManager.instance;
         if (!CanChooseMap || !target || run.levelCurrent != origin || run.levels?.Contains(target) != true)
@@ -43,8 +57,8 @@ internal static class RoundControls
         try
         {
             LevelOverride.SetValue(run, target);
-            run.ChangeLevel(false, false, RunManager.ChangeLevelType.RunLevel);
-            return run.levelCurrent == target;
+            run.ChangeLevel(false, false, transition);
+            return run.levelCurrent == target && Restarting?.GetValue(run) is true;
         }
         finally
         {
@@ -58,11 +72,32 @@ internal static class RoundControls
         if (!CanGoToShop || RunManager.instance.levelCurrent != expectedLevel)
             return false;
 
-        RunManager.instance.ChangeLevel(false, false, RunManager.ChangeLevelType.Shop);
-        return true;
+        var run = RunManager.instance;
+        run.ChangeLevel(false, false, RunManager.ChangeLevelType.Shop);
+        return Restarting?.GetValue(run) is true && SemiFunc.RunIsShop();
     }
 
-    internal static void ReadExtractionPoints(List<(ExtractionPoint Point, string Status, bool CanFinish)> result)
+    internal static bool TrySkip(Level origin)
+    {
+        if (!CanSkip || RunManager.instance.levelCurrent != origin)
+            return false;
+        var run = RunManager.instance;
+        int completed = run.levelsCompleted;
+        // The native completion route increments the run counter and takes the team to the shop.
+        run.ChangeLevel(true, false, RunManager.ChangeLevelType.Normal);
+        return run.levelsCompleted == completed + 1 && SemiFunc.RunIsShop();
+    }
+
+    internal static bool TryReturnToLobby(Level origin)
+    {
+        if (!CanReturnToLobby || RunManager.instance.levelCurrent != origin)
+            return false;
+        var run = RunManager.instance;
+        run.ChangeLevel(false, false, RunManager.ChangeLevelType.LobbyMenu);
+        return Restarting?.GetValue(run) is true && run.levelCurrent == run.levelLobbyMenu;
+    }
+
+    internal static void ReadExtractionPoints(List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> result)
     {
         result.Clear();
         var director = RoundDirector.instance;
@@ -76,7 +111,7 @@ internal static class RoundControls
             if (!entry || !entry.TryGetComponent<ExtractionPoint>(out var point))
                 continue;
             var status = ReadExtractionStatus(point, active == false);
-            result.Add((point, status, CanFinishExtraction(point, active == true)));
+            result.Add((point, status, CanFinishExtraction(point), CanCancelExtraction(point)));
         }
     }
 
@@ -90,40 +125,58 @@ internal static class RoundControls
                     => "extractionAvailable",
             ExtractionPoint.State.Idle => "extractionLocked",
             ExtractionPoint.State.Active => "extractionActive",
+            ExtractionPoint.State.Success => "extractionSuccess",
             ExtractionPoint.State.Warning => "extractionWarning",
             ExtractionPoint.State.Cancel => "extractionCancelling",
-            ExtractionPoint.State.Success or ExtractionPoint.State.Extracting or ExtractionPoint.State.Surplus
+            ExtractionPoint.State.Extracting or ExtractionPoint.State.Surplus
                 or ExtractionPoint.State.TaxReturn => "extractionProcessing",
             _ => "extractionUnknown",
         };
     }
 
-    private static bool IsCurrentLevelPoint(ExtractionPoint point) => CanEdit && SemiFunc.RunIsLevel()
+    private static bool IsCurrentLevelPoint(ExtractionPoint point) => CanGoToShop
         && point && point.isActiveAndEnabled && RoundDirector.instance
         && Points?.GetValue(RoundDirector.instance) is List<GameObject> points && points.Contains(point.gameObject);
 
     internal static bool TryOpenExtraction(ExtractionPoint point)
     {
-        if (!IsCurrentLevelPoint(point) || ReadExtractionStatus(point, Active?.GetValue(RoundDirector.instance) is false)
+        if (CurrentPoint == null || !IsCurrentLevelPoint(point)
+            || ReadExtractionStatus(point, Active?.GetValue(RoundDirector.instance) is false)
             != "extractionAvailable")
             return false;
         point.OnClick();
-        return true;
+        return Active?.GetValue(RoundDirector.instance) is true
+            && (CurrentPoint.GetValue(RoundDirector.instance) as ExtractionPoint) == point;
     }
 
-    private static bool CanFinishExtraction(ExtractionPoint point, bool active) => SetState != null && CanEdit
-        && active && point.isActiveAndEnabled && Locked?.GetValue(point) is false
-        && State?.GetValue(point) is ExtractionPoint.State.Active
+    private static bool HasSettledActivePoint(ExtractionPoint point) => SetState != null && IsCurrentLevelPoint(point)
+        && Active?.GetValue(RoundDirector.instance) is true && Locked?.GetValue(point) is false
+        && (CurrentPoint?.GetValue(RoundDirector.instance) as ExtractionPoint) == point
         && Pending?.GetValue(point) is ExtractionPoint.State.None;
+
+    private static bool CanFinishExtraction(ExtractionPoint point) => AllComplete != null && HasSettledActivePoint(point)
+        && State?.GetValue(point) is ExtractionPoint.State.Active;
+
+    private static bool CanCancelExtraction(ExtractionPoint point) => HasSettledActivePoint(point)
+        && State?.GetValue(point) is ExtractionPoint.State.Success or ExtractionPoint.State.Warning;
+
+    internal static bool TryCancelExtraction(ExtractionPoint point) => CanCancelExtraction(point)
+        && RequestState(point, ExtractionPoint.State.Cancel);
 
     internal static bool TryFinishExtraction(ExtractionPoint point)
     {
-        if (!IsCurrentLevelPoint(point) || !CanFinishExtraction(point, Active?.GetValue(RoundDirector.instance) is true))
+        if (!CanFinishExtraction(point) || !RequestState(point, ExtractionPoint.State.Complete))
             return false;
+        // Normal extraction checks the final point before Complete increments the counter.
+        var director = RoundDirector.instance;
+        if (AllComplete?.GetValue(director) is false)
+            director.ExtractionCompletedAllCheck();
+        return true;
+    }
 
-        // The host's native Complete state settles the payout, updates progress, and unlocks the next point.
-        SetState!.Invoke(point, new object[] { ExtractionPoint.State.Complete });
-        return Pending?.GetValue(point) is ExtractionPoint.State.Complete
-            || State?.GetValue(point) is ExtractionPoint.State.Complete;
+    private static bool RequestState(ExtractionPoint point, ExtractionPoint.State state)
+    {
+        SetState!.Invoke(point, new object[] { state });
+        return Equals(Pending?.GetValue(point), state) || Equals(State?.GetValue(point), state);
     }
 }

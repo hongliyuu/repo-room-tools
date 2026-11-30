@@ -7,6 +7,7 @@ using BepInEx.Logging;
 using HarmonyLib;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
 
@@ -23,7 +24,8 @@ internal sealed class SavesPage : VisualElement
     private readonly Button refresh;
     private readonly Label selection;
     private readonly VisualElement saveActions;
-    private readonly VisualElement confirmation;
+    private readonly InlineConfirmation confirmation;
+    private readonly Button delete;
     private readonly Label confirmPrompt;
     private readonly Button load;
     private readonly Label manageHint;
@@ -35,6 +37,7 @@ internal sealed class SavesPage : VisualElement
         this.text = text;
         this.logger = logger;
         this.closeWindow = closeWindow;
+        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
         LimitWidth(this, 760);
@@ -109,19 +112,12 @@ internal sealed class SavesPage : VisualElement
         mode.style.marginBottom = 4;
         saveActions.Add(mode);
         load = AddAction("loadSave", () => LoadSave(mode.index == 1), Accent, Surface);
-        AddAction("deleteSave", AskDelete, DangerBackground, Danger);
+        delete = AddAction("deleteSave", AskDelete, DangerBackground, Danger);
 
-        confirmation = new VisualElement();
-        Add(confirmation);
         confirmPrompt = MakeLabel(string.Empty, BodyText, Muted);
         confirmPrompt.style.whiteSpace = WhiteSpace.Normal;
-        confirmation.Add(confirmPrompt);
-        var confirmButtons = MakeActionRow();
-        confirmation.Add(confirmButtons);
-        var confirmAction = MakeButton(text["confirmDeleteSave"], RemoveSave, Danger, Surface);
-        confirmAction.style.marginRight = 6;
-        confirmButtons.Add(confirmAction);
-        confirmButtons.Add(MakeButton(text["cancel"], ResetConfirmation, WindowBackground, Ink));
+        confirmPrompt.style.display = DisplayStyle.None;
+        Add(confirmPrompt);
         ResetConfirmation();
         RefreshSelection();
         table.selectionChanged += _ =>
@@ -292,10 +288,7 @@ internal sealed class SavesPage : VisualElement
         RefreshSelection();
     }
 
-    internal void ResetConfirmation()
-    {
-        confirmation.style.display = DisplayStyle.None;
-    }
+    internal void ResetConfirmation() => confirmation.Reset();
 
     private static bool AtMainMenu() => RunManager.instance && RunManager.instance.levelCurrent
         && RunManager.instance.levelCurrent == RunManager.instance.levelMainMenu
@@ -316,10 +309,12 @@ internal sealed class SavesPage : VisualElement
 
     private void AskDelete()
     {
+        if (confirmation.TryConfirm(delete))
+            return;
         if (selected is not { } save || !CanManage(save))
             return;
-        confirmPrompt.text = text.Format("deleteSavePrompt", $"{save.Team} · {ShortSlotName(save.Folder)}");
-        confirmation.style.display = DisplayStyle.Flex;
+        confirmation.Arm(delete, text["confirmDeleteSave"], RemoveSave, confirmPrompt,
+            text.Format("deleteSavePrompt", $"{save.Team} · {ShortSlotName(save.Folder)}"));
     }
 
     private void LoadSave(bool multiplayer)

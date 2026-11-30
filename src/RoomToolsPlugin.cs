@@ -5,6 +5,7 @@ using HarmonyLib;
 using Photon.Realtime;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
+using RoomTools.Features.Rounds;
 using RoomTools.Features.Saves;
 using RoomTools.Features.Settings;
 using RoomTools.Features.Upgrades;
@@ -13,7 +14,6 @@ using RoomTools.Localization;
 using RoomTools.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using VisualElement = UnityEngine.UIElements.VisualElement;
 
 namespace RoomTools;
 
@@ -36,6 +36,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PlayersPage playersPage = null!;
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
+    private RoundPage roundPage = null!;
     private SavesPage savesPage = null!;
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
@@ -125,6 +126,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         var layout = window?.Layout;
         int roomTab = roomPage?.Tabs.Selected ?? 0;
+        int roundTab = roundPage?.Tabs.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
@@ -139,13 +141,13 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         savesPage = new SavesPage(text, Logger, () => window?.Close());
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        var round = new VisualElement();
-        round.Add(UiStyle.MakePageTitle(text["round"]));
+        roundPage = new RoundPage(text, Logger);
+        roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
-            (text["room"], roomPage), (text["players"], playersPage), (text["round"], round),
+            (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
@@ -176,6 +178,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             activeRoom = room;
             playersPage.ClearSelection();
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
+            roundPage.Reset();
             roomPage.Tabs.Select(0);
             if (room != null)
                 window.ShowPage(0);
@@ -200,6 +203,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             {
                 roomPage.Refresh(room);
                 roomPage.RefreshLoading(loadingStatus);
+                if (roundPage.panel != null)
+                    roundPage.Refresh();
                 if (upgradesPage.panel != null)
                     upgradesPage.Refresh();
                 window.SetRoomStatus(roomPage.StatusText);
@@ -327,6 +332,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         settingsPage.Refresh();
         roomPage.Refresh(RoomControls.CurrentRoom);
         roomPage.RefreshLoading(loadingStatus);
+        if (roundPage.panel != null)
+            roundPage.Refresh();
         upgradesPage.Refresh();
         wasCursorVisible = Cursor.visible;
         previousCursorLock = Cursor.lockState;
@@ -341,6 +348,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         settingsPage.FinishScaleDrag();
         playersPage.HideKickConfirmation();
         roomPage.ResetConfirmation();
+        roundPage.ResetConfirmation();
         savesPage.ResetConfirmation();
         NativeMenu.OwnsGameplayInput = false;
         NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
@@ -355,6 +363,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.ClearSelection();
         roster.Clear();
         playersPage.SetPlayers(roster);
+        roundPage.Reset();
         teamUpgrades.ForgetDestroyedItems();
         window?.Close();
     }

@@ -12,6 +12,7 @@ namespace RoomTools.Features.Rooms;
 
 internal sealed class RoomPage : VisualElement
 {
+    private const int DefaultCapacity = 6;
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly LateJoining lateJoining;
@@ -22,9 +23,10 @@ internal sealed class RoomPage : VisualElement
     private readonly Label currentLocation;
     private readonly Label roomType;
     private readonly Label accessStatus;
-    private readonly VisualElement startConfirmation;
+    private readonly InlineConfirmation startConfirmation;
     private readonly Button start;
     private readonly SliderInt capacity;
+    private readonly Label capacityValue;
     private readonly Button applyCapacity;
     private Room? room;
     private int lastLimit = -1;
@@ -48,6 +50,7 @@ internal sealed class RoomPage : VisualElement
         this.text = text;
         this.logger = logger;
         this.lateJoining = lateJoining;
+        startConfirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
         var scroll = MakeScrollView();
@@ -97,11 +100,10 @@ internal sealed class RoomPage : VisualElement
 
         var startRow = MakeControlRow(controls, text["roomOperations"], first: true);
         start = MakeButton(text["startRun"], AskStart, Accent, Surface);
-        startRow.Add(start);
-        startConfirmation = MakeActionRow();
-        startConfirmation.Add(MakeButton(text["confirmStartRun"], StartRun, Accent, Surface));
-        startConfirmation.Add(MakeButton(text["cancel"], ResetConfirmation, WindowBackground, Ink));
-        controls.Add(startConfirmation);
+        var startActions = MakeActionRow();
+        startActions.style.maxWidth = Length.Percent(100);
+        startActions.Add(start);
+        startRow.Add(startActions);
 
         feedback = MakeLabel(string.Empty, BodyText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;
@@ -114,17 +116,25 @@ internal sealed class RoomPage : VisualElement
         LimitWidth(capacityCard, 640);
         var capacityRow = MakeControlRow(capacityCard, text["roomCapacity"], first: true);
         var limitControls = MakeActionRow();
+        limitControls.style.flexWrap = Wrap.NoWrap;
+        limitControls.style.width = 230;
         limitControls.style.maxWidth = Length.Percent(100);
+        limitControls.style.marginLeft = StyleKeyword.Auto;
         capacityRow.Add(limitControls);
-        capacity = MakeNumberControl(string.Empty, 6, 1, 6);
+        capacity = MakeNumberControl(string.Empty, DefaultCapacity, 1, DefaultCapacity);
         capacity.style.marginTop = 0;
-        capacity.style.width = 132;
-        capacity.style.maxWidth = Length.Percent(100);
-        capacity.labelElement.style.unityTextAlign = UnityEngine.TextAnchor.MiddleCenter;
-        capacity.labelElement.style.marginBottom = 0;
+        capacity.style.flexGrow = 1;
+        capacity.style.minWidth = 32;
+        capacity.labelElement.style.display = DisplayStyle.None;
         limitControls.Add(capacity);
-        applyCapacity = MakeButton(text["applyCapacityShort"], () => ChangeCapacity(capacity.value), Accent, Surface);
-        applyCapacity.style.marginLeft = 8;
+        capacityValue = MakeLabel(string.Empty, BodyText, Ink);
+        capacityValue.style.minWidth = 28;
+        capacityValue.style.marginLeft = 6;
+        capacityValue.style.marginRight = 6;
+        capacityValue.style.unityTextAlign = UnityEngine.TextAnchor.MiddleCenter;
+        limitControls.Add(capacityValue);
+        applyCapacity = MakeButton(text["applyCapacityShort"], () => ChangeCapacity(capacity.value), Surface, Ink);
+        applyCapacity.style.flexShrink = 0;
         limitControls.Add(applyCapacity);
         capacity.RegisterValueChangedCallback(_ => RefreshCapacityButton());
         capacityFeedback = MakeLabel(string.Empty, BodyText, Muted);
@@ -255,6 +265,9 @@ internal sealed class RoomPage : VisualElement
             StatusText = string.Empty;
             midRunAccess.text = text["noHostedRoom"];
             midRunAccess.style.color = Muted;
+            capacity.lowValue = 1;
+            capacity.highValue = Math.Max(DefaultCapacity, RoomControls.CapacityLimit);
+            capacity.SetValueWithoutNotify(DefaultCapacity);
             RefreshCapacityButton();
             return;
         }
@@ -362,7 +375,7 @@ internal sealed class RoomPage : VisualElement
     private void RefreshCapacityButton()
     {
         // A range change can move the slider and clamp its value without sending a change event.
-        capacity.label = capacity.value.ToString();
+        capacityValue.text = capacity.value.ToString();
         SetControlEnabled(applyCapacity, room != null && capacity.enabledSelf && capacity.value != room.MaxPlayers);
     }
 
@@ -374,19 +387,13 @@ internal sealed class RoomPage : VisualElement
             capacity.value = current.MaxPlayers;
     }
 
-    internal void ResetConfirmation()
-    {
-        startConfirmation.style.display = DisplayStyle.None;
-    }
+    internal void ResetConfirmation() => startConfirmation.Reset();
 
-    private void StartRun()
+    private void AskStart()
     {
-        ResetConfirmation();
-        if (room is { } current)
-            Apply(() => RoomControls.Start(current), "start");
+        if (!startConfirmation.TryConfirm(start) && room is { } current && RoomControls.CanStart(current))
+            startConfirmation.Arm(start, text["confirmStartRun"], () => Apply(() => RoomControls.Start(current), "start"));
     }
-
-    private void AskStart() => startConfirmation.style.display = DisplayStyle.Flex;
 
     private static void SetFeedback(Label label, string message)
     {

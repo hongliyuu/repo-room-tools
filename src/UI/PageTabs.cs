@@ -1,4 +1,3 @@
-using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
 
@@ -25,7 +24,7 @@ internal sealed class PageTabs : VisualElement
         for (int index = 0; index < pages.Length; index++)
         {
             int tabIndex = index;
-            var button = MakeButton(pages[index].Caption, () => Select(tabIndex), Color.clear, Muted);
+            var button = MakeButton(pages[index].Caption, () => Select(tabIndex), WindowBackground, Muted);
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
             button.style.height = 32;
@@ -60,6 +59,6 @@ internal sealed class PageTabs : VisualElement
         var button = tabs[index].Button;
         bool active = index == Selected;
         button.style.color = active ? Accent : Muted;
-        SetButtonSelected(button, active);
+        SetButtonSelected(button, active, WindowBackground);
     }
 }
