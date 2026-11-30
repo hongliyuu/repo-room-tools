@@ -33,6 +33,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private ConfigEntry<int> interfaceScale = null!;
     private readonly NativePlayerListLayout nativePlayerListLayout = new();
     private ConfigEntry<bool> showRoomStatus = null!;
+    private ConfigEntry<int> shopStockPercentage = null!;
     private string currentLanguage = string.Empty;
     private PlayersPage playersPage = null!;
     private ReviveRules reviveRules = null!;
@@ -68,6 +69,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
         showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
+        shopStockPercentage = Config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
+            "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
+            new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));
         reviveRules = new ReviveRules(Config);
         LateJoining.Instance = lateJoining = new LateJoining(Config, Logger);
         teamUpgrades = new TeamUpgrades(Config, Logger);
@@ -83,6 +87,16 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
         }
         harmony = new Harmony(PluginId);
+        try
+        {
+            harmony.PatchAll(typeof(ShopStock));
+            harmony.PatchAll(typeof(ShopFloorStock));
+            ShopStock.Percentage = shopStockPercentage;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Shop stock settings are unavailable: {error}");
+        }
         saveProtectionHarmony = new Harmony($"{PluginId}.saveprotection");
         try
         {
@@ -167,7 +181,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, reviveRules);
+        roundPage = new RoundPage(text, Logger, reviveRules, new ShopPage(text, Logger, shopStockPercentage));
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         loadingPanel = new LoadingPanel(text);
@@ -475,6 +489,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        ShopStock.Percentage = null;
         WipeRestartPatch.PollAutomaticRevival = null;
         WipeRestartPatch.RestoreCheckpoint = null;
         SceneManager.activeSceneChanged -= OnSceneChanged;

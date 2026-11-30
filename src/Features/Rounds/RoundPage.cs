@@ -14,7 +14,7 @@ internal sealed class RoundPage : VisualElement
 {
     private readonly UiText text;
     private readonly ManualLogSource logger;
-    private readonly Label currentCurrency;
+    private readonly ShopPage shop;
     private readonly Label currentLevel;
     private readonly Label extractionProgress;
     private readonly VisualElement extractionRows;
@@ -33,10 +33,11 @@ internal sealed class RoundPage : VisualElement
     private bool canOpenPoints;
     internal PageTabs Tabs { get; }
 
-    internal RoundPage(UiText text, ManualLogSource logger, ReviveRules reviveRules)
+    internal RoundPage(UiText text, ManualLogSource logger, ReviveRules reviveRules, ShopPage shop)
     {
         this.text = text;
         this.logger = logger;
+        this.shop = shop;
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -76,9 +77,6 @@ internal sealed class RoundPage : VisualElement
         AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart);
         AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip);
         AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby);
-        var shopRow = MakeControlRow(actions, text["roomShop"]);
-        currentCurrency = MakeLabel(string.Empty, BodyText, Muted);
-        shopRow.Add(currentCurrency);
 
         var extraction = MakeCard();
         LimitWidth(extraction, 680);
@@ -101,7 +99,7 @@ internal sealed class RoundPage : VisualElement
         var rules = MakeScrollView();
         rules.Add(reviveRules.MakeControls(text));
         Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll),
-            (text["revivalTab"], rules));
+            (text["revivalTab"], rules), (text["roomShop"], shop));
         Add(Tabs);
         Add(feedback);
         scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
@@ -133,8 +131,8 @@ internal sealed class RoundPage : VisualElement
     internal void Refresh()
     {
         int? actual = RoundControls.Currency;
-        currentCurrency.text = actual is { } value
-            ? text.Format("currentCurrency", SemiFunc.DollarGetString(value)) : "—";
+        if (shop.panel != null)
+            shop.Refresh();
         foreach (var (button, canExecute) in transitionButtons)
             SetControlEnabled(button, canExecute());
         var run = RunManager.instance;
@@ -253,6 +251,7 @@ internal sealed class RoundPage : VisualElement
 
     internal void ResetConfirmation()
     {
+        shop.ResetConfirmation();
         transitionOrigin = null;
         transitionAvailable = null;
         pendingExtraction = null;
@@ -261,6 +260,7 @@ internal sealed class RoundPage : VisualElement
 
     internal void Reset()
     {
+        shop.Reset();
         pendingExtraction = null;
         ResetConfirmation();
         displayedPoints.Clear();

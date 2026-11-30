@@ -63,16 +63,26 @@ internal sealed class SettingsPage : VisualElement
         scaleHint.style.whiteSpace = WhiteSpace.Normal;
         scaleHint.style.display = DisplayStyle.None;
         appearance.Add(scaleHint);
-        scaleSlider = MakeNumberControl(string.Empty, interfaceScale.Value, MinimumScale, MaximumScale, suffix: "%");
-        scaleSlider.style.width = controlWidth;
-        scaleSlider.style.maxWidth = Length.Percent(100);
-        scaleSlider.style.flexShrink = 0;
+        var scaleControls = MakeActionRow();
+        scaleControls.style.flexWrap = Wrap.NoWrap;
+        scaleControls.style.width = controlWidth;
+        scaleControls.style.maxWidth = Length.Percent(100);
+        scaleControls.style.marginLeft = StyleKeyword.Auto;
+        scaleRow.Add(scaleControls);
+        scaleSlider = MakeNumberControl(string.Empty, interfaceScale.Value, MinimumScale, MaximumScale);
+        scaleSlider.style.flexGrow = 1;
+        scaleSlider.style.minWidth = 32;
         scaleSlider.style.marginTop = 0;
-        scaleSlider.labelElement.style.unityTextAlign = TextAnchor.MiddleCenter;
-        scaleSlider.labelElement.style.marginBottom = 0;
-        scaleRow.Add(scaleSlider);
+        scaleSlider.labelElement.style.display = DisplayStyle.None;
+        scaleControls.Add(scaleSlider);
+        var scaleValue = MakeLabel($"{scaleSlider.value}%", BodyText, Ink);
+        scaleValue.style.minWidth = 40;
+        scaleValue.style.marginLeft = 8;
+        scaleValue.style.unityTextAlign = TextAnchor.MiddleRight;
+        scaleControls.Add(scaleValue);
         scaleSlider.RegisterValueChangedCallback(evt =>
         {
+            scaleValue.text = $"{evt.newValue}%";
             applyScale(evt.newValue);
             if (scalePointer < 0)
                 SaveScale();

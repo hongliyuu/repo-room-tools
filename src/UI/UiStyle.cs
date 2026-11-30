@@ -12,6 +12,8 @@ internal static class UiStyle
     internal const int BodyText = 12;
     internal const int SectionTitle = 15;
     internal const int PageTitle = 20;
+    private const int ControlHeight = 32;
+    private const int ControlRadius = 6;
     internal static readonly Color Ink = new Color32(23, 35, 32, 255);
     internal static readonly Color Muted = new Color32(81, 101, 95, 255);
     internal static readonly Color Surface = new Color32(255, 255, 255, 255);
@@ -82,24 +84,22 @@ internal static class UiStyle
         var field = new DropdownField(null, choices, index);
         field.style.width = width;
         field.style.maxWidth = Length.Percent(100);
-        field.style.height = 32;
+        field.style.height = ControlHeight;
         field.style.flexShrink = 0;
         field.style.fontSize = BodyText;
         field.labelElement.style.display = DisplayStyle.None;
         var input = field.Q(className: DropdownField.inputUssClassName);
         if (input != null)
         {
-            Outline(input);
-            Round(input, 6);
-            input.style.height = 32;
+            StyleControlFrame(input, Surface);
             input.style.flexDirection = FlexDirection.Row;
             input.style.alignItems = Align.Center;
             input.style.paddingLeft = input.style.paddingRight = 10;
-            input.style.backgroundColor = Surface;
             if (input.Q<TextElement>() is { } caption)
             {
                 Truncate(caption);
                 caption.style.flexGrow = 1;
+                caption.style.unityTextAlign = TextAnchor.MiddleLeft;
             }
             var arrow = input.Q(className: BasePopupField<string, string>.arrowUssClassName);
             if (arrow != null)
@@ -149,6 +149,44 @@ internal static class UiStyle
                 item.RegisterCallback<PointerLeaveEvent>(_ => item.style.backgroundColor = Surface);
             });
         }
+    }
+
+    internal static TextField MakeTextField(int width, TextAnchor alignment)
+    {
+        var field = new TextField();
+        field.style.width = width;
+        field.style.maxWidth = Length.Percent(100);
+        field.style.height = ControlHeight;
+        field.style.flexShrink = 0;
+        field.style.marginTop = field.style.marginBottom = 0;
+        field.style.marginLeft = field.style.marginRight = 0;
+        field.labelElement.style.display = DisplayStyle.None;
+
+        if (field.Q(className: TextField.inputUssClassName) is { } input)
+        {
+            StyleControlFrame(input, Surface);
+            input.style.flexDirection = FlexDirection.Column;
+            input.style.paddingLeft = input.style.paddingRight = 10;
+            input.style.paddingTop = input.style.paddingBottom = 0;
+
+            // UI Toolkit draws the value and caret in a child TextElement.
+            if (input.Q<TextElement>() is { } editor)
+            {
+                editor.style.flexGrow = 1;
+                editor.style.alignSelf = Align.Stretch;
+                editor.style.marginLeft = editor.style.marginRight = 0;
+                editor.style.marginTop = editor.style.marginBottom = 0;
+                editor.style.paddingLeft = editor.style.paddingRight = 0;
+                editor.style.paddingTop = editor.style.paddingBottom = 0;
+                editor.style.fontSize = BodyText;
+                editor.style.color = Ink;
+                editor.style.unityTextAlign = alignment;
+            }
+
+            field.RegisterCallback<FocusInEvent>(_ => SetOutlineColor(input, Accent));
+            field.RegisterCallback<FocusOutEvent>(_ => SetOutlineColor(input, Divider));
+        }
+        return field;
     }
 
     internal static Toggle MakeCheckbox(string caption, Action<bool> changed)
@@ -208,17 +246,14 @@ internal static class UiStyle
     internal static Button MakeButton(string caption, Action? action, Color background, Color foreground)
     {
         var button = new Button(action) { text = caption, enableRichText = false };
-        button.style.backgroundColor = background;
+        StyleControlFrame(button, background);
         button.style.color = foreground;
         button.style.fontSize = BodyText;
-        button.style.height = 32;
         button.style.minWidth = 60;
         button.style.paddingLeft = 12;
         button.style.paddingRight = 12;
         button.style.whiteSpace = WhiteSpace.NoWrap;
         button.style.unityTextAlign = TextAnchor.MiddleCenter;
-        Round(button, 6);
-        Outline(button);
         bool hovered = false;
         button.RegisterCallback<PointerEnterEvent>(_ => UpdateHover(true));
         button.RegisterCallback<PointerLeaveEvent>(_ => UpdateHover(false));
@@ -278,7 +313,21 @@ internal static class UiStyle
     {
         var style = element.style;
         style.borderTopWidth = style.borderRightWidth = style.borderBottomWidth = style.borderLeftWidth = 1;
-        style.borderTopColor = style.borderRightColor = style.borderBottomColor = style.borderLeftColor = Divider;
+        SetOutlineColor(element, Divider);
+    }
+
+    private static void SetOutlineColor(VisualElement element, Color color)
+    {
+        var style = element.style;
+        style.borderTopColor = style.borderRightColor = style.borderBottomColor = style.borderLeftColor = color;
+    }
+
+    private static void StyleControlFrame(VisualElement control, Color background)
+    {
+        control.style.height = ControlHeight;
+        control.style.backgroundColor = background;
+        Round(control, ControlRadius);
+        Outline(control);
     }
 
     internal static VisualElement MakeCard()

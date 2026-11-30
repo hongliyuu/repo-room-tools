@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -19,6 +20,8 @@ internal static class RoundControls
     private static readonly FieldInfo? Pending = AccessTools.Field(typeof(ExtractionPoint), "stateSetTo");
     private static readonly MethodInfo? SetState = AccessTools.Method(typeof(ExtractionPoint), "StateSet",
         new[] { typeof(ExtractionPoint.State) });
+    private static readonly MethodInfo? ShopExtractionInProgress =
+        AccessTools.DeclaredMethod(typeof(ExtractionPoint), "ShopExtractionInProgress", System.Type.EmptyTypes);
 
     private static bool CanControlRun => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
         && RunManager.instance && RunManager.instance.levelCurrent
@@ -37,6 +40,26 @@ internal static class RoundControls
 
     internal static int? Currency => InRun && StatsManager.instance
         ? StatsManager.instance.GetRunStatCurrency() : null;
+
+    internal static bool CanSetShopCurrency => CanMove && SemiFunc.RunIsShop() && ShopManager.instance
+        && StatsManager.instance && PunManager.instance && RoundDirector.instance && ShopExtractionInProgress != null
+        && Points?.GetValue(RoundDirector.instance) is List<GameObject> points && points.Count > 0
+        && !points.Any(entry => entry && entry.TryGetComponent<ExtractionPoint>(out var point)
+            && ShopExtractionInProgress.Invoke(point, null) is true);
+
+    internal static bool TrySetShopCurrency(int amount) =>
+        amount >= 0 && CanSetShopCurrency && SemiFunc.StatSetRunCurrency(amount) == amount;
+
+    internal static bool CanReloadShop => ShopStock.Available && LevelOverride != null && CanSetShopCurrency;
+
+    internal static bool TryReloadShop(Level expectedShop, Level targetShop)
+    {
+        var run = RunManager.instance;
+        if (!CanReloadShop || run.levelCurrent != expectedShop || !targetShop || run.levelShop?.Contains(targetShop) != true)
+            return false;
+
+        return ChangeMapWithOverride(run, targetShop, RunManager.ChangeLevelType.Normal);
+    }
 
     internal static bool CanGoToShop => CanMove && SemiFunc.RunIsLevel();
     internal static bool CanRestart => CanGoToShop && LevelOverride != null;
@@ -57,6 +80,11 @@ internal static class RoundControls
         if (!CanChooseMap || !target || run.levelCurrent != origin || run.levels?.Contains(target) != true)
             return false;
 
+        return ChangeMapWithOverride(run, target, transition);
+    }
+
+    private static bool ChangeMapWithOverride(RunManager run, Level target, RunManager.ChangeLevelType transition)
+    {
         // The native one-call override applies before ChangeLevel broadcasts the destination.
         object previous = LevelOverride!.GetValue(run);
         try

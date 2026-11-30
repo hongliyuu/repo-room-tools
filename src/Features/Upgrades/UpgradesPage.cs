@@ -36,6 +36,9 @@ internal sealed class UpgradesPage : VisualElement
         internal bool LimitEdited;
         internal int Highest;
         internal int AppliedLimit;
+
+        // The last slider stop represents the existing zero-valued unlimited setting.
+        internal int SelectedLimit => Limit.value == Limit.highValue ? 0 : Limit.value;
     }
 
     internal UpgradesPage(UiText text, TeamUpgrades upgrades, ManualLogSource logger)
@@ -96,7 +99,7 @@ internal sealed class UpgradesPage : VisualElement
             item.Current.style.marginRight = 9;
             item.Level.parent.style.flexBasis = 188;
             item.Level.parent.Add(item.Current);
-            (item.Limit, item.Cap) = AddSlider(item.Controls, text["upgradeLimit"], attribute.Maximum);
+            (item.Limit, item.Cap) = AddSlider(item.Controls, text["upgradeLimit"], attribute.Maximum + 1, minimum: 1);
             item.Level.RegisterValueChangedCallback(change =>
             {
                 item.DraftLevel = change.newValue;
@@ -128,7 +131,7 @@ internal sealed class UpgradesPage : VisualElement
         Refresh();
     }
 
-    private static (SliderInt Slider, Label Value) AddSlider(VisualElement parent, string caption, int maximum)
+    private static (SliderInt Slider, Label Value) AddSlider(VisualElement parent, string caption, int maximum, int minimum = 0)
     {
         var group = MakeActionRow();
         group.style.flexGrow = 1;
@@ -141,7 +144,7 @@ internal sealed class UpgradesPage : VisualElement
         var label = MakeLabel(caption, SmallText, Muted);
         label.style.marginRight = 5;
         group.Add(label);
-        var slider = MakeNumberControl(string.Empty, 0, 0, maximum);
+        var slider = MakeNumberControl(string.Empty, minimum, minimum, maximum);
         slider.name = caption;
         slider.tooltip = caption;
         slider.style.flexGrow = 1;
@@ -178,7 +181,7 @@ internal sealed class UpgradesPage : VisualElement
             row.Current.text = range.Players == 0 ? "—" : range.Low == range.High ? $"{range.High}" : $"{range.Low}–{range.High}";
             row.Current.tooltip = text.Format("upgradeCurrentLevel", row.Current.text);
             if (!row.LimitEdited)
-                row.Limit.SetValueWithoutNotify(showRules ? row.AppliedLimit : 0);
+                row.Limit.SetValueWithoutNotify(showRules && row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
         }
 
         notice.text = TeamUpgrades.Instance == null ? text["upgradeUnavailable"]
@@ -198,8 +201,8 @@ internal sealed class UpgradesPage : VisualElement
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            int limit = row.Limit.value;
-            int maximum = limit > 0 ? limit : row.Limit.highValue;
+            int limit = row.SelectedLimit;
+            int maximum = limit > 0 ? limit : TeamUpgrades.Attributes[i].Maximum;
             int target = Math.Min(row.DraftLevel ?? row.Highest, maximum);
             // Clamp silently before lowering highValue so UI Toolkit does not emit a user edit.
             if (row.Level.value > maximum)
@@ -209,7 +212,8 @@ internal sealed class UpgradesPage : VisualElement
                 row.Level.SetValueWithoutNotify(target);
             row.Cap.text = limit == 0 ? text["upgradeUnlimited"] : $"{limit}";
             bool limitEdited = row.LimitEdited && limit != row.AppliedLimit;
-            bool reducesLevel = target < row.Highest && (row.DraftLevel.HasValue || limitEdited);
+            bool reducesLevel = row.DraftLevel.HasValue ? target < row.Highest
+                : limitEdited && limit > 0 && limit < row.Highest;
             row.Target.text = row.DraftLevel.HasValue || reducesLevel ? $"{target} ←" : string.Empty;
             changed |= row.DraftLevel.HasValue || limitEdited;
             if (reducesLevel)
@@ -225,7 +229,7 @@ internal sealed class UpgradesPage : VisualElement
     {
         var edits = Array.ConvertAll(rows, row => (
             row.DraftLevel.HasValue ? (int?)row.Level.value : null,
-            row.LimitEdited && row.Limit.value != row.AppliedLimit ? (int?)row.Limit.value : null));
+            row.LimitEdited && row.SelectedLimit != row.AppliedLimit ? (int?)row.SelectedLimit : null));
         bool applied = false;
         try
         {

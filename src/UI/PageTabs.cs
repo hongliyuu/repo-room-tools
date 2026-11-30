@@ -27,7 +27,6 @@ internal sealed class PageTabs : VisualElement
             var button = MakeButton(pages[index].Caption, () => Select(tabIndex), WindowBackground, Muted);
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
-            button.style.height = 32;
             bar.Add(button);
             tabs[index] = (button, pages[index].Content);
         }
