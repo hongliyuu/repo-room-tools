@@ -50,6 +50,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PlayerBans playerBans = null!;
     private RoomActivity activity = null!;
     private RoomAdmins roomAdmins = null!;
+    private RoomInventory? roomInventory;
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
     private RoundPage roundPage = null!;
@@ -144,6 +145,16 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playerBans = new PlayerBans(Config, Logger, activity);
         PlayerBans.Install(harmony);
         PlayerMute.Install(harmony);
+        try
+        {
+            roomInventory = new RoomInventory(Logger);
+            harmony.PatchAll(typeof(RoomInventory));
+            RoomInventory.Instance = roomInventory;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Inventory drop on departure is unavailable: {error}");
+        }
         PlayerBans.Instance = playerBans;
         roomAdmins = new RoomAdmins(Config, Logger, activity, ApplyAdminAction, NotifyAdminResult);
         loadingStatus.Activity = activity;
@@ -274,7 +285,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             CopyPlayerOutfit, playerBans, activity, roomAdmins, MovePlayer, playerAbilities, Notify);
         bansPage = new BansPage(text, playerBans, roomAdmins, Notify);
         playerAbilitiesPage = new PlayerAbilitiesPage(text, reviveRules, player => RevivePlayer(player, automatic: false),
-            player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal), Notify);
+            player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal), ReturnTeamToTruck, Notify);
         playerTabs = new PageTabs(text["players"], (text["playersOnline"], playersPage),
             (text["playerAbilities"], playerAbilitiesPage), (text["playersBans"], bansPage));
         playerTabs.Select(playerTab);
@@ -348,6 +359,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             activeRoom = room;
             reviveRules.Reset();
+            playerAbilitiesPage.ResetConfirmation();
             checkpointCheckedFor = null;
             playersPage.ClearSelection();
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
@@ -373,6 +385,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             loadingStatus.Refresh(RoomControls.HostRoom, now);
             playerBans.Refresh();
             roomAdmins.Refresh();
+            RoomInventory.Instance?.Refresh();
             lateJoining?.RefreshAccess(now);
             lateJoining?.RefreshProgress(now);
             PollAutomaticRevival();
@@ -588,14 +601,35 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
     }
 
-    private string MovePlayer(PlayerSummary player, PlayerRoster.Move action)
+    private string MovePlayer(PlayerSummary player, PlayerRoster.Move action) => MovePlayer(player, action, null);
+
+    private (int Sent, int Eligible) ReturnTeamToTruck()
+    {
+        var truck = TruckSafetySpawnPoint.instance;
+        if (!truck || RoomControls.CurrentRoom != activeRoom || !RoundControls.CanEdit || !PlayerRoster.IsActiveRound())
+            return (0, 0);
+
+        PlayerRoster.ReadInto(roster);
+        var eligible = roster.FindAll(PlayerRoster.CanReturnToTruck);
+        if (eligible.Count == 0)
+            return (0, 0);
+
+        var landing = new PlayerRoster.TeamTruckLanding(truck.transform.position);
+        int sent = 0;
+        foreach (var player in eligible)
+            if (MovePlayer(player, PlayerRoster.Move.ToTruck, landing) == "playerMoveSent")
+                sent++;
+        return (sent, eligible.Count);
+    }
+
+    private string MovePlayer(PlayerSummary player, PlayerRoster.Move action, PlayerRoster.TeamTruckLanding? teamLanding)
     {
         if (RoomControls.CurrentRoom != activeRoom)
             return "playerActionUnavailable";
         string result;
         try
         {
-            result = PlayerRoster.MovePlayer(player, action);
+            result = PlayerRoster.MovePlayer(player, action, teamLanding);
         }
         catch (System.Exception error)
         {
@@ -682,6 +716,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         settingsPage.FinishScaleDrag();
         playersPage.HideKickConfirmation();
+        playerAbilitiesPage.ResetConfirmation();
         bansPage.ResetConfirmation();
         roomPage.ResetConfirmation();
         roundPage.ResetConfirmation();
@@ -698,6 +733,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private void OnSceneChanged(Scene previous, Scene current)
     {
         playerAbilities.StopFlight();
+        playerAbilitiesPage.ResetConfirmation();
         cartCargoScaling.Reset();
         reviveRules.Reset();
         checkpointCheckedFor = null;
@@ -719,6 +755,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         abilitiesHarmony?.UnpatchSelf();
         cartCargoScaling?.Reset();
         roomAdmins?.Dispose();
+        if (RoomInventory.Instance == roomInventory)
+            RoomInventory.Instance = null;
         enemyHealthSync?.Dispose();
         if (PlayerBans.Instance == playerBans)
             PlayerBans.Instance = null;

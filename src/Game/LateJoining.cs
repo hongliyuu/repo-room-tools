@@ -562,6 +562,7 @@ internal sealed class LateJoining
                         TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
                         if (GetStage(arrival.Scene.Level) == Stage.Level)
                             LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
+                        RoomInventory.Instance?.SyncEquippedItems(arrival.Scene, arrival.Player);
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
                         logger.LogInfo($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
                         arrivals.RemoveAt(i);

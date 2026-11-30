@@ -222,7 +222,7 @@ internal static class SceneSpawning
         }
     }
 
-    private static IEnumerable<(Vector3 Position, Collider Volume)> TruckCandidates(Vector3 origin)
+    internal static IEnumerable<(Vector3 Position, Collider Volume)> TruckCandidates(Vector3 origin)
     {
         var candidates = new List<(Vector3 Position, Collider Volume)>();
         int roomLayer = LayerMask.NameToLayer("RoomVolume");

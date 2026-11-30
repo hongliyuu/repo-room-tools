@@ -31,6 +31,14 @@ internal static class PlayerRoster
 
     internal enum Move { ToPlayer, BringPlayer, ToTruck }
 
+    internal sealed class TeamTruckLanding
+    {
+        internal TeamTruckLanding(Vector3 origin) => Candidates = SceneSpawning.TruckCandidates(origin).ToArray();
+
+        internal readonly (Vector3 Position, Collider Volume)[] Candidates;
+        internal readonly List<Vector3> Reserved = new();
+    }
+
     internal static void ReadInto(List<PlayerSummary> players)
     {
         players.Clear();
@@ -127,7 +135,12 @@ internal static class PlayerRoster
     internal static bool CanMove(PlayerSummary selected, Move action) =>
         TryGetMoveActors(selected, action, out _, out _);
 
-    internal static string MovePlayer(PlayerSummary selected, Move action)
+    internal static bool CanReturnToTruck(PlayerSummary selected) =>
+        TryGetMoveActors(selected, Move.ToTruck, out var mover, out _)
+        && (!SemiFunc.GetRoomVolumeAtPosition(mover.transform.position + Vector3.up * 0.5f, out var room, out _)
+            || !room || !room.Truck);
+
+    internal static string MovePlayer(PlayerSummary selected, Move action, TeamTruckLanding? teamLanding = null)
     {
         if (!TryGetMoveActors(selected, action, out var mover, out var anchor))
             return "playerActionUnavailable";
@@ -135,6 +148,18 @@ internal static class PlayerRoster
         var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
         int terrain = LayerMask.GetMask("Default");
         var players = SemiFunc.PlayerGetAll();
+        if (teamLanding != null)
+        {
+            foreach (var (candidate, volume) in teamLanding.Candidates)
+            {
+                if (!volume || !TryLand(candidate, out var feet, volume))
+                    continue;
+                MoveAvatar(mover, feet, rotation, moveTumble: false);
+                teamLanding.Reserved.Add(feet);
+                return "playerMoveSent";
+            }
+            return "playerMoveNoLanding";
+        }
         if (action == Move.ToTruck && TryLand(anchor.position, out var truckCenter))
         {
             MoveAvatar(mover, truckCenter, rotation, moveTumble: false);
@@ -149,7 +174,7 @@ internal static class PlayerRoster
         }
         return "playerMoveNoLanding";
 
-        bool TryLand(Vector3 candidate, out Vector3 feet)
+        bool TryLand(Vector3 candidate, out Vector3 feet, Collider? truckVolume = null)
         {
             feet = default;
             if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain,
@@ -157,8 +182,15 @@ internal static class PlayerRoster
                 || !SceneItems.HasLandingSupport(floor.point, new Vector3(0.3f, 0f, 0.3f), terrain))
                 return false;
             var landing = floor.point + Vector3.up * 0.05f;
-            if (action == Move.ToTruck && (!SemiFunc.GetRoomVolumeAtPosition(landing + Vector3.up * 0.5f,
-                    out var room, out _) || !room || !room.Truck))
+            var roomProbe = landing + Vector3.up * 0.5f;
+            if (truckVolume != null)
+            {
+                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f
+                    || teamLanding!.Reserved.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f))
+                    return false;
+            }
+            else if (action == Move.ToTruck && (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _)
+                         || !room || !room.Truck))
                 return false;
             if (Physics.Linecast(anchor.position + Vector3.up, landing + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
                 return false;
