@@ -20,6 +20,11 @@ internal static class PlayerRoster
     private static readonly FieldInfo? Health = AccessTools.Field(typeof(PlayerHealth), "health");
     private static readonly FieldInfo? MaxHealth = AccessTools.Field(typeof(PlayerHealth), "maxHealth");
     private static readonly FieldInfo? HealthSet = AccessTools.Field(typeof(PlayerHealth), "healthSet");
+    private static readonly FieldInfo? SpawnPosition = AccessTools.Field(typeof(PlayerAvatar), "spawnPosition");
+    private static readonly FieldInfo? SpawnRotation = AccessTools.Field(typeof(PlayerAvatar), "spawnRotation");
+    private static readonly FieldInfo? Spawned = AccessTools.Field(typeof(PlayerAvatar), "spawned");
+    private static readonly FieldInfo? Tumble = AccessTools.Field(typeof(PlayerAvatar), "tumble");
+    private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
 
     internal static void ReadInto(List<PlayerSummary> players)
     {
@@ -76,6 +81,9 @@ internal static class PlayerRoster
             ? maximum : 0;
         int targetHealth = Math.Max(1, (int)(((long)maxHealth * healthPercent + 50) / 100));
         var destination = FindRevivalDestination(avatar, location);
+        if (location != RevivalLocation.DeathHead && destination == null)
+            return ReviveResult.RevivalLocationUnavailable;
+
         avatar.Revive(false);
         // The game's RpcTarget.All dispatch also runs the revival on the host immediately.
         if (GetLife(avatar) != PlayerLife.Alive)
@@ -83,7 +91,23 @@ internal static class PlayerRoster
 
         // Use the native positioning RPC after revival so the owner and spectators share the new position.
         if (destination is { } target)
+        {
             avatar.Spawn(target.Position, target.Rotation, false);
+            if (PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar && PlayerController.instance.rb)
+            {
+                var body = PlayerController.instance.rb;
+                body.position = target.Position;
+                body.rotation = target.Rotation;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+            }
+            if (Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble
+                && TumbleObject?.GetValue(tumble) is PhysGrabObject tumbleObject && tumbleObject)
+                tumbleObject.Teleport(target.Position, target.Rotation);
+        }
 
         // The vanilla endpoint gives 1 HP to the owner. Apply the remaining amount through its regular heal RPC.
         if (targetHealth > 1 && avatar.playerHealth)
@@ -97,7 +121,7 @@ internal static class PlayerRoster
             return null;
 
         if (location == RevivalLocation.ExtractionPoint
-            && RoundControls.FindExtractionRevivalSpawn(avatar.transform.position) is { } extractionSpawn && extractionSpawn)
+            && RoundControls.FindExtractionRevivalSpawn(avatar.transform.position, HasRevivalGround) is { } extractionSpawn && extractionSpawn)
             return (extractionSpawn.position, extractionSpawn.rotation);
 
         var living = SemiFunc.PlayerGetAll().Where(player => player != avatar && GetLife(player) == PlayerLife.Alive)
@@ -126,12 +150,25 @@ internal static class PlayerRoster
         }
 
         var spawn = UnityEngine.Object.FindObjectsByType<SpawnPoint>(FindObjectsSortMode.None)
-            .Where(point => point && !point.debug)
+            .Where(point => point && !point.debug && HasRevivalGround(point.transform.position))
             .OrderBy(point => living.Any(player => (player.transform.position - point.transform.position).sqrMagnitude < 1f))
             .ThenBy(point => (point.transform.position - avatar.transform.position).sqrMagnitude)
             .FirstOrDefault();
-        return spawn ? (spawn.transform.position, spawn.transform.rotation) : null;
+        if (spawn)
+            return (spawn.transform.position, spawn.transform.rotation);
+
+        var truck = TruckSafetySpawnPoint.instance;
+        if (truck && truck.isActiveAndEnabled && HasRevivalGround(truck.transform.position))
+            return (truck.transform.position, truck.transform.rotation);
+
+        return Spawned?.GetValue(avatar) is true
+            && SpawnPosition?.GetValue(avatar) is Vector3 position && SpawnRotation?.GetValue(avatar) is Quaternion rotation
+            && HasRevivalGround(position) ? (position, rotation) : null;
     }
+
+    private static bool HasRevivalGround(Vector3 position) =>
+        Physics.Raycast(position + Vector3.up, Vector3.down, out var floor, 2f, LayerMask.GetMask("Default"),
+            QueryTriggerInteraction.Ignore) && floor.normal.y >= 0.7f;
 
     internal static bool TryHeal(PlayerSummary selected)
     {
@@ -222,7 +259,7 @@ internal static class PlayerRoster
         return (current, maximum);
     }
 
-    private static PlayerLife GetLife(PlayerAvatar? avatar)
+    internal static PlayerLife GetLife(PlayerAvatar? avatar)
     {
         if (!avatar || DeadSet?.GetValue(avatar) is not bool dead
             || Disabled?.GetValue(avatar) is not bool disabled)

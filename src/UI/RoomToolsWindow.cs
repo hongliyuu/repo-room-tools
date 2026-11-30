@@ -12,7 +12,8 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly GameObject documentObject;
     private readonly PanelSettings panelSettings;
     private readonly ThemeStyleSheet theme;
-    private readonly FontAsset? font;
+    private const string FontAssetName = "hongliyuu.roomtools.UIFont";
+    private static FontAsset? sharedFont;
     private readonly VisualElement root;
     private readonly VisualElement panel;
     private readonly Button close;
@@ -20,6 +21,8 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly VisualElement body;
     private readonly (Button Button, VisualElement Page)[] routes;
     private readonly Label roomStatus;
+    private readonly Label notification;
+    private IVisualElementScheduledItem? hideNotification;
     private Vector2 position;
     private Vector2 size = new(1080, 660);
     private Vector2 visibleSize;
@@ -50,7 +53,7 @@ internal sealed class RoomToolsWindow : IDisposable
         panelSettings.referenceResolution = new Vector2Int(1600, 900);
         panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
         panelSettings.match = 1f;
-        font = FontAsset.CreateFontAsset("Microsoft YaHei UI", "Regular", 36);
+        var font = GetSharedFont();
 
         documentObject = new GameObject("RoomTools UI");
         documentObject.SetActive(false);
@@ -162,6 +165,22 @@ internal sealed class RoomToolsWindow : IDisposable
         panel.Add(resizeGrip);
         EnableDrag(resizeGrip, resize: true);
 
+        var notificationLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+        notificationLayer.style.position = Position.Absolute;
+        notificationLayer.style.top = 18;
+        notificationLayer.style.left = notificationLayer.style.right = 12;
+        notificationLayer.style.alignItems = Align.Center;
+        root.Add(notificationLayer);
+        notification = MakeLabel(string.Empty, BodyText, Positive);
+        notification.style.paddingLeft = notification.style.paddingRight = 16;
+        notification.style.paddingTop = notification.style.paddingBottom = 9;
+        notification.style.maxWidth = Length.Percent(100);
+        notification.style.whiteSpace = WhiteSpace.Normal;
+        notification.style.display = DisplayStyle.None;
+        Round(notification, 8);
+        Outline(notification);
+        notificationLayer.Add(notification);
+
         root.RegisterCallback<GeometryChangedEvent>(_ => Arrange());
         panel.style.display = DisplayStyle.None;
     }
@@ -194,6 +213,19 @@ internal sealed class RoomToolsWindow : IDisposable
         && (focus is TextField || focus.GetFirstAncestorOfType<TextField>() != null);
 
     internal void SetRoomStatus(string status) => roomStatus.text = status;
+
+    internal void Notify(string message, bool success)
+    {
+        if (!IsOpen)
+            return;
+
+        notification.text = message;
+        notification.style.color = success ? Positive : Danger;
+        notification.style.backgroundColor = success ? AccentBackground : DangerBackground;
+        notification.style.display = DisplayStyle.Flex;
+        hideNotification ??= notification.schedule.Execute(() => notification.style.display = DisplayStyle.None);
+        hideNotification.ExecuteLater(2500);
+    }
 
     internal void SetScale(int percent)
     {
@@ -231,6 +263,8 @@ internal sealed class RoomToolsWindow : IDisposable
         root.focusController?.focusedElement?.Blur();
         root.panel?.visualTree.Q(className: GenericDropdownMenu.ussClassName)?.RemoveFromHierarchy();
         panel.style.display = DisplayStyle.None;
+        hideNotification?.Pause();
+        notification.style.display = DisplayStyle.None;
         Closed?.Invoke();
     }
 
@@ -333,13 +367,30 @@ internal sealed class RoomToolsWindow : IDisposable
         }
     }
 
+    private static FontAsset? GetSharedFont()
+    {
+        if (sharedFont)
+            return sharedFont;
+
+        // Unity may still have atlas uploads queued when Script Engine unloads this assembly.
+        foreach (var font in Resources.FindObjectsOfTypeAll<FontAsset>())
+            if (font.name == FontAssetName)
+                return sharedFont = font;
+
+        sharedFont = FontAsset.CreateFontAsset("Microsoft YaHei UI", "Regular", 36);
+        if (sharedFont)
+        {
+            sharedFont.name = FontAssetName;
+            sharedFont.hideFlags = HideFlags.HideAndDontSave;
+        }
+        return sharedFont;
+    }
+
     public void Dispose()
     {
         documentObject.SetActive(false);
         Object.Destroy(documentObject);
         Object.Destroy(panelSettings);
         Object.Destroy(theme);
-        if (font)
-            Object.Destroy(font);
     }
 }

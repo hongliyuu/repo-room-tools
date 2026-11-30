@@ -142,7 +142,7 @@ internal static class RoundControls
         }
     }
 
-    internal static Transform? FindExtractionRevivalSpawn(Vector3 deathPosition)
+    internal static Transform? FindExtractionRevivalSpawn(Vector3 deathPosition, System.Func<Vector3, bool> canLand)
     {
         var director = RoundDirector.instance;
         var current = director && CurrentPoint?.GetValue(director) is ExtractionPoint point ? point : null;
@@ -151,7 +151,8 @@ internal static class RoundControls
         foreach (var extraction in CurrentLevelExtractionPoints(director))
         {
             var spawn = extraction.safetySpawn;
-            if (!extraction.isActiveAndEnabled || spawn == null || Pending?.GetValue(extraction) is not ExtractionPoint.State.None)
+            if (!extraction.isActiveAndEnabled || spawn == null || Pending?.GetValue(extraction) is not ExtractionPoint.State.None
+                || !canLand(spawn.position))
                 continue;
 
             var state = State?.GetValue(extraction);

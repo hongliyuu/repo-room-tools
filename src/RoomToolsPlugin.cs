@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Photon.Realtime;
+using RoomTools.Features.Items;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
 using RoomTools.Features.Rounds;
@@ -39,6 +40,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
     private RoundPage roundPage = null!;
+    private SceneItemsPage sceneItemsPage = null!;
+    private SceneItemProtection sceneItemProtection = null!;
+    private ItemUtilityRules itemUtility = null!;
+    private PageTabs itemTabs = null!;
     private SavesPage savesPage = null!;
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
@@ -96,6 +101,24 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         catch (System.Exception error)
         {
             Logger.LogWarning($"Shop stock settings are unavailable: {error}");
+        }
+        sceneItemProtection = new SceneItemProtection(Config);
+        try
+        {
+            sceneItemProtection.Install(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Scene item damage protection is unavailable: {error}");
+        }
+        itemUtility = new ItemUtilityRules(Config);
+        try
+        {
+            itemUtility.Install(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Item and vehicle rules are unavailable: {error}");
         }
         saveProtectionHarmony = new Harmony($"{PluginId}.saveprotection");
         try
@@ -165,6 +188,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         var layout = window?.Layout;
         int roomTab = roomPage?.Tabs.Selected ?? 0;
         int roundTab = roundPage?.Tabs.Selected ?? 0;
+        int itemTab = itemTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
@@ -184,11 +208,17 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage = new RoundPage(text, Logger, reviveRules, new ShopPage(text, Logger, shopStockPercentage));
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
+        sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Logger, Notify);
+        itemTabs = new PageTabs(text["itemsAndVehicles"], (text["sceneItems"], sceneItemsPage),
+            (text["itemVehicles"], ItemUtilityPages.Vehicles(text, itemUtility, Logger, Notify)),
+            (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)),
+            (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)));
+        itemTabs.Select(itemTab);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
-            (text["upgrades"], upgradesPage), (text["settings"], settingsPage));
+            (text["upgrades"], upgradesPage), (text["itemsAndVehicles"], itemTabs), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
@@ -197,6 +227,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         NativeMenu.Window = window;
         if (reopen)
             OpenWindow();
+
+        void Notify(string message, bool success) => window?.Notify(message, success);
     }
 
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
@@ -221,6 +253,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             playersPage.ClearSelection();
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
             roundPage.Reset();
+            sceneItemsPage.Reset();
             roomPage.Tabs.Select(0);
             if (room != null)
                 window.ShowPage(0);
@@ -251,6 +284,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                     roundPage.Refresh();
                 if (upgradesPage.panel != null)
                     upgradesPage.Refresh();
+                if (sceneItemsPage.panel != null)
+                    sceneItemsPage.Refresh();
                 window.SetRoomStatus(roomPage.StatusText);
             }
         }
@@ -451,6 +486,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomPage.RefreshLoading(loadingStatus);
         if (roundPage.panel != null)
             roundPage.Refresh();
+        if (sceneItemsPage.panel != null)
+            sceneItemsPage.Refresh();
         upgradesPage.Refresh();
         wasCursorVisible = Cursor.visible;
         previousCursorLock = Cursor.lockState;
@@ -483,6 +520,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roster.Clear();
         playersPage.SetPlayers(roster);
         roundPage.Reset();
+        sceneItemsPage.Reset();
         teamUpgrades.ForgetDestroyedItems();
         window?.Close();
     }
@@ -490,6 +528,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private void OnDestroy()
     {
         ShopStock.Percentage = null;
+        SceneItemProtection.Instance = null;
+        ItemUtilityRules.Instance = null;
         WipeRestartPatch.PollAutomaticRevival = null;
         WipeRestartPatch.RestoreCheckpoint = null;
         SceneManager.activeSceneChanged -= OnSceneChanged;

@@ -16,6 +16,7 @@ internal enum ReviveResult
     PlayerUnavailable,
     PlayerAlive,
     PlayerNotReady,
+    RevivalLocationUnavailable,
     Unconfirmed,
 }
 
