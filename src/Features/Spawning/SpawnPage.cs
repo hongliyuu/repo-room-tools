@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx.Logging;
+using RoomTools.Features.Players;
+using RoomTools.Game;
+using RoomTools.Localization;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static RoomTools.UI.UiStyle;
+
+namespace RoomTools.Features.Spawning;
+
+internal sealed class SpawnPage : VisualElement
+{
+    private readonly UiText text;
+    private readonly SpawnCatalog.Kind kind;
+    private readonly ManualLogSource logger;
+    private readonly Action<string, bool> notify;
+    private readonly TextField search;
+    private readonly DropdownField category;
+    private readonly Label count;
+    private readonly ListView list;
+    private readonly Label chosen;
+    private readonly Label status;
+    private readonly SliderInt quantity;
+    private readonly Label quantityValue;
+    private readonly DropdownField location;
+    private readonly DropdownField teammate;
+    private readonly Button spawn;
+    private readonly List<PlayerSummary> roster = new();
+    private PlayerSummary[] teammates = Array.Empty<PlayerSummary>();
+    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName)> catalog = new();
+    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName)> matches = new();
+    private string[] categories = Array.Empty<string>();
+    private object? source;
+    private LevelGenerator? scene;
+    private SpawnCatalog.Entry? selection;
+
+    internal SpawnPage(UiText text, SpawnCatalog.Kind kind, ManualLogSource logger, Action<string, bool> notify)
+    {
+        this.text = text;
+        this.kind = kind;
+        this.logger = logger;
+        this.notify = notify;
+        style.flexGrow = 1;
+        style.minHeight = 0;
+
+        var directory = MakeCard();
+        directory.style.flexGrow = 1;
+        directory.style.flexBasis = 0;
+        directory.style.minHeight = 0;
+        Add(directory);
+
+        var toolbar = MakeActionRow();
+        toolbar.style.flexShrink = 0;
+        toolbar.style.marginBottom = 6;
+        directory.Add(toolbar);
+        search = MakeTextField(252, TextAnchor.MiddleLeft);
+        search.textEdition.placeholder = text["spawnSearch"];
+        search.tooltip = text["spawnSearch"];
+        search.style.flexShrink = 1;
+        search.style.marginRight = 8;
+        search.style.marginBottom = 4;
+        toolbar.Add(search);
+
+        category = MakeDropdown(new List<string> { text["spawnAll"] }, 0, 148);
+        category.tooltip = text["spawnCategory"];
+        category.style.marginBottom = 4;
+        toolbar.Add(category);
+        count = MakeLabel(string.Empty, SmallText, Muted);
+        count.style.marginBottom = 5;
+        Truncate(count);
+        directory.Add(count);
+
+        list = new ListView
+        {
+            itemsSource = matches,
+            fixedItemHeight = 32,
+            selectionType = SelectionType.Single,
+            makeItem = MakeRow,
+            bindItem = BindRow
+        };
+        list.style.flexGrow = 1;
+        list.style.minHeight = 0;
+        if (list.Q<ScrollView>() is { } scroll)
+            StyleScrollView(scroll);
+        directory.Add(list);
+
+        var footer = MakeCard();
+        footer.style.flexShrink = 0;
+        footer.style.marginBottom = 0;
+        Add(footer);
+        chosen = MakeHeading(text["spawnChoose"]);
+        Truncate(chosen);
+        footer.Add(chosen);
+
+        var controls = MakeActionRow();
+        controls.style.alignItems = Align.Center;
+        footer.Add(controls);
+        var amount = MakeActionRow();
+        amount.style.flexWrap = Wrap.NoWrap;
+        amount.style.marginRight = 12;
+        amount.style.marginBottom = 4;
+        controls.Add(amount);
+        var quantityLabel = MakeLabel(text["spawnQuantity"], BodyText, Muted);
+        quantityLabel.style.marginRight = 6;
+        amount.Add(quantityLabel);
+        quantity = MakeNumberControl(string.Empty, 1, 1, SceneSpawning.Maximum(kind));
+        quantity.style.width = 96;
+        quantity.style.marginTop = 0;
+        quantity.labelElement.style.display = DisplayStyle.None;
+        quantity.tooltip = text["spawnQuantity"];
+        amount.Add(quantity);
+        quantityValue = MakeLabel("1", BodyText, Ink);
+        quantityValue.style.width = 24;
+        quantityValue.style.unityTextAlign = TextAnchor.MiddleRight;
+        amount.Add(quantityValue);
+
+        var locations = new List<string> { text["spawnInFront"], text["spawnNearTeammate"] };
+        if (kind != SpawnCatalog.Kind.Enemies)
+            locations.Add(text["spawnInTruck"]);
+        location = MakeDropdown(locations, 0, 160);
+        location.style.marginRight = 8;
+        location.style.marginBottom = 4;
+        location.tooltip = text["spawnLocation"];
+        controls.Add(location);
+        teammate = MakeDropdown(new List<string> { text["spawnChooseTeammate"] }, 0, 152);
+        teammate.style.marginRight = 8;
+        teammate.style.marginBottom = 4;
+        controls.Add(teammate);
+        spawn = MakeButton(text["spawn"], Run, AccentBackground, Accent);
+        spawn.style.marginBottom = 4;
+        controls.Add(spawn);
+        status = MakeLabel(string.Empty, SmallText, Muted);
+        Truncate(status);
+        footer.Add(status);
+
+        search.RegisterValueChangedCallback(_ => Filter());
+        category.RegisterValueChangedCallback(_ => Filter());
+        quantity.RegisterValueChangedCallback(change => quantityValue.text = change.newValue.ToString());
+        location.RegisterValueChangedCallback(_ => Refresh());
+        teammate.RegisterValueChangedCallback(_ => RefreshControls());
+        list.selectionChanged += selected =>
+        {
+            selection = (uint)list.selectedIndex < (uint)matches.Count ? matches[list.selectedIndex].Entry : null;
+            list.RefreshItems();
+            RefreshControls();
+        };
+        RegisterCallback<AttachToPanelEvent>(_ => Refresh());
+        RefreshControls();
+    }
+
+    private static VisualElement MakeRow()
+    {
+        var row = MakeActionRow();
+        row.style.flexWrap = Wrap.NoWrap;
+        row.style.paddingLeft = row.style.paddingRight = 8;
+        row.style.height = 30;
+        row.style.borderBottomWidth = 1;
+        row.style.borderBottomColor = Divider;
+        Round(row, 4);
+        var title = MakeLabel(string.Empty, BodyText, Ink);
+        title.style.flexGrow = 1;
+        Truncate(title);
+        row.Add(title);
+        var type = MakeLabel(string.Empty, SmallText, Muted);
+        type.style.marginLeft = 8;
+        type.style.maxWidth = Length.Percent(40);
+        Truncate(type);
+        row.Add(type);
+        return row;
+    }
+
+    private void BindRow(VisualElement row, int index)
+    {
+        var item = matches[index];
+        var title = (Label)row[0];
+        title.text = row.tooltip = item.Name;
+        ((Label)row[1]).text = text[item.Entry.Category];
+        row.style.backgroundColor = index == list.selectedIndex ? AccentBackground : Surface;
+    }
+
+    internal void Refresh()
+    {
+        object? currentSource = kind switch
+        {
+            SpawnCatalog.Kind.Equipment => StatsManager.instance ? StatsManager.instance.itemDictionary : null,
+            SpawnCatalog.Kind.Valuables => RunManager.instance ? RunManager.instance.levels : null,
+            _ => EnemyDirector.instance ? EnemyDirector.instance : null
+        };
+        var currentScene = LevelGenerator.Instance;
+        if (!ReferenceEquals(source, currentSource) || !ReferenceEquals(scene, currentScene)
+            || (catalog.Count == 0 && currentSource != null && currentScene && currentScene.Generated))
+        {
+            source = currentSource;
+            scene = currentScene;
+            ReadCatalog();
+        }
+        if (location.index == (int)SceneSpawning.Destination.Teammate)
+            RefreshTeammates();
+        RefreshControls();
+    }
+
+    private void ReadCatalog()
+    {
+        catalog.Clear();
+        var english = new UiText("en");
+        var chinese = new UiText("zh");
+        foreach (var entry in SpawnCatalog.Read(kind))
+            catalog.Add((entry, entry.DisplayName(text), entry.DisplayName(english), entry.DisplayName(chinese)));
+        catalog.Sort((left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name));
+        string? previous = (uint)(category.index - 1) < (uint)categories.Length ? categories[category.index - 1] : null;
+        categories = catalog.Select(row => row.Entry.Category).Distinct()
+            .OrderBy(key => text[key], StringComparer.CurrentCultureIgnoreCase).ToArray();
+        category.choices = new[] { text["spawnAll"] }.Concat(categories.Select(key => text[key])).ToList();
+        category.SetValueWithoutNotify(category.choices[Array.IndexOf(categories, previous) + 1]);
+        Filter();
+    }
+
+    private void Filter()
+    {
+        string query = search.value?.Trim() ?? string.Empty;
+        int filter = category.index - 1;
+        var previous = selection;
+        matches.Clear();
+        matches.AddRange(catalog.Where(row => ((uint)filter >= (uint)categories.Length || row.Entry.Category == categories[filter])
+            && (Matches(row.Name) || Matches(row.EnglishName) || Matches(row.ChineseName) || Matches(row.Entry.Name))));
+        int index = previous == null ? -1 : matches.FindIndex(row => row.Entry.Name == previous.Name
+            && row.Entry.Prefabs[0].ResourcePath == previous.Prefabs[0].ResourcePath);
+        selection = index < 0 ? null : matches[index].Entry;
+        list.SetSelectionWithoutNotify(index < 0 ? Array.Empty<int>() : new[] { index });
+        list.RefreshItems();
+        count.text = catalog.Count == 0 ? text["spawnCatalogUnavailable"]
+            : matches.Count == 0 ? text["spawnEmpty"] : text.Format("spawnCount", matches.Count, catalog.Count);
+        RefreshControls();
+
+        bool Matches(string value) => value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private void RefreshTeammates()
+    {
+        PlayerRoster.ReadInto(roster);
+        var present = roster.Where(player => !player.IsHost && player.Life == PlayerLife.Alive && player.AvatarId != 0)
+            .OrderBy(player => player.ActorNumber).ToArray();
+        if (teammates.Select(PlayerChoice).SequenceEqual(present.Select(PlayerChoice))
+            && teammates.Select(player => player.AvatarId).SequenceEqual(present.Select(player => player.AvatarId)))
+            return;
+
+        var previous = SelectedTeammate;
+        teammates = present;
+        teammate.choices = new[] { text["spawnChooseTeammate"] }.Concat(teammates.Select(PlayerChoice)).ToList();
+        int index = previous is { } selected ? Array.FindIndex(teammates,
+            player => player.ActorNumber == selected.ActorNumber && player.AvatarId == selected.AvatarId) : -1;
+        teammate.SetValueWithoutNotify(teammate.choices[index + 1]);
+
+        static string PlayerChoice(PlayerSummary player) => $"{player.Name} · #{player.ActorNumber}";
+    }
+
+    private PlayerSummary? SelectedTeammate => (uint)(teammate.index - 1) < (uint)teammates.Length
+        ? teammates[teammate.index - 1] : null;
+
+    private void RefreshControls()
+    {
+        var destination = (SceneSpawning.Destination)location.index;
+        string? blocked = SceneSpawning.BlockReason(kind);
+        bool canEdit = blocked == null;
+        bool useTeammate = destination == SceneSpawning.Destination.Teammate;
+        teammate.style.display = useTeammate ? DisplayStyle.Flex : DisplayStyle.None;
+        SetControlEnabled(teammate, canEdit && teammates.Length > 0);
+        SetControlEnabled(quantity, canEdit);
+        SetControlEnabled(location, canEdit);
+        chosen.text = chosen.tooltip = (uint)list.selectedIndex >= (uint)matches.Count ? text["spawnChoose"]
+            : matches[list.selectedIndex].Name;
+        if (canEdit && useTeammate && teammates.Length == 0)
+            blocked = "spawnNoTeammate";
+        else if (canEdit && useTeammate && SelectedTeammate == null)
+            blocked = "spawnChooseTeammate";
+        else if (canEdit && SceneSpawning.FindAnchor(kind, destination, SelectedTeammate) == null)
+            blocked = "spawnLocationUnavailable";
+        SetControlEnabled(spawn, blocked == null && selection != null);
+        spawn.tooltip = text[blocked ?? (selection == null ? "spawnChoose" : "spawn")];
+        status.text = status.tooltip = blocked == null ? string.Empty : text[blocked];
+        status.style.display = blocked == null ? DisplayStyle.None : DisplayStyle.Flex;
+    }
+
+    private void Run()
+    {
+        if (selection is not { } entry)
+            return;
+
+        var (created, error) = SceneSpawning.Spawn(entry, quantity.value, (SceneSpawning.Destination)location.index,
+            SelectedTeammate, logger);
+        if (created > 0)
+            logger.LogInfo($"Spawned {created}/{quantity.value} of {entry.Name} ({entry.Kind}) at {location.index}.");
+        string result = error == null ? string.Format(text["spawnCreated"], created, chosen.text)
+            : created == 0 ? text[error] : string.Format(text["spawnPartial"], created, quantity.value, text[error]);
+        notify(result, error == null);
+    }
+}

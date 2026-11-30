@@ -334,7 +334,7 @@ internal static class SceneItems
         return shape;
     }
 
-    private static bool HasLandingSupport(Vector3 center, Vector3 extents, int terrain)
+    internal static bool HasLandingSupport(Vector3 center, Vector3 extents, int terrain)
     {
         for (int x = -1; x <= 1; x += 2)
             for (int z = -1; z <= 1; z += 2)

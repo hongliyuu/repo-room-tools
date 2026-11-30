@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RoomTools.Localization;
+using UnityEngine;
+
+namespace RoomTools.Game;
+
+internal static class SpawnCatalog
+{
+    internal enum Kind { Equipment, Valuables, Enemies }
+
+    internal sealed class Entry
+    {
+        internal Entry(Kind kind, string name, string category, PrefabRef[] prefabs, Item? item = null)
+        {
+            Kind = kind;
+            Name = name;
+            Category = category;
+            Prefabs = prefabs;
+            Item = item;
+        }
+
+        internal Kind Kind { get; }
+        internal string Name { get; }
+        internal string Category { get; }
+        internal PrefabRef[] Prefabs { get; }
+        internal Item? Item { get; }
+
+        internal string DisplayName(UiText text) => Kind == Kind.Enemies
+            ? text.EnemyName(Prefabs.Select(prefab => prefab.Prefab)
+                .Where(asset => asset).Select(asset => asset.GetComponent<EnemyParent>())
+                .FirstOrDefault(parent => parent), Name)
+            : text.ItemName(Name, Item);
+    }
+
+    internal static IEnumerable<Entry> Read(Kind kind) => kind switch
+    {
+        Kind.Equipment => ReadEquipment(),
+        Kind.Valuables => ReadValuables(),
+        _ => ReadEnemies()
+    };
+
+    private static IEnumerable<Entry> ReadEquipment()
+    {
+        if (!StatsManager.instance || StatsManager.instance.itemDictionary == null)
+            yield break;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in StatsManager.instance.itemDictionary.Values)
+        {
+            if (!item || item.disabled || item.status != Item.Status.Finalized || !item.physicalItem
+                || !IsVanilla(item.prefab) || !seen.Add(item.prefab.ResourcePath))
+                continue;
+
+            string category = item.itemType switch
+            {
+                SemiFunc.itemType.healthPack => "spawnMedical",
+                SemiFunc.itemType.gun or SemiFunc.itemType.melee or SemiFunc.itemType.launcher
+                    or SemiFunc.itemType.grenade or SemiFunc.itemType.mine => "itemBatteryWeapons",
+                SemiFunc.itemType.drone => "itemBatteryDrones",
+                SemiFunc.itemType.item_upgrade or SemiFunc.itemType.player_upgrade => "spawnUpgrades",
+                SemiFunc.itemType.cart or SemiFunc.itemType.pocket_cart or SemiFunc.itemType.vehicle => "sceneItemsVehicles",
+                SemiFunc.itemType.power_crystal => "spawnPower",
+                _ => "itemBatteryTools"
+            };
+            yield return new Entry(Kind.Equipment, item.prefab.PrefabName, category, new[] { item.prefab }, item);
+        }
+    }
+
+    private static IEnumerable<Entry> ReadValuables()
+    {
+        if (!RunManager.instance || RunManager.instance.levels == null)
+            yield break;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var level in RunManager.instance.levels)
+        {
+            if (!level || level.ValuablePresets == null)
+                continue;
+
+            foreach (var preset in level.ValuablePresets)
+            {
+                if (!preset)
+                    continue;
+
+                foreach (var (category, prefabs) in new[]
+                {
+                    ("spawnTiny", preset.tiny), ("spawnSmall", preset.small), ("spawnMedium", preset.medium),
+                    ("spawnBig", preset.big), ("spawnWide", preset.wide), ("spawnTall", preset.tall),
+                    ("spawnVeryTall", preset.veryTall)
+                })
+                {
+                    if (prefabs == null)
+                        continue;
+                    foreach (var prefab in prefabs)
+                        if (IsVanilla(prefab) && seen.Add(prefab.ResourcePath))
+                            yield return new Entry(Kind.Valuables, prefab.PrefabName, category, new[] { prefab });
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<Entry> ReadEnemies()
+    {
+        var director = EnemyDirector.instance;
+        if (!director)
+            yield break;
+
+        var seen = new HashSet<EnemySetup>();
+        foreach (var (category, setups) in new[]
+        {
+            ("spawnEnemyLow", director.enemiesDifficulty1), ("spawnEnemyMedium", director.enemiesDifficulty2),
+            ("spawnEnemyHigh", director.enemiesDifficulty3)
+        })
+        {
+            if (setups == null)
+                continue;
+            foreach (var setup in setups)
+                if (setup && setup.status == EnemySetup.Status.Finalized && seen.Add(setup)
+                    && setup.spawnObjects is { Count: > 0 } prefabs && prefabs.All(IsVanilla))
+                    yield return new Entry(Kind.Enemies, setup.name, category, prefabs.ToArray());
+        }
+    }
+
+    // Vanilla clients can load these Resources paths without registering a mod asset bundle.
+    private static bool IsVanilla(PrefabRef? prefab) => prefab != null
+        && !string.IsNullOrEmpty(prefab.ResourcePath) && !string.IsNullOrEmpty(prefab.PrefabName)
+        && !prefab.ResourcePath.StartsWith("AssetBundles/", StringComparison.OrdinalIgnoreCase);
+}

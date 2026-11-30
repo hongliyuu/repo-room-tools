@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx.Logging;
+using HarmonyLib;
+using Photon.Pun;
+using RoomTools.Features.Players;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace RoomTools.Game;
+
+internal static class SceneSpawning
+{
+    internal enum Destination { Host, Teammate, Truck }
+
+    private static readonly System.Reflection.FieldInfo? EnemyReady = AccessTools.Field(typeof(EnemyParent), "SetupDone");
+    private static readonly System.Reflection.FieldInfo? EnemyFirstPoint = AccessTools.Field(typeof(EnemyParent), "firstSpawnPoint");
+    private static readonly Func<PrefabRef, object[]?>? EnemySpawnData =
+        AccessTools.DeclaredMethod(typeof(EnemyFloaterHalloweenState), "SpawnData", new[] { typeof(PrefabRef) })
+            ?.CreateDelegate(typeof(Func<PrefabRef, object[]?>)) as Func<PrefabRef, object[]?>;
+
+    internal static int Maximum(SpawnCatalog.Kind kind) => kind == SpawnCatalog.Kind.Enemies ? 5 : 10;
+
+    internal static string? BlockReason(SpawnCatalog.Kind kind)
+    {
+        if (RoomControls.CurrentRoom != null && RoomControls.HostRoom == null)
+            return "spawnHostOnly";
+        if (!SceneItems.CanRead || !RoundControls.CanEdit)
+            return "spawnOutside";
+        if (GameManager.Multiplayer() && (!PhotonNetwork.InRoom || !PhotonNetwork.IsMasterClient))
+            return "spawnHostOnly";
+
+        if (kind == SpawnCatalog.Kind.Enemies && (!EnemyDirector.instance || !RunManager.instance.levelCurrent.HasEnemies
+            || EnemyReady == null || EnemyFirstPoint == null || EnemySpawnData == null))
+            return "spawnEnemiesUnavailable";
+        if (kind == SpawnCatalog.Kind.Valuables && !ValuableDirector.instance)
+            return "spawnLevelOnly";
+        if (kind == SpawnCatalog.Kind.Equipment ? !SemiFunc.RunIsLevel() && !SemiFunc.RunIsLobby() : !SemiFunc.RunIsLevel())
+            return kind == SpawnCatalog.Kind.Equipment ? "spawnOutside" : "spawnLevelOnly";
+        return null;
+    }
+
+    internal static bool CanUseTruck(SpawnCatalog.Kind kind) => kind != SpawnCatalog.Kind.Enemies && TruckSafetySpawnPoint.instance;
+
+    internal static Transform? FindAnchor(SpawnCatalog.Kind kind, Destination destination, PlayerSummary? teammate)
+    {
+        if (destination == Destination.Truck)
+            return CanUseTruck(kind) ? TruckSafetySpawnPoint.instance.transform : null;
+
+        var avatar = destination == Destination.Host ? SemiFunc.PlayerAvatarLocal()
+            : teammate is { } target ? PlayerRoster.ResolveAvatar(target) : null;
+        return avatar && PlayerRoster.GetLife(avatar) == PlayerLife.Alive ? avatar.transform : null;
+    }
+
+    internal static (int Created, string? Error) Spawn(SpawnCatalog.Entry entry, int quantity, Destination destination,
+        PlayerSummary? teammate, ManualLogSource logger)
+    {
+        if (BlockReason(entry.Kind) is { } blocked)
+            return (0, blocked);
+        if (quantity < 1 || quantity > Maximum(entry.Kind) || entry.Prefabs.Length == 0)
+            return (0, "spawnFailed");
+        if (FindAnchor(entry.Kind, destination, teammate) is not { } anchor)
+            return (0, "spawnLocationUnavailable");
+
+        int created = 0;
+        try
+        {
+            var prefabs = entry.Prefabs.Select(reference => (Reference: reference, Asset: reference.Prefab)).ToArray();
+            bool enemies = entry.Kind == SpawnCatalog.Kind.Enemies;
+            bool multiplayer = GameManager.Multiplayer();
+            if (prefabs.Any(prefab => !prefab.Asset || (multiplayer && !prefab.Asset.TryGetComponent<PhotonView>(out _)))
+                || (enemies && !prefabs.Any(prefab => prefab.Asset.TryGetComponent<EnemyParent>(out _))))
+                return (0, "spawnPrefabUnavailable");
+
+            Physics.SyncTransforms();
+            if (enemies)
+            {
+                foreach (var point in FindEnemyPoints(anchor, destination).Take(quantity))
+                {
+                    var group = new List<GameObject>();
+                    try
+                    {
+                        foreach (var (reference, asset) in prefabs)
+                        {
+                            var spawned = Instantiate(reference, asset, point.transform.position, Quaternion.identity,
+                                multiplayer, multiplayer ? EnemySpawnData!(reference) : null);
+                            if (!spawned)
+                                throw new InvalidOperationException($"Could not instantiate {reference.ResourcePath}.");
+                            group.Add(spawned);
+                            if (spawned.TryGetComponent<EnemyParent>(out var parent))
+                            {
+                                EnemyFirstPoint!.SetValue(parent, point);
+                                EnemyReady!.SetValue(parent, true);
+                                if (spawned.GetComponentInChildren<Enemy>() is { } enemy && enemy)
+                                    enemy.EnemyTeleported(point.transform.position);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        foreach (var spawned in group)
+                            if (multiplayer)
+                                PhotonNetwork.Destroy(spawned);
+                            else
+                                Object.Destroy(spawned);
+                        throw;
+                    }
+                    created++;
+                }
+            }
+            else
+            {
+                var (reference, asset) = prefabs[0];
+                var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0) * asset.transform.rotation;
+                if (FindBounds(asset, rotation) is not { } footprint)
+                    return (0, "spawnPrefabUnavailable");
+
+                var positions = FindItemPositions(anchor, destination, footprint, quantity);
+                // ItemAttributes.StartSetup removes the item volume's offset from the spawn origin.
+                var volume = entry.Item ? asset.GetComponentInChildren<ItemVolume>() : null;
+                var offset = volume ? rotation * Vector3.Scale(asset.transform.InverseTransformPoint(volume.transform.position),
+                    asset.transform.localScale) : Vector3.zero;
+                foreach (var position in positions)
+                {
+                    var spawned = Instantiate(reference, asset, position + offset, rotation, multiplayer, null);
+                    if (!spawned)
+                        throw new InvalidOperationException($"Could not instantiate {reference.ResourcePath}.");
+                    created++;
+                    if (spawned.TryGetComponent<ValuableObject>(out var valuable))
+                        valuable.DollarValueSetLogic();
+                }
+            }
+
+            return (created, created == quantity ? null : "spawnNoSpace");
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Spawn failed for {entry.Name}: {error}");
+            return (created, "spawnFailed");
+        }
+    }
+
+    private static GameObject Instantiate(PrefabRef reference, GameObject asset, Vector3 position, Quaternion rotation,
+        bool multiplayer, object[]? data) => multiplayer
+        ? PhotonNetwork.InstantiateRoomObject(reference.ResourcePath, position, rotation, 0, data)
+        : Object.Instantiate(asset, position, rotation);
+
+    private static IEnumerable<LevelPoint> FindEnemyPoints(Transform anchor, Destination destination)
+    {
+        var origin = anchor.position;
+        var facing = Quaternion.Euler(0, anchor.eulerAngles.y, 0) * Vector3.forward;
+        int terrain = LayerMask.GetMask("Default");
+        return SemiFunc.LevelPointsGetAll().Where(point => point && !point.Truck && point.Room && !point.Room.Truck)
+            .Select(point => (Point: point, Offset: point.transform.position - origin))
+            .Where(candidate => candidate.Offset.sqrMagnitude >= 4f && candidate.Offset.sqrMagnitude <= 144f
+                && Mathf.Abs(candidate.Offset.y) < 2f
+                && (destination != Destination.Host || Vector3.Dot(facing, candidate.Offset.normalized) >= 0.3f)
+                && !Physics.Linecast(origin + Vector3.up, candidate.Point.transform.position + Vector3.up,
+                    terrain, QueryTriggerInteraction.Ignore))
+            .OrderBy(candidate => candidate.Offset.sqrMagnitude)
+            .Select(candidate => candidate.Point);
+    }
+
+    private static List<Vector3> FindItemPositions(Transform anchor, Destination destination, Bounds bounds, int quantity)
+    {
+        var positions = new List<Vector3>(quantity);
+        var origin = anchor.position;
+        var facing = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
+        var terrain = LayerMask.GetMask("Default");
+        float spacing = 2f * Mathf.Max(bounds.extents.x, bounds.extents.z) + 0.3f;
+        float near = Mathf.Max(1.4f, spacing * 0.5f + 0.8f);
+        bool truck = destination == Destination.Truck;
+        for (int row = 0; row < 3 && positions.Count < quantity; row++)
+        {
+            float forward = near + spacing * row;
+            for (int column = 0; column < 5 && positions.Count < quantity; column++)
+            {
+                float side = ((column + 1) / 2) * (column % 2 == 0 ? 1 : -1) * spacing;
+                TryAdd(origin + facing * new Vector3(side, 0, forward));
+                if (destination != Destination.Host && positions.Count < quantity)
+                    TryAdd(origin + facing * new Vector3(side, 0, -forward));
+            }
+        }
+        return positions;
+
+        void TryAdd(Vector3 candidate)
+        {
+            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain, QueryTriggerInteraction.Ignore)
+                || floor.normal.y < 0.8f
+                || !SemiFunc.GetRoomVolumeAtPosition(floor.point + Vector3.up * 0.5f, out var room, out _)
+                || (truck && !room.Truck)
+                || Physics.Linecast(origin + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
+                return;
+
+            var center = floor.point + Vector3.up * (bounds.extents.y + 0.08f);
+            if (Physics.CheckBox(center, bounds.extents, Quaternion.identity, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore) || !SceneItems.HasLandingSupport(floor.point, bounds.extents, terrain)
+                || Physics.OverlapBox(center, bounds.extents, Quaternion.identity, Physics.AllLayers,
+                    QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger))
+                return;
+            positions.Add(center - bounds.center);
+        }
+    }
+
+    private static Bounds? FindBounds(GameObject asset, Quaternion rotation)
+    {
+        Bounds? combined = null;
+        var root = asset.transform;
+        foreach (var collider in asset.GetComponentsInChildren<Collider>())
+        {
+            if (!collider.enabled || collider.isTrigger)
+                continue;
+
+            Bounds? shape = collider switch
+            {
+                BoxCollider box => new Bounds(box.center, box.size),
+                SphereCollider sphere => new Bounds(sphere.center, Vector3.one * (sphere.radius * 2)),
+                CapsuleCollider capsule => new Bounds(capsule.center,
+                    Vector3.one * (capsule.radius * 2) + (capsule.direction == 0 ? Vector3.right
+                        : capsule.direction == 1 ? Vector3.up : Vector3.forward) * Mathf.Max(0, capsule.height - capsule.radius * 2)),
+                MeshCollider mesh when mesh.sharedMesh => mesh.sharedMesh.bounds,
+                _ => null
+            };
+            if (shape is not { } bounds)
+                continue;
+
+            for (int x = 0; x < 2; x++)
+                for (int y = 0; y < 2; y++)
+                    for (int z = 0; z < 2; z++)
+                    {
+                        var corner = new Vector3(x == 0 ? bounds.min.x : bounds.max.x, y == 0 ? bounds.min.y : bounds.max.y,
+                            z == 0 ? bounds.min.z : bounds.max.z);
+                        var local = root.InverseTransformPoint(collider.transform.TransformPoint(corner));
+                        var point = rotation * Vector3.Scale(local, root.localScale);
+                        var grown = combined ?? new Bounds(point, Vector3.zero);
+                        grown.Encapsulate(point);
+                        combined = grown;
+                    }
+        }
+        return combined;
+    }
+}

@@ -9,6 +9,7 @@ using RoomTools.Features.Rooms;
 using RoomTools.Features.Rounds;
 using RoomTools.Features.Saves;
 using RoomTools.Features.Settings;
+using RoomTools.Features.Spawning;
 using RoomTools.Features.Upgrades;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -45,6 +46,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private SceneItemProtection sceneItemProtection = null!;
     private ItemUtilityRules itemUtility = null!;
     private PageTabs itemTabs = null!;
+    private PageTabs spawnTabs = null!;
+    private SpawnPage[] spawnPages = null!;
     private SavesPage savesPage = null!;
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
@@ -200,6 +203,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         int roomTab = roomPage?.Tabs.Selected ?? 0;
         int roundTab = roundPage?.Tabs.Selected ?? 0;
         int itemTab = itemTabs?.Selected ?? 0;
+        int spawnTab = spawnTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
@@ -225,11 +229,21 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)),
             (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)));
         itemTabs.Select(itemTab);
+        spawnPages = new[]
+        {
+            new SpawnPage(text, SpawnCatalog.Kind.Equipment, Logger, Notify),
+            new SpawnPage(text, SpawnCatalog.Kind.Valuables, Logger, Notify),
+            new SpawnPage(text, SpawnCatalog.Kind.Enemies, Logger, Notify)
+        };
+        spawnTabs = new PageTabs(text["spawn"], (text["sceneItemsEquipment"], spawnPages[0]),
+            (text["sceneItemsValuables"], spawnPages[1]), (text["spawnEnemies"], spawnPages[2]));
+        spawnTabs.Select(spawnTab);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
-            (text["upgrades"], upgradesPage), (text["itemsAndVehicles"], itemTabs), (text["settings"], settingsPage));
+            (text["upgrades"], upgradesPage), (text["itemsAndVehicles"], itemTabs),
+            (text["spawn"], spawnTabs), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
@@ -297,6 +311,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                     upgradesPage.Refresh();
                 if (sceneItemsPage.panel != null)
                     sceneItemsPage.Refresh();
+                if (spawnTabs.panel != null)
+                    spawnPages[spawnTabs.Selected].Refresh();
                 window.SetRoomStatus(roomPage.StatusText);
             }
         }
@@ -500,6 +516,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             roundPage.Refresh();
         if (sceneItemsPage.panel != null)
             sceneItemsPage.Refresh();
+        if (spawnTabs.panel != null)
+            spawnPages[spawnTabs.Selected].Refresh();
         upgradesPage.Refresh();
         wasCursorVisible = Cursor.visible;
         previousCursorLock = Cursor.lockState;
