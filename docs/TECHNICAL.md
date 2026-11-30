@@ -54,7 +54,7 @@
 
 游戏内验证使用独立 Gale 测试配置。通过 ScriptEngine 热重载时，将 Release 生成的 `RoomTools.dll` 和 `RoomTools.pdb` 放到 `BepInEx/scripts`，在游戏内按 `F6`。常规 BepInEx 加载使用 `BepInEx/plugins`。同一配置只从一个目录加载 RoomTools。
 
-在游戏主菜单、联机大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。「设置 → 面板快捷键」可改绑，按 `Esc` 取消录入。「界面大小」支持 70%–125% 实时缩放。偏好保存在 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg`。
+在游戏主菜单、联机大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。「设置 → 面板快捷键」可改绑，按 `Esc` 取消录入。「界面大小」支持 70%–125% 实时缩放，新版默认的 100% 对应原版 RoomTools 的 90% 大小。偏好保存在 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg`。
 
 鼠标在窗口内时，点击和滚轮由 RoomTools 处理。可直接点击窗口外的原版菜单。在窗口内按下鼠标后，即使拖出窗口，松手也由 RoomTools 处理。验证时将窗口拖到原版按钮上，分别点击窗口内外，并拖动右下角到窗口外再松手。
 

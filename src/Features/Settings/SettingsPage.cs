@@ -17,19 +17,24 @@ internal sealed class SettingsPage : VisualElement
 
     private readonly UiText text;
     private readonly ConfigEntry<KeyboardShortcut> shortcut;
+    private readonly ConfigEntry<KeyboardShortcut> scanShortcut;
     private readonly ConfigEntry<int> interfaceScale;
     private readonly Button editButton;
+    private readonly Button scanEditButton;
     private readonly SliderInt scaleSlider;
     private readonly Label scaleHint;
     private readonly Label hint;
     private int captureStartFrame = -1;
+    private ConfigEntry<KeyboardShortcut>? capturedShortcut;
     private int scalePointer = -1;
 
-    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<string> language,
+    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<KeyboardShortcut> scanShortcut,
+        ConfigEntry<string> language,
         ConfigEntry<int> interfaceScale, Action<int> applyScale)
     {
         this.text = text;
         this.shortcut = shortcut;
+        this.scanShortcut = scanShortcut;
         this.interfaceScale = interfaceScale;
 
         style.flexGrow = 1;
@@ -92,13 +97,21 @@ internal sealed class SettingsPage : VisualElement
         scroll.Add(appearance);
         var row = MakeControlRow(appearance, text["toggleShortcut"]);
 
-        editButton = MakeButton(ShortcutCaption(), StartCapture, AccentBackground, Accent);
+        editButton = MakeButton(ShortcutCaption(shortcut), () => StartCapture(shortcut, editButton!), AccentBackground, Accent);
         editButton.name = "edit-shortcut";
         editButton.style.width = controlWidth;
         editButton.style.maxWidth = Length.Percent(100);
         editButton.style.flexShrink = 0;
         Truncate(editButton);
         row.Add(editButton);
+        var scanRow = MakeControlRow(appearance, text["labelsScanShortcut"]);
+        scanEditButton = MakeButton(ShortcutCaption(scanShortcut), () => StartCapture(scanShortcut, scanEditButton!),
+            AccentBackground, Accent);
+        scanEditButton.style.width = controlWidth;
+        scanEditButton.style.maxWidth = Length.Percent(100);
+        scanEditButton.style.flexShrink = 0;
+        Truncate(scanEditButton);
+        scanRow.Add(scanEditButton);
         hint = MakeLabel(string.Empty, BodyText, Muted);
         hint.style.marginBottom = 6;
         hint.style.whiteSpace = WhiteSpace.Normal;
@@ -234,15 +247,18 @@ internal sealed class SettingsPage : VisualElement
     internal void Refresh()
     {
         captureStartFrame = -1;
-        editButton.text = ShortcutCaption();
+        capturedShortcut = null;
+        editButton.text = ShortcutCaption(shortcut);
         editButton.tooltip = editButton.text;
+        scanEditButton.text = ShortcutCaption(scanShortcut);
+        scanEditButton.tooltip = scanEditButton.text;
         hint.text = string.Empty;
         hint.style.display = DisplayStyle.None;
     }
 
     internal bool PollCapture()
     {
-        if (!IsCapturing)
+        if (capturedShortcut is not { } target)
             return false;
         if (captureStartFrame == Time.frameCount)
             return true;
@@ -259,9 +275,15 @@ internal sealed class SettingsPage : VisualElement
             if (!IsBindableKey(key) || !input.GetKeyDown(key))
                 continue;
 
+            var other = target == shortcut ? scanShortcut : shortcut;
+            if (other.Value.MainKey == key)
+            {
+                hint.text = text["labelsShortcutConflict"];
+                return true;
+            }
             try
             {
-                shortcut.Value = new KeyboardShortcut(key);
+                target.Value = new KeyboardShortcut(key);
                 Refresh();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -276,18 +298,20 @@ internal sealed class SettingsPage : VisualElement
         return true;
     }
 
-    private void StartCapture()
+    private void StartCapture(ConfigEntry<KeyboardShortcut> setting, Button button)
     {
+        Refresh();
+        capturedShortcut = setting;
         captureStartFrame = Time.frameCount;
-        editButton.text = text["pressKey"];
-        editButton.tooltip = string.Empty;
+        button.text = text["pressKey"];
+        button.tooltip = string.Empty;
         hint.text = text["captureHint"];
         hint.style.display = DisplayStyle.Flex;
-        editButton.Blur();
+        button.Blur();
     }
 
-    private string ShortcutCaption() =>
-        shortcut.Value.MainKey == KeyCode.None ? text["notSet"] : shortcut.Value.Serialize();
+    private string ShortcutCaption(ConfigEntry<KeyboardShortcut> setting) =>
+        setting.Value.MainKey == KeyCode.None ? text["notSet"] : setting.Value.Serialize();
 
     private static bool IsBindableKey(KeyCode key) =>
         key > KeyCode.None && key < KeyCode.Mouse0

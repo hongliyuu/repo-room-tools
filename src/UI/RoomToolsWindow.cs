@@ -9,6 +9,7 @@ namespace RoomTools.UI;
 
 internal sealed class RoomToolsWindow : IDisposable
 {
+    internal const float BaseInterfaceScale = 0.9f;
     private readonly GameObject documentObject;
     private readonly PanelSettings panelSettings;
     private readonly ThemeStyleSheet theme;
@@ -32,7 +33,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private bool blocksMouseThisFrame;
 
     public RoomToolsWindow(Transform parent, string closeCaption, VisualElement loading, VisualElement roomStatusOverlay,
-        (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
+        VisualElement worldLabels, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, VisualElement Page)[] pages)
     {
         if (layout is { } previous)
@@ -49,7 +50,7 @@ internal sealed class RoomToolsWindow : IDisposable
         panelSettings.themeStyleSheet = theme;
         panelSettings.sortingOrder = 1000;
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
-        panelSettings.scale = scalePercent / 100f;
+        panelSettings.scale = BaseInterfaceScale * scalePercent / 100f;
         panelSettings.referenceResolution = new Vector2Int(1600, 900);
         panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
         panelSettings.match = 1f;
@@ -69,6 +70,7 @@ internal sealed class RoomToolsWindow : IDisposable
             root.style.unityFontDefinition = FontDefinition.FromSDFFont(font);
         root.style.color = Ink;
         root.style.fontSize = BodyText;
+        root.Add(worldLabels);
         root.Add(loading);
         root.Add(roomStatusOverlay);
 
@@ -229,7 +231,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
     internal void SetScale(int percent)
     {
-        float nextScale = percent / 100f;
+        float nextScale = BaseInterfaceScale * percent / 100f;
         if (nextScale == panelSettings.scale)
             return;
 

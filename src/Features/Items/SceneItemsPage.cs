@@ -399,10 +399,7 @@ internal sealed class SceneItemsPage : VisualElement
 
     private string ItemName(SceneItems.Entry item)
     {
-        string objectName = item.Object.name;
-        const string cloneSuffix = "(Clone)";
-        if (objectName.EndsWith(cloneSuffix, StringComparison.Ordinal))
-            objectName = objectName.Substring(0, objectName.Length - cloneSuffix.Length).TrimEnd();
+        string objectName = SceneItems.PrefabName(item.Object);
 
         if (item.Definition is { } definition && definition)
         {

@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Photon.Realtime;
+using RoomTools.Features.Display;
 using RoomTools.Features.Items;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
@@ -48,6 +49,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PageTabs itemTabs = null!;
     private PageTabs spawnTabs = null!;
     private SpawnPage[] spawnPages = null!;
+    private LabelSettings labelSettings = null!;
+    private PageTabs labelTabs = null!;
+    private WorldLabels worldLabels = null!;
     private SavesPage savesPage = null!;
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
@@ -77,7 +81,16 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
+        var interfaceScaleUpdated = Config.Bind("Interface", "ScaleBaselineUpdated", false,
+            "Tracks migration to the smaller default interface scale.");
+        if (!interfaceScaleUpdated.Value)
+        {
+            if (interfaceScale.Value != 100)
+                interfaceScale.Value = Mathf.RoundToInt(interfaceScale.Value / RoomToolsWindow.BaseInterfaceScale);
+            interfaceScaleUpdated.Value = true;
+        }
         showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
+        labelSettings = new LabelSettings(Config);
         shopStockPercentage = Config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
             "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
             new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));
@@ -204,6 +217,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         int roundTab = roundPage?.Tabs.Selected ?? 0;
         int itemTab = itemTabs?.Selected ?? 0;
         int spawnTab = spawnTabs?.Selected ?? 0;
+        int labelTab = labelTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
@@ -215,7 +229,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
             CopyPlayerOutfit);
-        settingsPage = new SettingsPage(text, toggleShortcut, languagePreference, interfaceScale,
+        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
@@ -238,12 +252,17 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         spawnTabs = new PageTabs(text["spawn"], (text["sceneItemsEquipment"], spawnPages[0]),
             (text["sceneItemsValuables"], spawnPages[1]), (text["spawnEnemies"], spawnPages[2]));
         spawnTabs.Select(spawnTab);
+        labelTabs = new PageTabs(text["labelsPage"],
+            (text["labelsAlways"], LabelPages.Build(text, labelSettings, scanning: false)),
+            (text["labelsScan"], LabelPages.Build(text, labelSettings, scanning: true)));
+        labelTabs.Select(labelTab);
+        worldLabels = new WorldLabels(text, labelSettings);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
-        window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
+        window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["itemsAndVehicles"], itemTabs),
-            (text["spawn"], spawnTabs), (text["settings"], settingsPage));
+            (text["spawn"], spawnTabs), (text["labelsPage"], labelTabs), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
@@ -279,6 +298,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
             roundPage.Reset();
             sceneItemsPage.Reset();
+            worldLabels.Reset();
             roomPage.Tabs.Select(0);
             if (room != null)
                 window.ShowPage(0);
@@ -334,6 +354,11 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
 
         itemUtility.ReadLiftInput(!window.IsOpen && !page);
+        bool gameplay = !window.IsOpen && !page && GameDirector.instance
+            && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
+        bool scanPressed = gameplay && !NativeMenu.BlocksGameInput && labelSettings.Scan.Enabled.Value
+            && labelSettings.ScanShortcut.Value.IsDown() && SemiFunc.NoTextInputsActive();
+        worldLabels.Refresh(gameplay, scanPressed);
         if (!window.IsOpen)
             return;
 
@@ -552,6 +577,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.SetPlayers(roster);
         roundPage.Reset();
         sceneItemsPage.Reset();
+        worldLabels.Reset();
         teamUpgrades.ForgetDestroyedItems();
         window?.Close();
     }

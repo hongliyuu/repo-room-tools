@@ -250,6 +250,9 @@ internal static class PlayerRoster
     private static bool IsDeathHeadAppearing(PlayerAvatar avatar) =>
         DeathHead?.GetValue(avatar) is PlayerDeathHead head && HeadAppearance?.GetValue(head) is float time && time > 0f;
 
+    internal static PlayerDeathHead? GetDeathHead(PlayerAvatar avatar) =>
+        DeathHead?.GetValue(avatar) is PlayerDeathHead head && head ? head : null;
+
     internal static (int Current, int Max)? TryReadHealth(PlayerAvatar? avatar)
     {
         if (!avatar || !avatar.playerHealth || HealthSet?.GetValue(avatar.playerHealth) is not true
