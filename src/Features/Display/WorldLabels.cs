@@ -228,8 +228,7 @@ internal sealed class WorldLabels : VisualElement
                     _ => LabelSettings.Kind.Valuable
                 };
                 var obj = item.Object;
-                if (!Includes(kind) || !obj || obj.dead
-                    || (obj.TryGetComponent<ItemEquippable>(out var equip) && equip.IsEquipped()))
+                if (!Includes(kind) || !obj || obj.dead)
                     continue;
 
                 var always = settings.Always.Categories[(int)kind];

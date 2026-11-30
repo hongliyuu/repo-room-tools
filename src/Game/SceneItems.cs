@@ -13,6 +13,8 @@ internal static class SceneItems
 
     private static readonly System.Reflection.FieldInfo? EquipState =
         AccessTools.Field(typeof(ItemEquippable), "currentState");
+    private static readonly System.Reflection.FieldInfo? DisabledPosition =
+        AccessTools.Field(typeof(AssetManager), "physDisabledPosition");
     private static readonly System.Reflection.FieldInfo? InHaul =
         AccessTools.Field(typeof(ValuableObject), "committedToExtraction");
     private static readonly System.Reflection.FieldInfo? BoxInExtraction =
@@ -52,8 +54,14 @@ internal static class SceneItems
         if (!CanRead)
             return;
 
+        Vector3? parkedAt = AssetManager.instance && DisabledPosition?.GetValue(AssetManager.instance) is Vector3 position
+            ? position : null;
         foreach (var obj in Object.FindObjectsByType<PhysGrabObject>(FindObjectsSortMode.InstanceID))
         {
+            if (parkedAt is { } parked && (obj.transform.position - parked).sqrMagnitude < 1f)
+                continue;
+            if (obj.TryGetComponent<ItemEquippable>(out var equip) && equip.IsEquipped())
+                continue;
             if (Classify(obj, out var definition) is { } category)
                 items.Add(new Entry(obj, category, definition));
         }
