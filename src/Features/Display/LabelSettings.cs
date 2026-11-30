@@ -51,8 +51,10 @@ internal sealed class LabelSettings
             Value = config.Bind(section, "ShowValuableAmount", false);
             Battery = config.Bind(section, "ShowBattery", false);
             // Keep the existing key so saved preferences survive the expanded filter.
-            HideTruckEquipment = config.Bind(section, "HideTruckWeapons", false,
-                "Hide equipment, weapon and vehicle labels inside the truck.");
+            HideTruckItems = config.Bind(section, "HideTruckWeapons", false,
+                "Hide item and vehicle labels inside the truck.");
+            HideCartItems = config.Bind(section, "HideCartItems", false,
+                "Hide item labels inside handcarts.");
             Categories = new[]
             {
                 new Category(config, section, "Teammates", "labelsTeammates", "#8FE9AD"),
@@ -72,7 +74,8 @@ internal sealed class LabelSettings
         internal ConfigEntry<bool> Status { get; }
         internal ConfigEntry<bool> Value { get; }
         internal ConfigEntry<bool> Battery { get; }
-        internal ConfigEntry<bool> HideTruckEquipment { get; }
+        internal ConfigEntry<bool> HideTruckItems { get; }
+        internal ConfigEntry<bool> HideCartItems { get; }
         internal Category[] Categories { get; }
 
         internal bool Includes(Kind kind) => Enabled.Value && Categories[(int)kind].Enabled.Value;

@@ -9,7 +9,7 @@ namespace RoomTools.UI;
 
 internal sealed class RoomToolsWindow : IDisposable
 {
-    internal const float BaseInterfaceScale = 0.9f;
+    internal const float BaseInterfaceScale = 0.81f;
     private readonly GameObject documentObject;
     private readonly PanelSettings panelSettings;
     private readonly ThemeStyleSheet theme;

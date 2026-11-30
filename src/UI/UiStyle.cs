@@ -14,6 +14,7 @@ internal static class UiStyle
     internal const int PageTitle = 20;
     private const int ControlHeight = 32;
     private const int ControlRadius = 6;
+    internal const int CheckboxHeight = 26;
     internal static readonly Color Ink = new Color32(23, 35, 32, 255);
     internal static readonly Color Muted = new Color32(81, 101, 95, 255);
     internal static readonly Color Surface = new Color32(255, 255, 255, 255);
@@ -194,23 +195,38 @@ internal static class UiStyle
         var toggle = new Toggle { text = caption };
         toggle.style.color = Ink;
         toggle.style.fontSize = BodyText;
-        toggle.style.marginLeft = 0;
-        toggle.style.minHeight = 26;
+        toggle.style.flexDirection = FlexDirection.Row;
+        toggle.style.alignItems = Align.Center;
+        toggle.style.marginLeft = toggle.style.marginTop = toggle.style.marginBottom = 0;
+        toggle.style.paddingTop = toggle.style.paddingBottom = 0;
+        toggle.style.minHeight = CheckboxHeight;
         var input = toggle.Q(className: Toggle.inputUssClassName);
         if (input != null)
         {
             input.style.flexDirection = FlexDirection.Row;
             input.style.alignItems = Align.Center;
+            input.style.minHeight = CheckboxHeight;
+            input.style.marginTop = input.style.marginBottom = 0;
+            input.style.paddingTop = input.style.paddingBottom = 0;
+            if (input.Q<Label>(className: Toggle.textUssClassName) is { } label)
+            {
+                label.style.marginTop = label.style.marginBottom = 0;
+                label.style.paddingTop = label.style.paddingBottom = 0;
+                label.style.unityTextAlign = TextAnchor.MiddleLeft;
+            }
             if (input.Q(className: Toggle.checkmarkUssClassName) is { } box)
             {
                 box.style.width = box.style.height = 16;
+                box.style.marginTop = box.style.marginBottom = 0;
                 box.style.marginRight = 7;
+                box.style.alignSelf = Align.Center;
                 box.style.flexShrink = 0;
                 box.style.backgroundImage = StyleKeyword.None;
                 Round(box, 4);
                 Outline(box);
                 var tick = MakeLabel("✓", SmallText, Accent);
                 tick.StretchToParentSize();
+                tick.style.marginTop = tick.style.marginBottom = tick.style.marginLeft = tick.style.marginRight = 0;
                 tick.style.unityTextAlign = TextAnchor.MiddleCenter;
                 tick.name = "roomtools-checkmark";
                 box.Add(tick);

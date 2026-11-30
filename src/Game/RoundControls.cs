@@ -23,15 +23,18 @@ internal static class RoundControls
     private static readonly MethodInfo? ShopExtractionInProgress =
         AccessTools.DeclaredMethod(typeof(ExtractionPoint), "ShopExtractionInProgress", System.Type.EmptyTypes);
 
-    private static bool CanControlRun => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
-        && RunManager.instance && RunManager.instance.levelCurrent
+    private static bool RunActive => RunManager.instance && RunManager.instance.levelCurrent
         && Restarting?.GetValue(RunManager.instance) is false && Waiting?.GetValue(RunManager.instance) is false
         && GameDirector.instance;
 
+    private static bool CanControlRun => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && RunActive;
+
     internal static bool CanEdit => CanControlRun && GameDirector.instance.currentState == GameDirector.gameState.Main;
 
-    internal static bool CanReviveInLevel => CanControlRun && SemiFunc.RunIsLevel()
+    internal static bool RevivalStageActive => RunActive && SemiFunc.RunIsLevel()
         && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
+
+    internal static bool CanReviveInLevel => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && RevivalStageActive;
 
     private static bool InRun => RunManager.instance && RunManager.instance.levelCurrent
         && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby());

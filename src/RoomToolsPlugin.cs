@@ -32,6 +32,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private Harmony? lateJoiningHarmony;
     private Harmony? lateJoinLevelHarmony;
     private Harmony? teamUpgradeHarmony;
+    private Harmony? abilitiesHarmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
     private ConfigEntry<string> languagePreference = null!;
@@ -41,6 +42,14 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private ConfigEntry<int> shopStockPercentage = null!;
     private string currentLanguage = string.Empty;
     private PlayersPage playersPage = null!;
+    private PageTabs playerTabs = null!;
+    private PlayerAbilities playerAbilities = null!;
+    private PlayerAbilitiesPage playerAbilitiesPage = null!;
+    private BansPage bansPage = null!;
+    private ActivityPage activityPage = null!;
+    private PlayerBans playerBans = null!;
+    private RoomActivity activity = null!;
+    private RoomAdmins roomAdmins = null!;
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
     private RoundPage roundPage = null!;
@@ -54,6 +63,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PageTabs spawnTabs = null!;
     private SpawnPage[] spawnPages = null!;
     private LabelSettings labelSettings = null!;
+    private EnemyHealthSync enemyHealthSync = null!;
     private PageTabs labelTabs = null!;
     private WorldLabels worldLabels = null!;
     private SavesPage savesPage = null!;
@@ -87,14 +97,20 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
         var interfaceScaleUpdated = Config.Bind("Interface", "ScaleBaselineUpdated", false,
             "Tracks migration to the smaller default interface scale.");
-        if (!interfaceScaleUpdated.Value)
+        var interfaceScaleRebased = Config.Bind("Interface", "ScaleRebasedTo90", false,
+            "Tracks migration from the previous interface scale baseline.");
+        if (!interfaceScaleRebased.Value)
         {
-            if (interfaceScale.Value != 100)
-                interfaceScale.Value = Mathf.RoundToInt(interfaceScale.Value / RoomToolsWindow.BaseInterfaceScale);
+            int previous = interfaceScale.Value;
+            float previousBase = interfaceScaleUpdated.Value ? 0.9f : 1f;
+            interfaceScale.Value = previous == 100 ? 100
+                : Mathf.RoundToInt(previous * previousBase / RoomToolsWindow.BaseInterfaceScale);
             interfaceScaleUpdated.Value = true;
+            interfaceScaleRebased.Value = true;
         }
         showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
         labelSettings = new LabelSettings(Config);
+        enemyHealthSync = new EnemyHealthSync();
         shopStockPercentage = Config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
             "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
             new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));
@@ -113,6 +129,25 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
         }
         harmony = new Harmony(PluginId);
+        abilitiesHarmony = new Harmony($"{PluginId}.abilities");
+        playerAbilities = new PlayerAbilities(Config);
+        try
+        {
+            playerAbilities.Install(abilitiesHarmony);
+        }
+        catch (System.Exception error)
+        {
+            abilitiesHarmony.UnpatchSelf();
+            Logger.LogWarning($"Player abilities are unavailable: {error}");
+        }
+        activity = new RoomActivity(Logger);
+        playerBans = new PlayerBans(Config, Logger, activity);
+        PlayerBans.Install(harmony);
+        PlayerMute.Install(harmony);
+        PlayerBans.Instance = playerBans;
+        roomAdmins = new RoomAdmins(Config, Logger, activity, ApplyAdminAction, NotifyAdminResult);
+        loadingStatus.Activity = activity;
+        lateJoining.Activity = activity;
         try
         {
             harmony.PatchAll(typeof(ShopStock));
@@ -220,6 +255,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         var layout = window?.Layout;
         int roomTab = roomPage?.Tabs.Selected ?? 0;
+        int playerTab = playerTabs?.Selected ?? 0;
         int roundTab = roundPage?.Tabs.Selected ?? 0;
         int itemTab = itemTabs?.Selected ?? 0;
         int vehicleTab = vehicleTabs?.Selected ?? 0;
@@ -235,13 +271,21 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage = new PlayersPage(text, player => RevivePlayer(player, automatic: false),
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
-            CopyPlayerOutfit);
-        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, languagePreference, interfaceScale,
+            CopyPlayerOutfit, playerBans, activity, roomAdmins, MovePlayer, playerAbilities, Notify);
+        bansPage = new BansPage(text, playerBans, roomAdmins, Notify);
+        playerAbilitiesPage = new PlayerAbilitiesPage(text, reviveRules, player => RevivePlayer(player, automatic: false),
+            player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal), Notify);
+        playerTabs = new PageTabs(text["players"], (text["playersOnline"], playersPage),
+            (text["playerAbilities"], playerAbilitiesPage), (text["playersBans"], bansPage));
+        playerTabs.Select(playerTab);
+        activityPage = new ActivityPage(text, activity);
+        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, playerAbilities.FlightShortcut,
+            languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, reviveRules, new ShopPage(text, Logger, shopStockPercentage));
+        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage));
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify);
@@ -266,13 +310,14 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["labelsAlways"], LabelPages.Build(text, labelSettings, scanning: false)),
             (text["labelsScan"], LabelPages.Build(text, labelSettings, scanning: true)));
         labelTabs.Select(labelTab);
-        worldLabels = new WorldLabels(text, labelSettings);
+        worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         loadingPanel = new LoadingPanel(text);
         roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
-            (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
+            (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["spawn"], spawnTabs), (text["labelsPage"], labelTabs), (text["settings"], settingsPage));
+            (text["spawn"], spawnTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
+            (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
@@ -326,6 +371,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             if (language != currentLanguage)
                 BuildWindow(language);
             loadingStatus.Refresh(RoomControls.HostRoom, now);
+            playerBans.Refresh();
+            roomAdmins.Refresh();
             lateJoining?.RefreshAccess(now);
             lateJoining?.RefreshProgress(now);
             PollAutomaticRevival();
@@ -336,6 +383,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             {
                 roomPage.Refresh(room);
                 roomPage.RefreshLoading(loadingStatus);
+                bansPage.Refresh();
+                activityPage.Refresh();
+                if (playerAbilitiesPage.panel != null)
+                    playerAbilitiesPage.Refresh();
                 if (roundPage.panel != null)
                     roundPage.Refresh();
                 if (upgradesPage.panel != null)
@@ -371,8 +422,15 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         itemUtility.ReadLiftInput(!window.IsOpen && !page);
         bool gameplay = !window.IsOpen && !page && GameDirector.instance
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
+        bool acceptsGameplayInput = gameplay && !NativeMenu.BlocksGameInput && !capturedInput && SemiFunc.NoTextInputsActive();
+        playerAbilities.Refresh(acceptsGameplayInput);
+        if (acceptsGameplayInput && playerAbilities.FlightShortcut.Value.IsDown())
+            playerAbilities.ToggleFlight();
         bool scanPressed = gameplay && !NativeMenu.BlocksGameInput && labelSettings.Scan.Enabled.Value
             && labelSettings.ScanShortcut.Value.IsDown() && SemiFunc.NoTextInputsActive();
+        enemyHealthSync.Refresh(gameplay &&
+            (labelSettings.Always.Includes(LabelSettings.Kind.Enemy) && labelSettings.Always.EnemyHealth.Value
+             || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy) && labelSettings.Scan.EnemyHealth.Value));
         worldLabels.Refresh(gameplay, scanPressed);
         if (!window.IsOpen)
             return;
@@ -483,7 +541,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
     }
 
-    private ReviveResult RevivePlayer(PlayerSummary player, bool automatic)
+    private ReviveResult RevivePlayer(PlayerSummary player, bool automatic, string? operatorName = null)
     {
         if (RoomControls.CurrentRoom != activeRoom)
             return ReviveResult.PlayerUnavailable;
@@ -493,16 +551,21 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             var result = PlayerRoster.TryRevive(player, reviveRules.HealthPercent, reviveRules.Location);
             Logger.LogInfo($"Revive actor={player.ActorNumber}, avatar={player.AvatarId}, automatic={automatic}, location={reviveRules.Location}, healthPercent={reviveRules.HealthPercent}, result={result}.");
+            activity.Add(automatic ? "activityAutoRevive" : "activityRevive", player.Name, player.AccountId,
+                result.ToString(), operatorName: operatorName);
             return result;
         }
         catch (System.Exception error)
         {
             Logger.LogError($"Revive actor={player.ActorNumber}, avatar={player.AvatarId} failed: {error}");
+            activity.Add(automatic ? "activityAutoRevive" : "activityRevive", player.Name, player.AccountId,
+                "activityFailed", operatorName: operatorName);
             return ReviveResult.Unconfirmed;
         }
     }
 
-    private bool ApplyPlayerAction(PlayerSummary player, string action, System.Func<PlayerSummary, bool> apply)
+    private bool ApplyPlayerAction(PlayerSummary player, string action, System.Func<PlayerSummary, bool> apply,
+        string? operatorName = null)
     {
         if (RoomControls.CurrentRoom != activeRoom)
             return false;
@@ -512,14 +575,60 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             bool dispatched = apply(player);
             Logger.LogInfo($"Player action={action}, actor={player.ActorNumber}, dispatched={dispatched}.");
+            activity.Add(action == "kick" ? "activityKick" : "activityHeal", player.Name, player.AccountId,
+                dispatched ? "activitySent" : "activityFailed", operatorName: operatorName);
             return dispatched;
         }
         catch (System.Exception error)
         {
             Logger.LogError($"Player action={action}, actor={player.ActorNumber} failed: {error}");
+            activity.Add(action == "kick" ? "activityKick" : "activityHeal", player.Name, player.AccountId, "activityFailed",
+                operatorName: operatorName);
             return false;
         }
     }
+
+    private string MovePlayer(PlayerSummary player, PlayerRoster.Move action)
+    {
+        if (RoomControls.CurrentRoom != activeRoom)
+            return "playerActionUnavailable";
+        string result;
+        try
+        {
+            result = PlayerRoster.MovePlayer(player, action);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogError($"Player move={action}, actor={player.ActorNumber} failed: {error}");
+            result = "playerActionUnavailable";
+        }
+        string caption = action switch
+        {
+            PlayerRoster.Move.ToPlayer => "playerMoveTo",
+            PlayerRoster.Move.BringPlayer => "playerMoveHere",
+            _ => "playerMoveTruck",
+        };
+        activity.Add(caption, player.Name, player.AccountId, result);
+        nextRefresh = 0;
+        return result;
+    }
+
+    private bool ApplyAdminAction(Player sender, int actor, RoomAdmins.Action action)
+    {
+        if (!roomAdmins.ResolvePlayer(actor, out var target))
+            return false;
+        string operatorName = string.IsNullOrWhiteSpace(sender.NickName) ? $"#{sender.ActorNumber}" : sender.NickName;
+        return action switch
+        {
+            RoomAdmins.Action.Heal => ApplyPlayerAction(target, "heal", PlayerRoster.TryHeal, operatorName),
+            RoomAdmins.Action.Revive => RevivePlayer(target, automatic: false, operatorName) == ReviveResult.Revived,
+            RoomAdmins.Action.Kick => ApplyPlayerAction(target, "kick", PlayerRoster.TryKick, operatorName),
+            _ => false
+        };
+    }
+
+    private void NotifyAdminResult(bool success) =>
+        window?.Notify(new UiText(currentLanguage)[success ? "adminRequestAccepted" : "adminRequestUnconfirmed"], success);
 
     private (bool Changed, int Items, int Skipped)? CopyPlayerOutfit(PlayerSummary player)
     {
@@ -573,6 +682,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         settingsPage.FinishScaleDrag();
         playersPage.HideKickConfirmation();
+        bansPage.ResetConfirmation();
         roomPage.ResetConfirmation();
         roundPage.ResetConfirmation();
         savesPage.ResetConfirmation();
@@ -587,6 +697,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnSceneChanged(Scene previous, Scene current)
     {
+        playerAbilities.StopFlight();
         cartCargoScaling.Reset();
         reviveRules.Reset();
         checkpointCheckedFor = null;
@@ -604,7 +715,13 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        playerAbilities?.Dispose();
+        abilitiesHarmony?.UnpatchSelf();
         cartCargoScaling?.Reset();
+        roomAdmins?.Dispose();
+        enemyHealthSync?.Dispose();
+        if (PlayerBans.Instance == playerBans)
+            PlayerBans.Instance = null;
         ShopStock.Percentage = null;
         SceneItemProtection.Instance = null;
         ItemUtilityRules.Instance = null;

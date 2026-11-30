@@ -33,7 +33,7 @@ internal sealed class RoundPage : VisualElement
     private bool canOpenPoints;
     internal PageTabs Tabs { get; }
 
-    internal RoundPage(UiText text, ManualLogSource logger, ReviveRules reviveRules, ShopPage shop)
+    internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop)
     {
         this.text = text;
         this.logger = logger;
@@ -45,6 +45,7 @@ internal sealed class RoundPage : VisualElement
         var extractionScroll = MakeScrollView();
 
         var actions = MakeCard();
+        actions.style.flexShrink = 0;
         LimitWidth(actions, 680);
         actions.style.paddingTop = actions.style.paddingBottom = 2;
         scroll.Add(actions);
@@ -56,14 +57,22 @@ internal sealed class RoundPage : VisualElement
         currentLevel = MakeLabel("—", BodyText, Muted);
         levelRow.Add(currentLevel);
         var mapRow = MakeControlRow(actions, text["selectMap"]);
+        mapRow.style.flexDirection = FlexDirection.Column;
+        mapRow.style.alignItems = Align.FlexStart;
+        mapRow.style.paddingTop = 8;
+        mapRow[0].style.marginBottom = 6;
         var mapActions = MakeActionRow();
+        mapActions.style.width = Length.Percent(100);
+        mapActions.style.flexShrink = 0;
         mapActions.style.maxWidth = Length.Percent(100);
         mapRow.Add(mapActions);
         mapPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 194);
+        mapPicker.style.marginRight = 6;
+        mapPicker.style.marginBottom = 4;
         mapActions.Add(mapPicker);
         var mapPrompt = MakePrompt();
         changeMap = MakeButton(text["changeMap"], () => AskForMap(mapPrompt), Surface, Ink);
-        changeMap.style.marginLeft = 6;
+        changeMap.style.marginBottom = 4;
         mapActions.Add(changeMap);
         actions.Add(mapPrompt);
         mapPicker.RegisterValueChangedCallback(_ => ResetConfirmation());
@@ -96,10 +105,8 @@ internal sealed class RoundPage : VisualElement
         feedback = MakeLabel(string.Empty, BodyText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;
         feedback.style.display = DisplayStyle.None;
-        var rules = MakeScrollView();
-        rules.Add(reviveRules.MakeControls(text));
         Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll),
-            (text["revivalTab"], rules), (text["roomShop"], shop));
+            (text["roomShop"], shop));
         Add(Tabs);
         Add(feedback);
         scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());

@@ -27,11 +27,12 @@ internal sealed class SpawnPage : VisualElement
     private readonly Label quantityValue;
     private readonly DropdownField location;
     private readonly DropdownField teammate;
+    private readonly DropdownField enemyVariant;
     private readonly Button spawn;
     private readonly List<PlayerSummary> roster = new();
     private PlayerSummary[] teammates = Array.Empty<PlayerSummary>();
-    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName)> catalog = new();
-    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName)> matches = new();
+    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName, string Type)> catalog = new();
+    private readonly List<(SpawnCatalog.Entry[] Entries, string Name, string Category)> matches = new();
     private string[] categories = Array.Empty<string>();
     private object? source;
     private LevelGenerator? scene;
@@ -98,6 +99,12 @@ internal sealed class SpawnPage : VisualElement
         var controls = MakeActionRow();
         controls.style.alignItems = Align.Center;
         footer.Add(controls);
+        enemyVariant = MakeDropdown(new List<string> { text["spawnCategory"] }, 0, 160);
+        enemyVariant.style.marginRight = 8;
+        enemyVariant.style.marginBottom = 4;
+        enemyVariant.style.display = DisplayStyle.None;
+        enemyVariant.tooltip = text["spawnEnemyVariant"];
+        controls.Add(enemyVariant);
         var amount = MakeActionRow();
         amount.style.flexWrap = Wrap.NoWrap;
         amount.style.marginRight = 12;
@@ -141,9 +148,16 @@ internal sealed class SpawnPage : VisualElement
         quantity.RegisterValueChangedCallback(change => quantityValue.text = change.newValue.ToString());
         location.RegisterValueChangedCallback(_ => Refresh());
         teammate.RegisterValueChangedCallback(_ => RefreshControls());
+        enemyVariant.RegisterValueChangedCallback(_ =>
+        {
+            if ((uint)list.selectedIndex < (uint)matches.Count
+                && (uint)enemyVariant.index < (uint)matches[list.selectedIndex].Entries.Length)
+                selection = matches[list.selectedIndex].Entries[enemyVariant.index];
+            RefreshControls();
+        });
         list.selectionChanged += selected =>
         {
-            selection = (uint)list.selectedIndex < (uint)matches.Count ? matches[list.selectedIndex].Entry : null;
+            SelectMatch(list.selectedIndex, null);
             list.RefreshItems();
             RefreshControls();
         };
@@ -177,7 +191,7 @@ internal sealed class SpawnPage : VisualElement
         var item = matches[index];
         var title = (Label)row[0];
         title.text = row.tooltip = item.Name;
-        ((Label)row[1]).text = text[item.Entry.Category];
+        ((Label)row[1]).text = item.Category;
         row.style.backgroundColor = index == list.selectedIndex ? AccentBackground : Surface;
     }
 
@@ -208,8 +222,8 @@ internal sealed class SpawnPage : VisualElement
         var english = new UiText("en");
         var chinese = new UiText("zh");
         foreach (var entry in SpawnCatalog.Read(kind))
-            catalog.Add((entry, entry.DisplayName(text), entry.DisplayName(english), entry.DisplayName(chinese)));
-        catalog.Sort((left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name));
+            catalog.Add((entry, entry.DisplayName(text), entry.DisplayName(english), entry.DisplayName(chinese),
+                kind == SpawnCatalog.Kind.Enemies ? entry.EnemyType : entry.Prefabs[0].ResourcePath));
         string? previous = (uint)(category.index - 1) < (uint)categories.Length ? categories[category.index - 1] : null;
         categories = catalog.Select(row => row.Entry.Category).Distinct()
             .OrderBy(key => text[key], StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -224,18 +238,61 @@ internal sealed class SpawnPage : VisualElement
         int filter = category.index - 1;
         var previous = selection;
         matches.Clear();
-        matches.AddRange(catalog.Where(row => ((uint)filter >= (uint)categories.Length || row.Entry.Category == categories[filter])
-            && (Matches(row.Name) || Matches(row.EnglishName) || Matches(row.ChineseName) || Matches(row.Entry.Name))));
-        int index = previous == null ? -1 : matches.FindIndex(row => row.Entry.Name == previous.Name
-            && row.Entry.Prefabs[0].ResourcePath == previous.Prefabs[0].ResourcePath);
-        selection = index < 0 ? null : matches[index].Entry;
+        bool allCategories = (uint)filter >= (uint)categories.Length;
+        var eligible = catalog.Where(row => (allCategories || row.Entry.Category == categories[filter])
+            && (Matches(row.Name) || Matches(row.EnglishName) || Matches(row.ChineseName) || Matches(row.Entry.Name)));
+        string? previousType = previous == null ? null : kind == SpawnCatalog.Kind.Enemies
+            ? previous.EnemyType : previous.Prefabs[0].ResourcePath;
+        int index = -1;
+        foreach (var group in eligible.GroupBy(row => row.Type, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(group => group.First().Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var row = group.First();
+            if (StringComparer.OrdinalIgnoreCase.Equals(group.Key, previousType))
+                index = matches.Count;
+            string label = string.Join(" / ", group.Select(entry => entry.Entry.Category).Distinct().Select(key => text[key]));
+            var entries = group.Select(entry => entry.Entry)
+                .GroupBy(VariantKey, StringComparer.OrdinalIgnoreCase)
+                .Select(variants => variants.First()).ToArray();
+            matches.Add((entries, row.Name, label));
+        }
+        SelectMatch(index, previous);
         list.SetSelectionWithoutNotify(index < 0 ? Array.Empty<int>() : new[] { index });
         list.RefreshItems();
         count.text = catalog.Count == 0 ? text["spawnCatalogUnavailable"]
-            : matches.Count == 0 ? text["spawnEmpty"] : text.Format("spawnCount", matches.Count, catalog.Count);
+            : matches.Count == 0 ? text["spawnEmpty"]
+            : text.Format("spawnCount", matches.Count, catalog.Select(row => row.Type).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         RefreshControls();
 
         bool Matches(string value) => value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static string VariantKey(SpawnCatalog.Entry entry) =>
+        string.Join("\n", entry.Prefabs.Select(prefab => prefab.ResourcePath));
+
+    private void SelectMatch(int index, SpawnCatalog.Entry? previous)
+    {
+        selection = null;
+        if ((uint)index >= (uint)matches.Count)
+        {
+            enemyVariant.style.display = DisplayStyle.None;
+            return;
+        }
+
+        var entries = matches[index].Entries;
+        int selected = previous == null ? 0 : Math.Max(0, Array.FindIndex(entries,
+            entry => string.Equals(VariantKey(entry), VariantKey(previous), StringComparison.OrdinalIgnoreCase)));
+        selection = entries[selected];
+        enemyVariant.style.display = entries.Length > 1 ? DisplayStyle.Flex : DisplayStyle.None;
+        if (entries.Length <= 1)
+            return;
+
+        var captions = entries.Select(entry => text.Format("spawnEnemyVariantCount", text[entry.Category], entry.Prefabs.Length)).ToArray();
+        var duplicates = captions.GroupBy(caption => caption).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet();
+        enemyVariant.choices = captions.Select((caption, slot) => duplicates.Contains(caption)
+            ? $"{caption} ({slot + 1})" : caption).ToList();
+        enemyVariant.SetValueWithoutNotify(enemyVariant.choices[selected]);
     }
 
     private void RefreshTeammates()
@@ -270,6 +327,7 @@ internal sealed class SpawnPage : VisualElement
         SetControlEnabled(teammate, canEdit && teammates.Length > 0);
         SetControlEnabled(quantity, canEdit);
         SetControlEnabled(location, canEdit);
+        SetControlEnabled(enemyVariant, canEdit);
         chosen.text = chosen.tooltip = (uint)list.selectedIndex >= (uint)matches.Count ? text["spawnChoose"]
             : matches[list.selectedIndex].Name;
         if (canEdit && useTeammate && teammates.Length == 0)

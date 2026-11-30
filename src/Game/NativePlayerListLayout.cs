@@ -10,6 +10,8 @@ internal sealed class NativePlayerListLayout
 {
     private static readonly FieldInfo? PauseSliders = AccessTools.Field(typeof(MenuPageEsc), "playerMicGainSliders");
     private static readonly FieldInfo? MenuHeight = AccessTools.Field(typeof(MenuManager), "screenUIHeight");
+    private static readonly FieldInfo? MenuHeader = AccessTools.Field(typeof(MenuPage), "menuHeader");
+    private static readonly FieldInfo? RoomName = AccessTools.Field(typeof(MenuPageLobby), "roomNameText");
     private readonly Dictionary<RectTransform, (Vector3 Position, Vector3 Scale)> resized = new();
     private readonly List<RectTransform> rows = new();
     private MenuPage? lastPage;
@@ -32,7 +34,7 @@ internal sealed class NativePlayerListLayout
 
         if (page.TryGetComponent<MenuPageLobby>(out var lobby) && lobby.playerListTransform)
         {
-            FitLobby(lobby);
+            FitLobby(page, lobby, menuHeight);
             return;
         }
         else if (page.TryGetComponent<MenuPageEsc>(out var pause)
@@ -67,7 +69,7 @@ internal sealed class NativePlayerListLayout
             Resize(row, anchor, factor, offset);
     }
 
-    private void FitLobby(MenuPageLobby lobby)
+    private void FitLobby(MenuPage page, MenuPageLobby lobby, int menuHeight)
     {
         var list = lobby.playerListTransform;
         float top = float.NegativeInfinity;
@@ -81,7 +83,7 @@ internal sealed class NativePlayerListLayout
             top = Mathf.Max(top, row.position.y + row.rect.yMax * row.lossyScale.y);
             bottom = Mathf.Min(bottom, row.position.y + row.rect.yMin * row.lossyScale.y);
         }
-        if (count <= 1)
+        if (count == 0)
             return;
 
         float footerTop = float.NegativeInfinity;
@@ -91,10 +93,24 @@ internal sealed class NativePlayerListLayout
                 footerTop = Mathf.Max(footerTop, rect.position.y + rect.rect.yMax * rect.lossyScale.y);
         }
 
-        // Anchor at the stock first row and compress only enough to clear the native buttons.
-        float available = top - footerTop - 4f * list.lossyScale.y;
-        if (available > 0f && available < top - bottom)
-            Resize(list, top, available / (top - bottom), 0);
+        float origin = page.transform.position.y;
+        float gap = 10f * Mathf.Abs(list.lossyScale.y);
+        float lower = Mathf.Max(origin + 16f, footerTop + gap);
+        float upper = origin + menuHeight - 16f;
+        ReserveHeader(MenuHeader?.GetValue(page) as Component);
+        ReserveHeader(RoomName?.GetValue(lobby) as Component);
+        if (upper <= lower)
+            return;
+
+        var (factor, offset) = Fit(bottom, top, lower, upper, top);
+        if (!Mathf.Approximately(factor, 1f) || !Mathf.Approximately(offset, 0f))
+            Resize(list, top, factor, offset);
+
+        void ReserveHeader(Component? label)
+        {
+            if (label && label.gameObject.activeInHierarchy && label.transform is RectTransform rect)
+                upper = Mathf.Min(upper, rect.TransformPoint(0, rect.rect.yMin, 0).y - gap);
+        }
     }
 
     private static (float Factor, float Offset) Fit(float bottom, float top, float lower, float upper, float anchor)
@@ -152,5 +168,24 @@ internal sealed class NativePlayerListLayout
         }
     }
 
-    internal static void Install(Harmony harmony) => harmony.PatchAll(typeof(CorrectHitArea));
+    [HarmonyPatch(typeof(MenuPageLobby), "PlayerAdd")]
+    private static class RestoreBeforeAddingPlayer
+    {
+        private static void Prefix(MenuPageLobby __instance)
+        {
+            if (Instance is not { } layout || !__instance.playerListTransform
+                || !layout.resized.ContainsKey(__instance.playerListTransform))
+                return;
+
+            // The game reparents new rows with worldPositionStays, which would bake in an inverse scale.
+            layout.Restore();
+            layout.nextUpdate = 0;
+        }
+    }
+
+    internal static void Install(Harmony harmony)
+    {
+        harmony.PatchAll(typeof(CorrectHitArea));
+        harmony.PatchAll(typeof(RestoreBeforeAddingPlayer));
+    }
 }

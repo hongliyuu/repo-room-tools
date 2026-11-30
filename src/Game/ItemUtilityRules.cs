@@ -126,6 +126,7 @@ internal sealed class ItemUtilityRules
         harmony.PatchAll(typeof(Battery));
         harmony.PatchAll(typeof(BatteryDrain));
         harmony.PatchAll(typeof(RevolverBattery));
+        harmony.PatchAll(typeof(DuckBattery));
         harmony.PatchAll(typeof(VehicleBattery));
         harmony.PatchAll(typeof(CartHover));
         harmony.PatchAll(typeof(VehicleHover));
@@ -143,6 +144,7 @@ internal sealed class ItemUtilityRules
     {
         internal float Height;
         internal bool Suspended;
+        internal bool CartLifting;
         internal float? LiftOrigin;
         internal float TakeoffGround;
         internal float VerticalSpeed;
@@ -229,6 +231,7 @@ internal sealed class ItemUtilityRules
             hoverStates.Remove(body);
         if (!state.Suspended)
         {
+            state.CartLifting = false;
             state.VerticalSpeed = 0f;
             state.Height = body.position.y;
         }
@@ -380,15 +383,35 @@ internal sealed class ItemUtilityRules
 
     internal static void ForgetHover(Rigidbody body) => Instance?.hoverStates.Remove(body);
 
-    private void ApplyCartHover(Rigidbody body)
+    private void ApplyCartHover(Rigidbody body, PhysGrabObject cart, Transform handle, PhysGrabber? handleGrabber)
     {
-        if (!body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
+        if (!cart || !body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
             return;
 
         float step = Time.fixedDeltaTime;
+        if (state.CartLifting)
+            state.Height = Mathf.Max(state.Height, body.position.y);
+
+        // Vanilla steering suppresses grab forces at the handle. Use the same aim target as a normal grab.
+        float lift = 0f;
+        if (handleGrabber && handleGrabber.grabbed && handle)
+            lift = handleGrabber.physGrabPointPullerPosition.y - handle.position.y;
+        else if (cart.playerGrabbing is { } grabbers)
+            foreach (var grabber in grabbers)
+                if (grabber && grabber.grabbed && grabber.physGrabPoint)
+                    lift = Mathf.Max(lift, grabber.physGrabPointPullerPosition.y - grabber.physGrabPoint.position.y);
+
+        const float liftDeadZone = 0.05f;
+        bool lifting = lift > liftDeadZone;
         float error = state.Height - body.position.y;
-        float targetSpeed = Mathf.Clamp(error * CartHoverHeightGain, -CartHoverReturnSpeed, CartHoverReturnSpeed);
-        state.VerticalSpeed = Mathf.MoveTowards(state.VerticalSpeed, targetSpeed, LiftAcceleration * step);
+        float targetSpeed = lifting
+            ? Mathf.Min((lift - liftDeadZone) * CartHoverHeightGain, LiftSpeed)
+            : Mathf.Clamp(error * CartHoverHeightGain, -CartHoverReturnSpeed, CartHoverReturnSpeed);
+        float speed = Mathf.MoveTowards(state.VerticalSpeed, targetSpeed, LiftAcceleration * step);
+        if (speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f))
+            speed = 0f;
+        state.CartLifting = speed > 0f && (lifting || state.CartLifting);
+        state.VerticalSpeed = speed;
 
         // The cart already handles steering and rotation. Only replace its vertical movement over a gap.
         body.AddForce(Vector3.up * -body.GetAccumulatedForce(step).y, ForceMode.Force);
@@ -426,10 +449,14 @@ internal sealed class ItemUtilityRules
         body.rotation = Quaternion.Euler(0f, body.rotation.eulerAngles.y, 0f);
     }
 
-    private static bool UnlimitedBattery(ItemAttributes attributes)
+    private static bool UnlimitedBattery(ItemBattery battery, ItemAttributes attributes)
     {
         var rules = HostRules;
-        if (rules == null || !attributes || !attributes.item)
+        if (rules == null)
+            return false;
+        if (battery.TryGetComponent<ItemRubberDuck>(out _))
+            return rules.Weapons.Value;
+        if (!attributes || !attributes.item)
             return false;
 
         return attributes.item.itemType switch
@@ -460,7 +487,7 @@ internal sealed class ItemUtilityRules
         private static void Prefix(ItemBattery __instance, ItemAttributes ___itemAttributes, int ___batteryLifeInt)
         {
             if ((__instance.batteryLife < 100f || ___batteryLifeInt != __instance.batteryBars)
-                && LevelGenerator.Instance && LevelGenerator.Instance.Generated && UnlimitedBattery(___itemAttributes))
+                && LevelGenerator.Instance && LevelGenerator.Instance.Generated && UnlimitedBattery(__instance, ___itemAttributes))
                 RefillBattery(__instance);
         }
     }
@@ -474,7 +501,30 @@ internal sealed class ItemUtilityRules
             yield return AccessTools.DeclaredMethod(typeof(ItemBattery), nameof(ItemBattery.RemoveFullBar));
         }
 
-        private static bool Prefix(ItemAttributes ___itemAttributes) => !UnlimitedBattery(___itemAttributes);
+        private static bool Prefix(ItemBattery __instance, ItemAttributes ___itemAttributes) =>
+            !UnlimitedBattery(__instance, ___itemAttributes);
+    }
+
+    [HarmonyPatch(typeof(ItemRubberDuck), "Quack")]
+    private static class DuckBattery
+    {
+        private static void Prefix(ItemBattery ___itemBattery, out bool __state)
+        {
+            __state = false;
+            if (!___itemBattery || HostRules?.Weapons.Value != true)
+                return;
+
+            __state = true;
+            if (___itemBattery.batteryLife < 100f)
+                RefillBattery(___itemBattery);
+        }
+
+        private static void Postfix(ItemBattery ___itemBattery, bool __state)
+        {
+            // Quack subtracts directly from batteryLife instead of calling ItemBattery's drain methods.
+            if (__state && ___itemBattery)
+                ___itemBattery.batteryLife = 100f;
+        }
     }
 
     [HarmonyPatch(typeof(ItemGunRevolver), "TriggerPull")]
@@ -522,12 +572,15 @@ internal sealed class ItemUtilityRules
     [HarmonyPatch(typeof(PhysGrabCart), "FixedUpdate")]
     private static class CartHover
     {
-        private static void Postfix(PhysGrabObject ___physGrabObject, Rigidbody ___rb)
+        private static void Postfix(PhysGrabCart __instance, PhysGrabObject ___physGrabObject, Rigidbody ___rb,
+            bool ___cartBeingPulled, PhysGrabObjectGrabArea ___physGrabObjectGrabArea)
         {
             if (HostRules is { } rules)
             {
                 rules.UpdateHoverState(___physGrabObject, ___rb, rules.HoverCarts.Value);
-                rules.ApplyCartHover(___rb);
+                var grabbers = ___physGrabObjectGrabArea ? ___physGrabObjectGrabArea.listOfAllGrabbers : null;
+                var handleGrabber = ___cartBeingPulled && grabbers is { Count: > 0 } ? grabbers[0] : null;
+                rules.ApplyCartHover(___rb, ___physGrabObject, __instance.cartGrabPoint, handleGrabber);
             }
         }
     }

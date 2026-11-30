@@ -51,8 +51,10 @@ internal sealed class ReviveRules
     internal VisualElement MakeControls(UiText text)
     {
         var controls = MakeCard();
-        LimitWidth(controls, 680);
-        var toggle = MakeCheckbox(text["autoRevive"], value =>
+        LimitWidth(controls, 592);
+        controls.style.flexShrink = 0;
+        controls.Add(MakeHeading(text["autoRevive"]));
+        var toggle = MakeCheckbox(text["autoReviveEnable"], value =>
         {
             if (CanConfigure())
                 autoRevive.Value = value;
@@ -68,26 +70,46 @@ internal sealed class ReviveRules
         var discoveryCheck = MakeCheckbox(text["reviveDiscovered"], value => SetTriggers(UsesCountdown, value));
         triggers.Add(discoveryCheck);
         var delayControl = AddSlider("reviveDelay", delay, 0, 60, text["reviveSecondSuffix"]);
-        var locationControl = MakeDropdown(new List<string> { text["reviveAtHead"], text["reviveAtSpawn"],
-            text["reviveAtTeammate"], text["reviveAtExtraction"] }, (int)Location, 200);
-        MakeControlRow(controls, text["reviveLocation"]).Add(locationControl);
-        locationControl.tooltip = text["reviveLocationHint"];
+        var locations = MakeControlRow(controls, text["reviveLocation"]);
+        locations.style.flexDirection = FlexDirection.Column;
+        locations.style.alignItems = Align.FlexStart;
+        var options = MakeActionRow();
+        options.style.marginTop = 5;
+        locations.Add(options);
+        var locationButtons = new[]
+        {
+            AddLocation(RevivalLocation.DeathHead, "reviveAtHead"),
+            AddLocation(RevivalLocation.LevelSpawn, "reviveAtSpawn"),
+            AddLocation(RevivalLocation.Teammate, "reviveAtTeammate"),
+            AddLocation(RevivalLocation.ExtractionPoint, "reviveAtExtraction"),
+        };
         var healthControl = AddSlider("reviveHealth", healthPercent, 1, 100, "%");
         var notice = MakeLabel(string.Empty, SmallText, Muted);
         notice.style.whiteSpace = WhiteSpace.Normal;
         controls.Add(notice);
+        foreach (var (position, button) in locationButtons)
+            button.clicked += () =>
+            {
+                if (CanEditOptions())
+                    location.Value = position;
+                Refresh();
+            };
         countdownCheck.RegisterValueChangedCallback(_ => Refresh());
         discoveryCheck.RegisterValueChangedCallback(_ => Refresh());
-        locationControl.RegisterValueChangedCallback(_ =>
-        {
-            if (CanEditOptions() && locationControl.index >= 0)
-                location.Value = (RevivalLocation)locationControl.index;
-            Refresh();
-        });
         toggle.RegisterValueChangedCallback(_ => Refresh());
         controls.RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         controls.schedule.Execute(Refresh).Every(500);
         return controls;
+
+        (RevivalLocation, Button) AddLocation(RevivalLocation position, string caption)
+        {
+            var button = MakeButton(text[caption], null, Surface, Ink);
+            button.style.marginRight = 6;
+            button.style.marginBottom = 4;
+            button.tooltip = text["reviveLocationHint"];
+            options.Add(button);
+            return (position, button);
+        }
 
         void SetTriggers(bool countdown, bool discovery)
         {
@@ -142,7 +164,11 @@ internal sealed class ReviveRules
             SetControlEnabled(countdownCheck, editable);
             SetControlEnabled(discoveryCheck, editable);
             SetControlEnabled(delayControl, editable && UsesCountdown);
-            SetControlEnabled(locationControl, editable);
+            foreach (var (position, button) in locationButtons)
+            {
+                SetButtonSelected(button, position == Location, Surface, AccentBackground);
+                SetControlEnabled(button, editable);
+            }
             SetControlEnabled(healthControl, editable);
             notice.text = !allowed ? text["midRunHostOnly"]
                 : editable && Trigger == Mode.None ? text["reviveNoTrigger"]

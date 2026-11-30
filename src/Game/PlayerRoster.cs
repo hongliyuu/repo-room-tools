@@ -24,7 +24,12 @@ internal static class PlayerRoster
     private static readonly FieldInfo? SpawnRotation = AccessTools.Field(typeof(PlayerAvatar), "spawnRotation");
     private static readonly FieldInfo? Spawned = AccessTools.Field(typeof(PlayerAvatar), "spawned");
     private static readonly FieldInfo? Tumble = AccessTools.Field(typeof(PlayerAvatar), "tumble");
+    private static readonly FieldInfo? IsTumbling = AccessTools.Field(typeof(PlayerAvatar), "isTumbling");
     private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
+    private static readonly Vector3[] StandingOffsets =
+        { Vector3.right, Vector3.left, Vector3.back, Vector3.forward };
+
+    internal enum Move { ToPlayer, BringPlayer, ToTruck }
 
     internal static void ReadInto(List<PlayerSummary> players)
     {
@@ -33,7 +38,7 @@ internal static class PlayerRoster
             return;
 
         var avatars = GameDirector.instance ? SemiFunc.PlayerGetAll() : null;
-        bool canRevive = RoundControls.CanReviveInLevel;
+        bool canRevive = RoundControls.RevivalStageActive;
         if (GameManager.Multiplayer())
         {
             if (!PhotonNetwork.InRoom)
@@ -44,7 +49,8 @@ internal static class PlayerRoster
                 if (!player.IsInactive)
                 {
                     int actor = player.ActorNumber;
-                    players.Add(Summarize(actor, FindAvatar(avatars, actor), player.NickName, player.IsMasterClient, canRevive));
+                    players.Add(Summarize(actor, FindAvatar(avatars, actor), player.NickName, player.IsMasterClient,
+                        canRevive, PlayerBans.Account(player)));
                 }
             }
             return;
@@ -91,28 +97,113 @@ internal static class PlayerRoster
 
         // Use the native positioning RPC after revival so the owner and spectators share the new position.
         if (destination is { } target)
-        {
-            avatar.Spawn(target.Position, target.Rotation, false);
-            if (PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar && PlayerController.instance.rb)
-            {
-                var body = PlayerController.instance.rb;
-                body.position = target.Position;
-                body.rotation = target.Rotation;
-                if (!body.isKinematic)
-                {
-                    body.linearVelocity = Vector3.zero;
-                    body.angularVelocity = Vector3.zero;
-                }
-            }
-            if (Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble
-                && TumbleObject?.GetValue(tumble) is PhysGrabObject tumbleObject && tumbleObject)
-                tumbleObject.Teleport(target.Position, target.Rotation);
-        }
+            MoveAvatar(avatar, target.Position, target.Rotation, moveTumble: true);
 
         // The vanilla endpoint gives 1 HP to the owner. Apply the remaining amount through its regular heal RPC.
         if (targetHealth > 1 && avatar.playerHealth)
             avatar.playerHealth.HealOther(targetHealth - 1, false);
         return ReviveResult.Revived;
+    }
+
+    private static void MoveAvatar(PlayerAvatar avatar, Vector3 position, Quaternion rotation, bool moveTumble)
+    {
+        avatar.Spawn(position, rotation, false);
+        if (PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar && PlayerController.instance.rb)
+        {
+            var body = PlayerController.instance.rb;
+            body.position = position;
+            body.rotation = rotation;
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+        }
+        if (moveTumble && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble
+            && TumbleObject?.GetValue(tumble) is PhysGrabObject tumbleObject && tumbleObject)
+            tumbleObject.Teleport(position, rotation);
+    }
+
+    internal static bool CanMove(PlayerSummary selected, Move action) =>
+        TryGetMoveActors(selected, action, out _, out _);
+
+    internal static string MovePlayer(PlayerSummary selected, Move action)
+    {
+        if (!TryGetMoveActors(selected, action, out var mover, out var anchor))
+            return "playerActionUnavailable";
+
+        var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
+        int terrain = LayerMask.GetMask("Default");
+        var players = SemiFunc.PlayerGetAll();
+        if (action == Move.ToTruck && TryLand(anchor.position, out var truckCenter))
+        {
+            MoveAvatar(mover, truckCenter, rotation, moveTumble: false);
+            return "playerMoveSent";
+        }
+        foreach (var offset in StandingOffsets)
+        {
+            if (!TryLand(anchor.position + rotation * offset * 1.25f, out var feet))
+                continue;
+            MoveAvatar(mover, feet, rotation, moveTumble: false);
+            return "playerMoveSent";
+        }
+        return "playerMoveNoLanding";
+
+        bool TryLand(Vector3 candidate, out Vector3 feet)
+        {
+            feet = default;
+            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain,
+                    QueryTriggerInteraction.Ignore) || floor.normal.y < 0.7f
+                || !SceneItems.HasLandingSupport(floor.point, new Vector3(0.3f, 0f, 0.3f), terrain))
+                return false;
+            var landing = floor.point + Vector3.up * 0.05f;
+            if (action == Move.ToTruck && (!SemiFunc.GetRoomVolumeAtPosition(landing + Vector3.up * 0.5f,
+                    out var room, out _) || !room || !room.Truck))
+                return false;
+            if (Physics.Linecast(anchor.position + Vector3.up, landing + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
+                return false;
+            var lower = landing + Vector3.up * 0.32f;
+            var upper = landing + Vector3.up * 1.1f;
+            if (Physics.CheckCapsule(lower, upper, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide)
+                    .Any(ItemUtilityRules.IsPitTrigger)
+                || players.Any(avatar => avatar != mover && GetLife(avatar) == PlayerLife.Alive
+                    && (avatar.transform.position - landing).sqrMagnitude < 0.75f * 0.75f))
+                return false;
+            feet = landing;
+            return true;
+        }
+    }
+
+    private static bool TryGetMoveActors(PlayerSummary selected, Move action, out PlayerAvatar mover, out Transform anchor)
+    {
+        mover = null!;
+        anchor = null!;
+        if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer() || !IsActiveRound()
+            || !LevelGenerator.Instance || !LevelGenerator.Instance.Generated)
+            return false;
+        var target = ResolveAvatar(selected);
+        if (!CanReposition(target))
+            return false;
+        if (action == Move.ToTruck)
+        {
+            var truck = TruckSafetySpawnPoint.instance;
+            if (!truck || !truck.isActiveAndEnabled)
+                return false;
+            mover = target!;
+            anchor = truck.transform;
+            return true;
+        }
+        var local = SemiFunc.PlayerAvatarLocal();
+        if (local == target || !CanReposition(local))
+            return false;
+        mover = action == Move.ToPlayer ? local : target!;
+        anchor = (action == Move.ToPlayer ? target! : local).transform;
+        return true;
+
+        static bool CanReposition(PlayerAvatar? avatar) => avatar && GetLife(avatar) == PlayerLife.Alive
+            && Spawned?.GetValue(avatar) is true && !ItemVehicle.GetVehicleForPlayer(avatar)
+            && IsTumbling?.GetValue(avatar) is false;
     }
 
     private static (Vector3 Position, Quaternion Rotation)? FindRevivalDestination(PlayerAvatar avatar, RevivalLocation location)
@@ -185,7 +276,8 @@ internal static class PlayerRoster
 
     internal static bool CanKick(PlayerSummary selected) => selected.ActorNumber > 0 && !selected.IsHost
         && NetworkManager.instance && RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false)
-            is { IsInactive: false, IsMasterClient: false };
+            is { IsInactive: false, IsMasterClient: false, IsLocal: false } player
+        && (selected.AccountId == null || selected.AccountId == PlayerBans.Account(player));
 
     internal static bool TryKick(PlayerSummary selected)
     {
@@ -212,9 +304,13 @@ internal static class PlayerRoster
         bool multiplayer = GameManager.Multiplayer();
         if (multiplayer != (selected.ActorNumber > 0))
             return null;
-        if (multiplayer && PhotonNetwork.CurrentRoom?.GetPlayer(selected.ActorNumber, false)
-            is not { IsInactive: false })
-            return null;
+        if (multiplayer)
+        {
+            var player = PhotonNetwork.CurrentRoom?.GetPlayer(selected.ActorNumber, false);
+            if (player is not { IsInactive: false }
+                || selected.AccountId != null && selected.AccountId != PlayerBans.Account(player))
+                return null;
+        }
 
         var avatar = FindAvatar(SemiFunc.PlayerGetAll(), selected.ActorNumber, selected.AvatarId);
         return avatar && (!multiplayer || avatar.photonView.Owner?.IsInactive == false) ? avatar : null;
@@ -236,7 +332,8 @@ internal static class PlayerRoster
         return null;
     }
 
-    private static PlayerSummary Summarize(int actor, PlayerAvatar? avatar, string name, bool isHost, bool inRound)
+    private static PlayerSummary Summarize(int actor, PlayerAvatar? avatar, string name, bool isHost, bool inRound,
+        string? accountId = null)
     {
         var life = GetLife(avatar);
         int? ping = actor > 0 && avatar && PlayerPing?.GetValue(avatar) is int ms && ms > 0 ? ms : null;
@@ -244,7 +341,8 @@ internal static class PlayerRoster
         bool appearing = inRound && life == PlayerLife.Dead && IsDeathHeadAppearing(avatar!);
         bool canRevive = inRound && life == PlayerLife.Dead && !appearing;
         bool seen = canRevive && DeathHead?.GetValue(avatar) is PlayerDeathHead head && HeadSeen?.GetValue(head) is true;
-        return new PlayerSummary(actor, avatar ? avatar.GetInstanceID() : 0, name, isHost, life, canRevive, seen, appearing, ping, hp);
+        return new PlayerSummary(actor, avatar ? avatar.GetInstanceID() : 0, name, isHost, life, canRevive, seen,
+            appearing, ping, hp, accountId);
     }
 
     private static bool IsDeathHeadAppearing(PlayerAvatar avatar) =>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using RoomTools.Localization;
@@ -16,11 +17,8 @@ internal sealed class SettingsPage : VisualElement
     internal const int MaximumScale = 125;
 
     private readonly UiText text;
-    private readonly ConfigEntry<KeyboardShortcut> shortcut;
-    private readonly ConfigEntry<KeyboardShortcut> scanShortcut;
+    private readonly (ConfigEntry<KeyboardShortcut> Setting, Button Button)[] shortcuts;
     private readonly ConfigEntry<int> interfaceScale;
-    private readonly Button editButton;
-    private readonly Button scanEditButton;
     private readonly SliderInt scaleSlider;
     private readonly Label scaleHint;
     private readonly Label hint;
@@ -29,12 +27,10 @@ internal sealed class SettingsPage : VisualElement
     private int scalePointer = -1;
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<KeyboardShortcut> scanShortcut,
-        ConfigEntry<string> language,
+        ConfigEntry<KeyboardShortcut> flightShortcut, ConfigEntry<string> language,
         ConfigEntry<int> interfaceScale, Action<int> applyScale)
     {
         this.text = text;
-        this.shortcut = shortcut;
-        this.scanShortcut = scanShortcut;
         this.interfaceScale = interfaceScale;
 
         style.flexGrow = 1;
@@ -43,12 +39,14 @@ internal sealed class SettingsPage : VisualElement
         var scroll = MakeScrollView();
         Add(scroll);
 
-        const int controlWidth = 144;
-        var appearance = MakeCard();
-        LimitWidth(appearance, 420);
-        appearance.style.paddingLeft = appearance.style.paddingRight = 16;
-        appearance.style.paddingTop = appearance.style.paddingBottom = 2;
-        var languages = MakeControlRow(appearance, text["displayLanguage"], first: true);
+        const int controlWidth = 172;
+        var form = new VisualElement();
+        form.style.flexShrink = 0;
+        LimitWidth(form, 560);
+        scroll.Add(form);
+        var appearance = AddSection("settingsAppearance");
+        var input = AddSection("settingsShortcuts");
+        var languages = AddSetting(appearance, "displayLanguage");
         var codes = new[] { "auto", "zh", "en" };
         var languagePicker = MakeDropdown(new List<string> { text["followGameLanguage"], "简体中文", "English" },
             Math.Max(0, Array.IndexOf(codes, language.Value)), controlWidth);
@@ -63,7 +61,7 @@ internal sealed class SettingsPage : VisualElement
                 ChooseLanguage(codes[languagePicker.index]);
         });
 
-        var scaleRow = MakeControlRow(appearance, text["interfaceScale"]);
+        var scaleRow = AddSetting(appearance, "interfaceScale");
         scaleHint = MakeLabel(string.Empty, BodyText, Danger);
         scaleHint.style.whiteSpace = WhiteSpace.Normal;
         scaleHint.style.display = DisplayStyle.None;
@@ -72,7 +70,6 @@ internal sealed class SettingsPage : VisualElement
         scaleControls.style.flexWrap = Wrap.NoWrap;
         scaleControls.style.width = controlWidth;
         scaleControls.style.maxWidth = Length.Percent(100);
-        scaleControls.style.marginLeft = StyleKeyword.Auto;
         scaleRow.Add(scaleControls);
         scaleSlider = MakeNumberControl(string.Empty, interfaceScale.Value, MinimumScale, MaximumScale);
         scaleSlider.style.flexGrow = 1;
@@ -94,28 +91,17 @@ internal sealed class SettingsPage : VisualElement
         });
         BindScaleDrag();
 
-        scroll.Add(appearance);
-        var row = MakeControlRow(appearance, text["toggleShortcut"]);
-
-        editButton = MakeButton(ShortcutCaption(shortcut), () => StartCapture(shortcut, editButton!), AccentBackground, Accent);
-        editButton.name = "edit-shortcut";
-        editButton.style.width = controlWidth;
-        editButton.style.maxWidth = Length.Percent(100);
-        editButton.style.flexShrink = 0;
-        Truncate(editButton);
-        row.Add(editButton);
-        var scanRow = MakeControlRow(appearance, text["labelsScanShortcut"]);
-        scanEditButton = MakeButton(ShortcutCaption(scanShortcut), () => StartCapture(scanShortcut, scanEditButton!),
-            AccentBackground, Accent);
-        scanEditButton.style.width = controlWidth;
-        scanEditButton.style.maxWidth = Length.Percent(100);
-        scanEditButton.style.flexShrink = 0;
-        Truncate(scanEditButton);
-        scanRow.Add(scanEditButton);
+        shortcuts = new[]
+        {
+            (shortcut, AddShortcut("toggleShortcut", shortcut)),
+            (scanShortcut, AddShortcut("labelsScanShortcut", scanShortcut)),
+            (flightShortcut, AddShortcut("playerFlightShortcut", flightShortcut)),
+        };
+        shortcuts[0].Button.name = "edit-shortcut";
         hint = MakeLabel(string.Empty, BodyText, Muted);
-        hint.style.marginBottom = 6;
+        hint.style.marginTop = 6;
         hint.style.whiteSpace = WhiteSpace.Normal;
-        appearance.Add(hint);
+        input.Add(hint);
         Refresh();
         RegisterCallback<DetachFromPanelEvent>(evt =>
         {
@@ -125,6 +111,44 @@ internal sealed class SettingsPage : VisualElement
                 Refresh();
             }
         });
+
+        VisualElement AddSection(string caption)
+        {
+            var card = MakeCard();
+            card.style.flexShrink = 0;
+            card.style.paddingLeft = card.style.paddingRight = 16;
+            card.style.paddingTop = card.style.paddingBottom = 8;
+            card.style.marginBottom = 12;
+            var heading = MakeHeading(text[caption], SectionTitle);
+            heading.style.marginBottom = 6;
+            card.Add(heading);
+            form.Add(card);
+            return card;
+        }
+
+        VisualElement AddSetting(VisualElement group, string caption)
+        {
+            var row = MakeControlRow(group, text[caption], first: group.childCount == 1);
+            var label = (Label)row[0];
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.flexGrow = 1;
+            label.style.flexBasis = 120;
+            label.style.flexShrink = 1;
+            return row;
+        }
+
+        Button AddShortcut(string caption, ConfigEntry<KeyboardShortcut> setting)
+        {
+            var row = AddSetting(input, caption);
+            var button = MakeButton(ShortcutCaption(setting), null, Surface, Accent);
+            button.clicked += () => StartCapture(setting, button);
+            button.style.width = controlWidth;
+            button.style.maxWidth = Length.Percent(100);
+            button.style.flexShrink = 0;
+            Truncate(button);
+            row.Add(button);
+            return button;
+        }
 
         void ChooseLanguage(string code)
         {
@@ -248,10 +272,11 @@ internal sealed class SettingsPage : VisualElement
     {
         captureStartFrame = -1;
         capturedShortcut = null;
-        editButton.text = ShortcutCaption(shortcut);
-        editButton.tooltip = editButton.text;
-        scanEditButton.text = ShortcutCaption(scanShortcut);
-        scanEditButton.tooltip = scanEditButton.text;
+        foreach (var (setting, button) in shortcuts)
+        {
+            button.text = ShortcutCaption(setting);
+            button.tooltip = button.text;
+        }
         hint.text = string.Empty;
         hint.style.display = DisplayStyle.None;
     }
@@ -275,8 +300,7 @@ internal sealed class SettingsPage : VisualElement
             if (!IsBindableKey(key) || !input.GetKeyDown(key))
                 continue;
 
-            var other = target == shortcut ? scanShortcut : shortcut;
-            if (other.Value.MainKey == key)
+            if (shortcuts.Any(shortcut => shortcut.Setting != target && shortcut.Setting.Value.MainKey == key))
             {
                 hint.text = text["labelsShortcutConflict"];
                 return true;

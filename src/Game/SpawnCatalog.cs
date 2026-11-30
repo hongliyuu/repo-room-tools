@@ -27,6 +27,9 @@ internal static class SpawnCatalog
         internal PrefabRef[] Prefabs { get; }
         internal Item? Item { get; }
 
+        internal string EnemyType => Prefabs.FirstOrDefault(prefab =>
+            prefab.Prefab && prefab.Prefab.GetComponent<EnemyParent>())?.ResourcePath ?? Prefabs[0].ResourcePath;
+
         internal string DisplayName(UiText text) => Kind == Kind.Enemies
             ? text.EnemyName(Prefabs.Select(prefab => prefab.Prefab)
                 .Where(asset => asset).Select(asset => asset.GetComponent<EnemyParent>())

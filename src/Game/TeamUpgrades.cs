@@ -341,6 +341,8 @@ internal sealed class TeamUpgrades
 
     internal void OnPlayerEntered(Player player)
     {
+        if (PlayerBans.Instance?.IsBanned(player) == true)
+            return;
         if (!HasAuthority || !InRun || !StatsManager.instance || !PunManager.instance || player.IsLocal
             || player.IsInactive || string.IsNullOrEmpty(player.UserId))
             return;

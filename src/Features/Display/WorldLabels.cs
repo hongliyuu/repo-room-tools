@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using HarmonyLib;
 using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -14,13 +13,11 @@ internal sealed class WorldLabels : VisualElement
     private const int LabelLimit = 36;
     private const float LabelWidth = 230;
     private const float LineHeight = 16;
-    private static readonly System.Reflection.FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
-    private static readonly System.Reflection.FieldInfo? EnemyCurrentHealth = AccessTools.Field(typeof(EnemyHealth), "healthCurrent");
 
     private readonly struct Target
     {
         internal Target(Component source, Transform anchor, float height, LabelSettings.Kind kind, string name,
-            string? status = null, EnemyHealth? enemyHealth = null, bool truckEquipment = false)
+            string? status = null, EnemyHealth? enemyHealth = null, bool inTruck = false, bool inCart = false)
         {
             Source = source;
             Anchor = anchor;
@@ -29,7 +26,8 @@ internal sealed class WorldLabels : VisualElement
             Name = name;
             Status = status;
             Health = enemyHealth;
-            TruckEquipment = truckEquipment;
+            InTruck = inTruck;
+            InCart = inCart;
         }
 
         internal readonly Component Source;
@@ -39,7 +37,8 @@ internal sealed class WorldLabels : VisualElement
         internal readonly string Name;
         internal readonly string? Status;
         internal readonly EnemyHealth? Health;
-        internal readonly bool TruckEquipment;
+        internal readonly bool InTruck;
+        internal readonly bool InCart;
         internal Vector3 Position => Anchor.position + Vector3.up * Height;
         internal bool Active => Source && Anchor && Anchor.gameObject.activeInHierarchy
             && Source is not PhysGrabObject { dead: true };
@@ -47,6 +46,7 @@ internal sealed class WorldLabels : VisualElement
 
     private readonly UiText text;
     private readonly LabelSettings settings;
+    private readonly EnemyHealthSync enemyHealthSync;
     private readonly List<SceneItems.Entry> items = new();
     private readonly List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> points = new();
     private readonly List<Target> targets = new();
@@ -54,19 +54,20 @@ internal sealed class WorldLabels : VisualElement
     private readonly List<Component> staleNames = new();
     private readonly HashSet<Component> scanned = new();
     private readonly List<(Target Target, Vector2 Position, float Distance, bool Always, bool Scan)> visibleTargets = new();
-    private readonly List<Rect> occupied = new(LabelLimit);
     private readonly List<(VisualElement Container, Label Name, Label Info)> labels = new(LabelLimit);
     private readonly List<string> details = new(5);
     private float scanUntil;
     private float refreshAt;
     private LevelGenerator? scene;
 
-    internal WorldLabels(UiText text, LabelSettings settings)
+    internal WorldLabels(UiText text, LabelSettings settings, EnemyHealthSync enemyHealthSync)
     {
         this.text = text;
         this.settings = settings;
+        this.enemyHealthSync = enemyHealthSync;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
+        style.overflow = Overflow.Hidden;
         this.StretchToParentSize();
         style.display = DisplayStyle.None;
     }
@@ -155,7 +156,10 @@ internal sealed class WorldLabels : VisualElement
         visibleTargets.Sort((left, right) =>
         {
             int priority = Priority(right.Target.Kind).CompareTo(Priority(left.Target.Kind));
-            return priority != 0 ? priority : left.Distance.CompareTo(right.Distance);
+            if (priority != 0)
+                return priority;
+            int distance = left.Distance.CompareTo(right.Distance);
+            return distance != 0 ? distance : left.Target.Source.GetInstanceID().CompareTo(right.Target.Source.GetInstanceID());
         });
         UpdateLabels();
 
@@ -171,7 +175,8 @@ internal sealed class WorldLabels : VisualElement
     {
         var category = mode.Categories[(int)target.Kind];
         return mode.Includes(target.Kind) && distance <= category.Distance.Value
-            && (!mode.HideTruckEquipment.Value || !target.TruckEquipment)
+            && (!mode.HideTruckItems.Value || !target.InTruck)
+            && (!mode.HideCartItems.Value || !target.InCart)
             && (category.ThroughWalls.Value || !Physics.Linecast(eye, target.Position, walls, QueryTriggerInteraction.Ignore));
     }
 
@@ -195,9 +200,12 @@ internal sealed class WorldLabels : VisualElement
                 if (life == PlayerLife.Unknown)
                     continue;
                 var head = life != PlayerLife.Alive ? PlayerRoster.GetDeathHead(avatar) : null;
-                var anchor = head ? head.transform : avatar.transform;
+                var visuals = avatar.playerAvatarVisuals;
+                var headTop = visuals && life == PlayerLife.Alive ? visuals.attachPointTopHeadMiddle : null;
+                var anchor = head ? head.transform : headTop ? headTop : avatar.transform;
+                float height = head ? 0.5f : headTop ? 0.36f : 1.81f;
                 string name = SemiFunc.PlayerGetName(avatar);
-                targets.Add(new Target(avatar, anchor, head ? 0.5f : 1.25f, LabelSettings.Kind.Teammate,
+                targets.Add(new Target(avatar, anchor, height, LabelSettings.Kind.Teammate,
                     string.IsNullOrWhiteSpace(name) ? text["unnamed"] : name,
                     life is PlayerLife.Dead or PlayerLife.Dying ? text["labelsDown"] : null));
             }
@@ -205,6 +213,11 @@ internal sealed class WorldLabels : VisualElement
 
         if (Includes(LabelSettings.Kind.Equipment) || Includes(LabelSettings.Kind.Valuable) || Includes(LabelSettings.Kind.Vehicle))
         {
+            bool hideTruckItems = settings.Always.Enabled.Value && settings.Always.HideTruckItems.Value
+                || scanning && settings.Scan.HideTruckItems.Value;
+            bool hideCartItems = settings.Always.Enabled.Value && settings.Always.HideCartItems.Value
+                || scanning && settings.Scan.HideCartItems.Value;
+            var cartContents = hideCartItems ? SceneItems.ReadCartContents() : null;
             SceneItems.ReadInto(items);
             foreach (var item in items)
             {
@@ -237,9 +250,9 @@ internal sealed class WorldLabels : VisualElement
                     };
                 float height = SceneItems.MoveBounds(obj) is { } bounds
                     ? Mathf.Max(0.25f, bounds.max.y - obj.transform.position.y + 0.16f) : 0.35f;
-                bool truckEquipment = (kind is LabelSettings.Kind.Equipment or LabelSettings.Kind.Vehicle)
-                    && SceneItems.IsInTruck(obj);
-                targets.Add(new Target(obj, obj.transform, height, kind, name, truckEquipment: truckEquipment));
+                bool inTruck = hideTruckItems && SceneItems.IsInTruck(obj);
+                bool inCart = kind != LabelSettings.Kind.Vehicle && cartContents?.Contains(obj) == true;
+                targets.Add(new Target(obj, obj.transform, height, kind, name, inTruck: inTruck, inCart: inCart));
             }
         }
 
@@ -247,7 +260,7 @@ internal sealed class WorldLabels : VisualElement
         {
             foreach (var enemy in EnemyDirector.instance.enemiesSpawned)
             {
-                if (!enemy || EnemySpawned?.GetValue(enemy) is not true)
+                if (!EnemyHealthSync.IsSpawned(enemy))
                     continue;
                 var body = enemy.GetComponentInChildren<Enemy>();
                 if (!body)
@@ -282,22 +295,17 @@ internal sealed class WorldLabels : VisualElement
 
     private void UpdateLabels()
     {
-        occupied.Clear();
+        // Paint nearby and higher-priority labels last when their screen positions overlap.
         int used = 0;
-        foreach (var (target, position, distance, always, scan) in visibleTargets)
+        for (int index = Mathf.Min(LabelLimit, visibleTargets.Count) - 1; index >= 0; index--)
         {
-            if (used >= LabelLimit)
-                break;
+            var (target, position, distance, always, scan) = visibleTargets[index];
             string info = FormatInfo(target, distance, always, scan);
             var (container, title, summary) = LabelAt(used);
             bool hasInfo = info.Length > 0;
             float width = Mathf.Clamp(Mathf.Max(TextWidth(title, target.Name), hasInfo ? TextWidth(summary, info) : 0)
                 + 8, 32, LabelWidth);
             float height = hasInfo ? LineHeight * 2 : LineHeight;
-            var bounds = new Rect(position.x - width / 2, position.y - height, width, height);
-            if (bounds.xMin < 0 || bounds.yMin < 0 || bounds.xMax > parent.contentRect.width || IsOccupied(bounds))
-                continue;
-            occupied.Add(bounds);
             if (title.text != target.Name)
                 title.text = target.Name;
             if (summary.text != info)
@@ -306,9 +314,9 @@ internal sealed class WorldLabels : VisualElement
             var tint = mode.Categories[(int)target.Kind].Tint;
             title.style.color = summary.style.color = tint;
             summary.style.display = hasInfo ? DisplayStyle.Flex : DisplayStyle.None;
-            container.style.width = bounds.width;
-            container.style.left = bounds.x;
-            container.style.top = bounds.y;
+            container.style.width = width;
+            container.style.left = position.x - width * 0.5f;
+            container.style.top = position.y - height;
             container.style.display = DisplayStyle.Flex;
             used++;
         }
@@ -317,14 +325,6 @@ internal sealed class WorldLabels : VisualElement
 
         static float TextWidth(Label label, string caption) =>
             label.MeasureTextSize(caption, LabelWidth, MeasureMode.AtMost, 0, MeasureMode.Undefined).x;
-    }
-
-    private bool IsOccupied(Rect bounds)
-    {
-        foreach (var previous in occupied)
-            if (bounds.Overlaps(previous))
-                return true;
-        return false;
     }
 
     private (VisualElement Container, Label Name, Label Info) LabelAt(int index)
@@ -362,10 +362,8 @@ internal sealed class WorldLabels : VisualElement
             && PlayerRoster.TryReadHealth(avatar) is { } hp)
             details.Add(text.Format("labelsHealthValue", hp.Current, hp.Max));
         if ((always && continuous.EnemyHealth.Value || scanning && scan.EnemyHealth.Value)
-            && target.Health is { } enemyHealth && enemyHealth && enemyHealth.health > 0
-            && GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
-            && EnemyCurrentHealth?.GetValue(enemyHealth) is int current)
-            details.Add(text.Format("labelsHealthValue", current, enemyHealth.health));
+            && target.Health is { } enemyHealth && enemyHealthSync.Read(enemyHealth) is { } enemyHp)
+            details.Add(text.Format("labelsHealthValue", enemyHp.Current, enemyHp.Max));
         if ((always && continuous.Value.Value || scanning && scan.Value.Value) && target.Source is PhysGrabObject obj
             && SceneItems.ReadValue(obj) is { } value)
             details.Add("$" + SemiFunc.DollarGetString(value));

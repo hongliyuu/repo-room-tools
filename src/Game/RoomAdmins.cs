@@ -1,0 +1,271 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using ExitGames.Client.Photon;
+using Photon.Pun;
+using Photon.Realtime;
+using RoomTools.Features.Players;
+using UnityEngine;
+
+namespace RoomTools.Game;
+
+internal sealed class RoomAdmins : IDisposable
+{
+    internal enum Action { Heal, Revive, Kick }
+
+    private const byte EventCode = 171;
+    private const string Protocol = "hongliyuu.roomtools.admin.1";
+    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3;
+    private readonly ConfigEntry<string> saved;
+    private readonly ManualLogSource logger;
+    private readonly RoomActivity activity;
+    private readonly Func<Player, int, Action, bool> execute;
+    private readonly System.Action<bool> reply;
+    private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, float> nextRequest = new();
+    private readonly List<PlayerSummary> roster = new();
+    private readonly LoadBalancingClient client;
+    private Room? room;
+    private int host;
+    private int[] roles = Array.Empty<int>();
+    private float nextSync;
+    private int requestId = BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0) & 0x3fffffff;
+    private int pending;
+    private float deadline;
+
+    internal RoomAdmins(ConfigFile config, ManualLogSource logger, RoomActivity activity,
+        Func<Player, int, Action, bool> execute, System.Action<bool> reply)
+    {
+        this.logger = logger;
+        this.activity = activity;
+        this.execute = execute;
+        this.reply = reply;
+        saved = config.Bind("Moderation", "Administrators", string.Empty, "Accounts authorized as administrators in rooms you host.");
+        foreach (string entry in saved.Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = entry.Split(':');
+            if (parts.Length != 2)
+                continue;
+            try
+            {
+                string id = Decode(parts[0]);
+                if (!string.IsNullOrWhiteSpace(id))
+                    grants[id] = Decode(parts[1]);
+            }
+            catch (FormatException)
+            {
+                logger.LogWarning("Could not read an administrator entry.");
+            }
+        }
+        client = PhotonNetwork.NetworkingClient;
+        client.EventReceived += Receive;
+    }
+
+    internal int Revision { get; private set; }
+    internal bool CanEditSaved => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+    internal IEnumerable<KeyValuePair<string, string>> Saved => grants;
+    internal bool IsAdmin(int actor) => actor > 0 && Array.IndexOf(roles, actor) >= 0;
+    internal bool CanGrant(PlayerSummary target) => ResolveTarget(target) != null;
+    internal bool HasGrant(PlayerSummary target) => target.AccountId is { } id && grants.ContainsKey(id);
+    internal bool CanRequest => room != null && room == RoomControls.CurrentRoom && host == room.MasterClientId
+        && room != RoomControls.HostRoom && PhotonNetwork.LocalPlayer is { } local && IsAdmin(local.ActorNumber);
+
+    internal string Toggle(PlayerSummary target)
+    {
+        if (ResolveTarget(target) is not { } player || PlayerBans.Account(player) is not { } id)
+            return "playerActionUnavailable";
+        return Set(id, player.NickName ?? string.Empty, !grants.ContainsKey(id));
+    }
+
+    internal string Revoke(string id) => CanEditSaved && grants.TryGetValue(id, out string name)
+        ? Set(id, name, false) : "playerActionUnavailable";
+
+    private string Set(string id, string name, bool allow)
+    {
+        string previous = saved.Value;
+        if (allow)
+            grants[id] = name;
+        else
+            grants.Remove(id);
+        try
+        {
+            saved.Value = string.Join(";", grants.Select(pair => Encode(pair.Key) + ":" + Encode(pair.Value)));
+        }
+        catch (Exception error)
+        {
+            if (allow)
+                grants.Remove(id);
+            else
+                grants[id] = name;
+            try { saved.Value = previous; }
+            catch (Exception restoreError) { logger.LogWarning($"Could not restore administrator configuration: {restoreError}"); }
+            logger.LogWarning($"Could not save administrator configuration: {error}");
+            return "adminSaveFailed";
+        }
+        Revision++;
+        activity.Add(allow ? "adminGrant" : "adminRevoke", name, id, "activitySuccess");
+        Refresh();
+        return allow ? "adminGranted" : "adminRevoked";
+    }
+
+    internal bool CanAct(PlayerSummary target, Action action) => CanRequest && target.ActorNumber > 0
+        && AllowsTarget(action, target.ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber,
+            target.IsHost || IsAdmin(target.ActorNumber));
+
+    private static bool AllowsTarget(Action action, bool self, bool protectedPlayer) => action switch
+    {
+        Action.Heal => true,
+        Action.Revive => !self,
+        Action.Kick => !self && !protectedPlayer,
+        _ => false
+    };
+
+    internal string Send(PlayerSummary target, Action action)
+    {
+        if (!CanAct(target, action))
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int id = ++requestId;
+        if (!SendTo(host, Request, id, target.ActorNumber, (int)action))
+            return "playerActionUnavailable";
+        pending = id;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
+    internal void Refresh()
+    {
+        RefreshRoom();
+        if (room == null)
+            return;
+        if (pending != 0 && Time.unscaledTime >= deadline)
+        {
+            pending = 0;
+            reply(false);
+        }
+        if (room == RoomControls.HostRoom)
+        {
+            foreach (int actor in nextRequest.Keys.Where(actor => room.GetPlayer(actor, false) == null).ToArray())
+                nextRequest.Remove(actor);
+            var current = room.Players.Values.Where(IsGrantedPlayer).Select(player => player.ActorNumber).OrderBy(id => id).ToArray();
+            if (!current.SequenceEqual(roles))
+            {
+                roles = current;
+                Revision++;
+                PhotonNetwork.RaiseEvent(EventCode, new object[] { Protocol, Roles, roles },
+                    new RaiseEventOptions { Receivers = ReceiverGroup.Others }, SendOptions.SendReliable);
+            }
+        }
+        else if (Time.unscaledTime >= nextSync)
+        {
+            nextSync = Time.unscaledTime + 10f;
+            SendTo(host, Query);
+        }
+    }
+
+    public void Dispose() => client.EventReceived -= Receive;
+
+    private void RefreshRoom()
+    {
+        var current = RoomControls.CurrentRoom;
+        int master = current?.MasterClientId ?? 0;
+        if (room == current && host == master)
+            return;
+        room = current;
+        host = master;
+        roles = Array.Empty<int>();
+        Revision++;
+        pending = 0;
+        nextSync = 0;
+        nextRequest.Clear();
+    }
+
+    private bool IsGrantedPlayer(Player player) => !player.IsInactive && !player.IsMasterClient
+        && PlayerBans.Account(player) is { } id && grants.ContainsKey(id)
+        && PlayerBans.Instance?.IsBanned(player) != true;
+
+    private static Player? ResolveTarget(PlayerSummary target) => PlayerRoster.CanKick(target)
+        && RoomControls.HostRoom?.GetPlayer(target.ActorNumber, false) is { } player
+        && PlayerBans.Account(player) is { } id && id == target.AccountId ? player : null;
+
+    private void Receive(EventData data)
+    {
+        if (data.Code != EventCode || data.CustomData is not object[] message || message.Length < 2
+            || message[0] is not string protocol || protocol != Protocol || message[1] is not byte kind)
+            return;
+        RefreshRoom();
+        if (room?.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false } sender)
+            return;
+        if (room != RoomControls.HostRoom)
+        {
+            if (data.Sender != host)
+                return;
+            if (kind == Roles && message.Length == 3 && message[2] is int[] actors && !roles.SequenceEqual(actors))
+            {
+                roles = actors;
+                Revision++;
+            }
+            if (kind == Reply && message.Length == 4 && message[2] is int id && pending != 0
+                && id == pending && message[3] is bool success)
+            {
+                pending = 0;
+                reply(success);
+            }
+            return;
+        }
+
+        float now = Time.unscaledTime;
+        if (kind == Query && message.Length == 2)
+        {
+            if (nextRequest.GetValueOrDefault(data.Sender) > now)
+                return;
+            nextRequest[data.Sender] = now + 0.3f;
+            SendTo(data.Sender, Roles, roles);
+            return;
+        }
+        if (kind != Request || message.Length != 5 || message[2] is not int request
+            || message[3] is not int target || message[4] is not int action || action < 0 || action > (int)Action.Kick)
+            return;
+        if (nextRequest.GetValueOrDefault(data.Sender) > now)
+            return;
+        nextRequest[data.Sender] = now + 0.3f;
+        if (!IsGrantedPlayer(sender) || room.GetPlayer(target, false) is not { IsInactive: false } recipient
+            || !AllowsTarget((Action)action, sender == recipient, recipient.IsMasterClient || IsGrantedPlayer(recipient)))
+        {
+            SendTo(data.Sender, Reply, request, false);
+            return;
+        }
+        SendTo(data.Sender, Reply, request, execute(sender, target, (Action)action));
+    }
+
+    internal bool ResolvePlayer(int actor, out PlayerSummary target)
+    {
+        PlayerRoster.ReadInto(roster);
+        foreach (var player in roster)
+            if (player.ActorNumber == actor)
+            {
+                target = player;
+                return true;
+            }
+        target = default;
+        return false;
+    }
+
+    private static bool SendTo(int actor, byte kind, params object[] payload)
+    {
+        if (actor <= 0)
+            return false;
+        var data = new object[payload.Length + 2];
+        data[0] = Protocol;
+        data[1] = kind;
+        Array.Copy(payload, 0, data, 2, payload.Length);
+        return PhotonNetwork.RaiseEvent(EventCode, data, new RaiseEventOptions { TargetActors = new[] { actor } },
+            SendOptions.SendReliable);
+    }
+
+    private static string Encode(string value) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(value));
+    private static string Decode(string value) => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(value));
+}

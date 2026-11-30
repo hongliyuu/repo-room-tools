@@ -18,6 +18,8 @@ internal sealed class LoadingStatus
     private Room? observedRoom;
     private LevelGenerator? generator;
     private float started;
+    private readonly HashSet<Player> reportedDelays = new();
+    internal RoomActivity? Activity { private get; set; }
     internal readonly List<(string Name, string Stage)> Players = new();
     internal int Seconds { get; private set; }
     internal int WaitingCount { get; private set; }
@@ -46,6 +48,7 @@ internal sealed class LoadingStatus
         {
             generator = current;
             started = now;
+            reportedDelays.Clear();
         }
         Seconds = Mathf.FloorToInt(now - started);
         var modules = Modules?.GetValue(current) as List<Player>;
@@ -60,7 +63,11 @@ internal sealed class LoadingStatus
                 : modules?.Contains(player) == true ? "loadRooms" : "loadPending";
             Players.Add((player.NickName, stage));
             if (stage != "loadReady")
+            {
                 WaitingCount++;
+                if (Seconds >= DelayedAfterSeconds && reportedDelays.Add(player))
+                    Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player), stage: stage, seconds: Seconds);
+            }
         }
 
         if (Seconds >= DelayedAfterSeconds && WaitingCount != 0)

@@ -59,6 +59,7 @@ internal sealed class LateJoining
     internal bool Enabled => enabled.Value;
     internal bool ShowRoomNamePrefix => showRoomNamePrefix.Value;
     internal string RoomNamePrefix { private get; set; } = string.Empty;
+    internal RoomActivity? Activity { private get; set; }
     internal List<(string Name, string Stage, int Seconds)> Progress { get; } = new();
     internal (string Name, string Stage, int Seconds)? LastInterrupted { get; private set; }
 
@@ -485,6 +486,7 @@ internal sealed class LateJoining
         var scene = admissionScene;
         if (room == null || room != RoomControls.HostRoom || !scene || scene != LevelGenerator.Instance
             || room.GetPlayer(player.ActorNumber) != player || player.IsLocal
+            || PlayerBans.Instance?.IsBanned(player) == true
             || FindArrival(scene!, player) != null)
             return;
 
@@ -534,10 +536,14 @@ internal sealed class LateJoining
             var arrival = arrivals[i];
             int seconds = Mathf.FloorToInt(now - arrival.Started);
             if (room.GetPlayer(arrival.Player.ActorNumber) != arrival.Player || arrival.Player.IsInactive
-                || !arrival.Scene || arrival.Scene != currentScene)
+                || !arrival.Scene || arrival.Scene != currentScene || PlayerBans.Instance?.IsBanned(arrival.Player) == true)
             {
                 if (seconds >= LoadingStatus.DelayedAfterSeconds)
+                {
                     LastInterrupted = (arrival.Player.NickName, arrival.Stage, seconds);
+                    Activity?.Add("activityLoadInterrupted", arrival.Player.NickName, PlayerBans.Account(arrival.Player),
+                        stage: arrival.Stage, seconds: seconds);
+                }
                 logger.LogInfo($"Late join interrupted: actor={arrival.Player.ActorNumber}, stage={arrival.Stage}, elapsed={seconds}s.");
                 arrivals.RemoveAt(i);
                 continue;
@@ -588,6 +594,7 @@ internal sealed class LateJoining
             {
                 arrival.ReportedDelay = true;
                 logger.LogWarning($"Late join waiting: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
+                Activity?.Add("activityLoadDelay", arrival.Player.NickName, PlayerBans.Account(arrival.Player), stage: stage, seconds: seconds);
             }
             Progress.Add((arrival.Player.NickName, stage, seconds));
         }

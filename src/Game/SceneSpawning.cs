@@ -170,7 +170,17 @@ internal static class SceneSpawning
         var terrain = LayerMask.GetMask("Default");
         float spacing = 2f * Mathf.Max(bounds.extents.x, bounds.extents.z) + 0.3f;
         float near = Mathf.Max(1.4f, spacing * 0.5f + 0.8f);
-        bool truck = destination == Destination.Truck;
+        if (destination == Destination.Truck)
+        {
+            foreach (var (candidate, volume) in TruckCandidates(origin))
+            {
+                TryAdd(candidate, volume);
+                if (positions.Count == quantity)
+                    break;
+            }
+            return positions;
+        }
+
         for (int row = 0; row < 3 && positions.Count < quantity; row++)
         {
             float forward = near + spacing * row;
@@ -184,23 +194,73 @@ internal static class SceneSpawning
         }
         return positions;
 
-        void TryAdd(Vector3 candidate)
+        void TryAdd(Vector3 candidate, Collider? truckVolume = null)
         {
             if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain, QueryTriggerInteraction.Ignore)
-                || floor.normal.y < 0.8f
-                || !SemiFunc.GetRoomVolumeAtPosition(floor.point + Vector3.up * 0.5f, out var room, out _)
-                || (truck && !room.Truck)
+                || floor.normal.y < 0.8f)
+                return;
+
+            var roomProbe = floor.point + Vector3.up * 0.5f;
+            if (truckVolume != null)
+            {
+                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
+                    return;
+            }
+            else if (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out _, out _)
                 || Physics.Linecast(origin + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
                 return;
 
             var center = floor.point + Vector3.up * (bounds.extents.y + 0.08f);
-            if (Physics.CheckBox(center, bounds.extents, Quaternion.identity, Physics.DefaultRaycastLayers,
+            var position = center - bounds.center;
+            if ((truckVolume != null && positions.Any(other => TruckSpawnsOverlap(position, other, bounds.size)))
+                || Physics.CheckBox(center, bounds.extents, Quaternion.identity, Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Ignore) || !SceneItems.HasLandingSupport(floor.point, bounds.extents, terrain)
                 || Physics.OverlapBox(center, bounds.extents, Quaternion.identity, Physics.AllLayers,
                     QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger))
                 return;
-            positions.Add(center - bounds.center);
+            positions.Add(position);
         }
+    }
+
+    private static IEnumerable<(Vector3 Position, Collider Volume)> TruckCandidates(Vector3 origin)
+    {
+        var candidates = new List<(Vector3 Position, Collider Volume)>();
+        int roomLayer = LayerMask.NameToLayer("RoomVolume");
+        foreach (var room in Object.FindObjectsByType<RoomVolume>(FindObjectsSortMode.None))
+        {
+            if (!room.isActiveAndEnabled || !room.Truck)
+                continue;
+
+            foreach (var collider in room.GetComponentsInChildren<Collider>())
+            {
+                if (!collider.enabled || collider.gameObject.layer != roomLayer
+                    || collider.GetComponentInParent<RoomVolume>() != room
+                    || collider is not (BoxCollider or SphereCollider or CapsuleCollider or MeshCollider { convex: true }))
+                    continue;
+
+                Bounds volume = collider.bounds;
+                float floorHint = Mathf.Clamp(origin.y, volume.min.y, volume.max.y);
+                candidates.Add((new Vector3(volume.center.x, floorHint, volume.center.z), collider));
+                int columns = Mathf.Clamp(Mathf.CeilToInt(volume.size.x / 0.4f), 1, 32);
+                int rows = Mathf.Clamp(Mathf.CeilToInt(volume.size.z / 0.4f), 1, 32);
+                for (int row = 0; row < rows; row++)
+                    for (int column = 0; column < columns; column++)
+                    {
+                        float x = volume.min.x + (column + 0.5f) * volume.size.x / columns;
+                        float z = volume.min.z + (row + 0.5f) * volume.size.z / rows;
+                        candidates.Add((new Vector3(x, floorHint, z), collider));
+                    }
+            }
+        }
+        return candidates.OrderBy(candidate => (candidate.Position - origin).sqrMagnitude);
+    }
+
+    private static bool TruckSpawnsOverlap(Vector3 first, Vector3 second, Vector3 size)
+    {
+        const float clearance = 0.12f;
+        var offset = first - second;
+        return Mathf.Abs(offset.x) < size.x + clearance
+            && Mathf.Abs(offset.y) < size.y + clearance && Mathf.Abs(offset.z) < size.z + clearance;
     }
 
     private static Bounds? FindBounds(GameObject asset, Quaternion rotation)
