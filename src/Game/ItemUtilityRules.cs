@@ -22,6 +22,8 @@ internal sealed class ItemUtilityRules
     private const float LiftSpeed = 2f;
     private const float LandingSpeed = 0.8f;
     private const float LiftAcceleration = 8f;
+    private const float CartHoverReturnSpeed = 1.25f;
+    private const float CartHoverHeightGain = 9f;
     private const float DeepGroundCheckDrop = 1.5f;
     private static readonly int TerrainLayer = LayerMask.NameToLayer("Default");
     private static readonly Action<ItemBattery, int, bool, bool> SyncBattery =
@@ -222,12 +224,14 @@ internal sealed class ItemUtilityRules
             }
         }
 
-        state.VerticalSpeed = 0f;
         state.Suspended = enabled && IsOverGap(footprint, vehicle);
         if (!enabled)
             hoverStates.Remove(body);
         if (!state.Suspended)
+        {
+            state.VerticalSpeed = 0f;
             state.Height = body.position.y;
+        }
     }
 
     private bool UpdateDrivingLift(Rigidbody body, Bounds footprint, ItemVehicle? vehicle, HoverState state,
@@ -376,6 +380,23 @@ internal sealed class ItemUtilityRules
 
     internal static void ForgetHover(Rigidbody body) => Instance?.hoverStates.Remove(body);
 
+    private void ApplyCartHover(Rigidbody body)
+    {
+        if (!body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
+            return;
+
+        float step = Time.fixedDeltaTime;
+        float error = state.Height - body.position.y;
+        float targetSpeed = Mathf.Clamp(error * CartHoverHeightGain, -CartHoverReturnSpeed, CartHoverReturnSpeed);
+        state.VerticalSpeed = Mathf.MoveTowards(state.VerticalSpeed, targetSpeed, LiftAcceleration * step);
+
+        // The cart already handles steering and rotation. Only replace its vertical movement over a gap.
+        body.AddForce(Vector3.up * -body.GetAccumulatedForce(step).y, ForceMode.Force);
+        var velocity = body.linearVelocity;
+        float gravityStep = body.useGravity ? -Physics.gravity.y * step : 0f;
+        body.linearVelocity = new Vector3(velocity.x, gravityStep + state.VerticalSpeed, velocity.z);
+    }
+
     private void ApplyHover(Rigidbody body)
     {
         if (!body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
@@ -506,7 +527,7 @@ internal sealed class ItemUtilityRules
             if (HostRules is { } rules)
             {
                 rules.UpdateHoverState(___physGrabObject, ___rb, rules.HoverCarts.Value);
-                rules.ApplyHover(___rb);
+                rules.ApplyCartHover(___rb);
             }
         }
     }

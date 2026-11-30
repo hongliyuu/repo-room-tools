@@ -47,6 +47,7 @@ internal static class LabelPages
         LimitWidth(categories, 660);
         page.Add(categories);
         categories.Add(MakeHeading(text["labelsTargets"]));
+        AddCheckbox(categories, text["labelsHideTruckEquipment"], mode.HideTruckEquipment);
         var palette = new LabelColorPalette(text);
         for (int index = 0; index < mode.Categories.Length; index++)
             AddCategory(categories, text, mode.Categories[index], palette, first: index == 0);

@@ -6,7 +6,7 @@ namespace RoomTools.Features.Display;
 
 internal sealed class LabelSettings
 {
-    internal enum Kind { Teammate, Equipment, Valuable, Enemy, Vehicle, Extraction }
+    internal enum Kind { Teammate, Equipment, Valuable, Enemy, Vehicle, Extraction, Truck }
 
     internal sealed class Category
     {
@@ -50,6 +50,9 @@ internal sealed class LabelSettings
             Status = config.Bind(section, "ShowStatus", false);
             Value = config.Bind(section, "ShowValuableAmount", false);
             Battery = config.Bind(section, "ShowBattery", false);
+            // Keep the existing key so saved preferences survive the expanded filter.
+            HideTruckEquipment = config.Bind(section, "HideTruckWeapons", false,
+                "Hide equipment, weapon and vehicle labels inside the truck.");
             Categories = new[]
             {
                 new Category(config, section, "Teammates", "labelsTeammates", "#8FE9AD"),
@@ -57,7 +60,8 @@ internal sealed class LabelSettings
                 new Category(config, section, "Valuables", "sceneItemsValuables", "#FFD16B"),
                 new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D"),
                 new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6"),
-                new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF")
+                new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF"),
+                new Category(config, section, "Truck", "roomTruck", "#F5EDC3")
             };
         }
 
@@ -68,6 +72,7 @@ internal sealed class LabelSettings
         internal ConfigEntry<bool> Status { get; }
         internal ConfigEntry<bool> Value { get; }
         internal ConfigEntry<bool> Battery { get; }
+        internal ConfigEntry<bool> HideTruckEquipment { get; }
         internal Category[] Categories { get; }
 
         internal bool Includes(Kind kind) => Enabled.Value && Categories[(int)kind].Enabled.Value;

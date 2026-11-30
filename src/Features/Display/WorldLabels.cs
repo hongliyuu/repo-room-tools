@@ -20,7 +20,7 @@ internal sealed class WorldLabels : VisualElement
     private readonly struct Target
     {
         internal Target(Component source, Transform anchor, float height, LabelSettings.Kind kind, string name,
-            string? status = null, EnemyHealth? enemyHealth = null)
+            string? status = null, EnemyHealth? enemyHealth = null, bool truckEquipment = false)
         {
             Source = source;
             Anchor = anchor;
@@ -29,6 +29,7 @@ internal sealed class WorldLabels : VisualElement
             Name = name;
             Status = status;
             Health = enemyHealth;
+            TruckEquipment = truckEquipment;
         }
 
         internal readonly Component Source;
@@ -38,6 +39,7 @@ internal sealed class WorldLabels : VisualElement
         internal readonly string Name;
         internal readonly string? Status;
         internal readonly EnemyHealth? Health;
+        internal readonly bool TruckEquipment;
         internal Vector3 Position => Anchor.position + Vector3.up * Height;
         internal bool Active => Source && Anchor && Anchor.gameObject.activeInHierarchy
             && Source is not PhysGrabObject { dead: true };
@@ -152,16 +154,24 @@ internal sealed class WorldLabels : VisualElement
         }
         visibleTargets.Sort((left, right) =>
         {
-            int priority = (right.Target.Kind == LabelSettings.Kind.Teammate).CompareTo(left.Target.Kind == LabelSettings.Kind.Teammate);
+            int priority = Priority(right.Target.Kind).CompareTo(Priority(left.Target.Kind));
             return priority != 0 ? priority : left.Distance.CompareTo(right.Distance);
         });
         UpdateLabels();
+
+        static int Priority(LabelSettings.Kind kind) => kind switch
+        {
+            LabelSettings.Kind.Teammate => 2,
+            LabelSettings.Kind.Truck => 1,
+            _ => 0
+        };
     }
 
     private static bool Matches(LabelSettings.Mode mode, Target target, Vector3 eye, int walls, float distance)
     {
         var category = mode.Categories[(int)target.Kind];
         return mode.Includes(target.Kind) && distance <= category.Distance.Value
+            && (!mode.HideTruckEquipment.Value || !target.TruckEquipment)
             && (category.ThroughWalls.Value || !Physics.Linecast(eye, target.Position, walls, QueryTriggerInteraction.Ignore));
     }
 
@@ -169,6 +179,10 @@ internal sealed class WorldLabels : VisualElement
     {
         targets.Clear();
         bool Includes(LabelSettings.Kind kind) => settings.Always.Includes(kind) || (scanning && settings.Scan.Includes(kind));
+
+        var truck = TruckSafetySpawnPoint.instance;
+        if (Includes(LabelSettings.Kind.Truck) && truck && truck.isActiveAndEnabled)
+            targets.Add(new Target(truck, truck.transform, 2f, LabelSettings.Kind.Truck, text["roomTruck"]));
 
         if (Includes(LabelSettings.Kind.Teammate))
         {
@@ -223,7 +237,9 @@ internal sealed class WorldLabels : VisualElement
                     };
                 float height = SceneItems.MoveBounds(obj) is { } bounds
                     ? Mathf.Max(0.25f, bounds.max.y - obj.transform.position.y + 0.16f) : 0.35f;
-                targets.Add(new Target(obj, obj.transform, height, kind, name));
+                bool truckEquipment = (kind is LabelSettings.Kind.Equipment or LabelSettings.Kind.Vehicle)
+                    && SceneItems.IsInTruck(obj);
+                targets.Add(new Target(obj, obj.transform, height, kind, name, truckEquipment: truckEquipment));
             }
         }
 

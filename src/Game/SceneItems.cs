@@ -22,6 +22,8 @@ internal static class SceneItems
     private static readonly System.Reflection.FieldInfo? InstanceName =
         AccessTools.Field(typeof(ItemAttributes), "instanceName");
     private static readonly System.Reflection.FieldInfo? CartVolume = AccessTools.Field(typeof(PhysGrabCart), "inCart");
+    private static readonly System.Reflection.FieldInfo? TruckRoomCheck = AccessTools.Field(typeof(PhysGrabObject), "roomVolumeCheck");
+    private static readonly System.Reflection.FieldInfo? InTruck = AccessTools.Field(typeof(RoomVolumeCheck), "inTruck");
     private static readonly System.Reflection.FieldInfo? OriginalValue = AccessTools.Field(typeof(ValuableObject), "dollarValueOriginal");
     private static readonly System.Reflection.FieldInfo? CurrentValue = AccessTools.Field(typeof(ValuableObject), "dollarValueCurrent");
     private static readonly System.Reflection.FieldInfo? DestroyedVehicle = AccessTools.Field(typeof(ItemVehicle), "isFullyDestroyed");
@@ -78,11 +80,11 @@ internal static class SceneItems
         return obj.TryGetComponent<ValuableObject>(out _) ? Kind.Valuable : null;
     }
 
-    internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false)
+    internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false, bool allowHeld = false)
     {
         if (!obj || obj.dead || !obj.isActiveAndEnabled || !obj.rb || Classify(obj, out _) is not { } category)
             return "sceneItemGone";
-        if (obj.grabbed || obj.grabbedLocal || obj.playerGrabbing?.Count > 0)
+        if (!allowHeld && IsHeld(obj))
             return "sceneItemHeld";
         if (obj.TryGetComponent<ItemEquippable>(out var equip)
             && (equip.IsEquipped() || !Equals(EquipState?.GetValue(equip), ItemEquippable.ItemState.Idle)))
@@ -102,6 +104,16 @@ internal static class SceneItems
     internal static bool IsInCart(PhysGrabObject obj) =>
         obj && obj.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector) && detector.inCart;
 
+    internal static bool IsHeld(PhysGrabObject obj) =>
+        obj.grabbed || obj.grabbedLocal || obj.playerGrabbing?.Count > 0;
+
+    internal static bool IsInTruck(PhysGrabObject obj)
+    {
+        if (TruckRoomCheck?.GetValue(obj) is RoomVolumeCheck check && check && InTruck?.GetValue(check) is bool inTruck)
+            return inTruck;
+        return SemiFunc.GetRoomVolumeAtPosition(obj.centerPoint, out var room, out _) && room.Truck;
+    }
+
     internal static HashSet<PhysGrabObject> ReadCartContents()
     {
         var contents = new HashSet<PhysGrabObject>();
@@ -110,19 +122,29 @@ internal static class SceneItems
         return contents;
     }
 
-    private static IEnumerable<PhysGrabObject> ObjectsIn(PhysGrabCart cart)
+    internal static IEnumerable<PhysGrabObject> ObjectsIn(PhysGrabCart cart)
     {
-        if (CartVolume?.GetValue(cart) is not Transform volume || !volume)
+        if (GetCartVolume(cart) is not { } volume)
             yield break;
 
-        foreach (var collider in Physics.OverlapBox(volume.position, volume.localScale * 0.5f, volume.rotation,
-                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        foreach (var item in ObjectsInCartBox(cart, volume.position, volume.localScale * 0.5f, volume.rotation))
+            yield return item;
+    }
+
+    internal static IEnumerable<PhysGrabObject> ObjectsInCartBox(PhysGrabCart cart, Vector3 center, Vector3 halfSize,
+        Quaternion rotation)
+    {
+        foreach (var collider in Physics.OverlapBox(center, halfSize, rotation, Physics.DefaultRaycastLayers,
+                     QueryTriggerInteraction.Ignore))
         {
             var item = collider.GetComponentInParent<PhysGrabObject>();
             if (item && item.gameObject != cart.gameObject)
                 yield return item;
         }
     }
+
+    internal static Transform? GetCartVolume(PhysGrabCart cart) =>
+        CartVolume?.GetValue(cart) is Transform volume && volume ? volume : null;
 
     private static bool IsInPhysicalCart(PhysGrabObject obj) =>
         Object.FindObjectsByType<PhysGrabCart>(FindObjectsSortMode.None).Any(cart => ObjectsIn(cart).Contains(obj));

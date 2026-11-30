@@ -21,6 +21,7 @@ using UnityEngine.SceneManagement;
 namespace RoomTools;
 
 [BepInPlugin(PluginId, "RoomTools", "0.0.1")]
+[BepInDependency(CartCargoScaling.ScalerCoreId, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class RoomToolsPlugin : BaseUnityPlugin
 {
     private const string PluginId = "hongliyuu.roomtools";
@@ -46,6 +47,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private SceneItemsPage sceneItemsPage = null!;
     private SceneItemProtection sceneItemProtection = null!;
     private ItemUtilityRules itemUtility = null!;
+    private CartCargoScaling cartCargoScaling = null!;
     private PageTabs itemTabs = null!;
     private PageTabs spawnTabs = null!;
     private SpawnPage[] spawnPages = null!;
@@ -129,6 +131,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Scene item damage protection is unavailable: {error}");
         }
         itemUtility = new ItemUtilityRules(Config);
+        cartCargoScaling = new CartCargoScaling(Config, Logger);
+        cartCargoScaling.Install(harmony);
         try
         {
             itemUtility.Install(harmony);
@@ -237,11 +241,12 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage = new RoundPage(text, Logger, reviveRules, new ShopPage(text, Logger, shopStockPercentage));
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
-        sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Logger, Notify);
+        sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify);
         itemTabs = new PageTabs(text["itemsAndVehicles"], (text["sceneItems"], sceneItemsPage),
             (text["itemVehicles"], ItemUtilityPages.Vehicles(text, itemUtility)),
             (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)),
-            (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)));
+            (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)),
+            (text["itemCartSettings"], ItemUtilityPages.Cart(text, cartCargoScaling)));
         itemTabs.Select(itemTab);
         spawnPages = new[]
         {
@@ -336,6 +341,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                 window.SetRoomStatus(roomPage.StatusText);
             }
         }
+
+        cartCargoScaling.Refresh();
 
         var page = NativeMenu.GetCurrentPage();
         NativePlayerListLayout.Instance?.Refresh(page);
@@ -569,6 +576,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnSceneChanged(Scene previous, Scene current)
     {
+        cartCargoScaling.Reset();
         reviveRules.Reset();
         checkpointCheckedFor = null;
         menuPage = null;
@@ -584,6 +592,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        cartCargoScaling?.Reset();
         ShopStock.Percentage = null;
         SceneItemProtection.Instance = null;
         ItemUtilityRules.Instance = null;

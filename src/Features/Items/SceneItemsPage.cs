@@ -35,7 +35,7 @@ internal sealed class SceneItemsPage : VisualElement
     private PhysGrabObject? selected;
     private bool compactRows = true;
 
-    internal SceneItemsPage(UiText text, SceneItemProtection protection, ManualLogSource logger, Action<string, bool> notify)
+    internal SceneItemsPage(UiText text, SceneItemProtection protection, ConfigFile config, ManualLogSource logger, Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
@@ -74,12 +74,21 @@ internal sealed class SceneItemsPage : VisualElement
         search.style.marginRight = 8;
         search.style.marginBottom = 4;
         toolbar.Add(search);
-        filters = new[] { "sceneItemsEquipment", "sceneItemsValuables", "sceneItemsOrbs", "sceneItemsCosmetics", "sceneItemsVehicles" }
-            .Select(key =>
+        filters = new[]
+        {
+            ("sceneItemsEquipment", "ShowEquipment"), ("sceneItemsValuables", "ShowValuables"),
+            ("sceneItemsOrbs", "ShowOrbs"), ("sceneItemsCosmetics", "ShowCosmeticBoxes"), ("sceneItemsVehicles", "ShowVehicles")
+        }
+            .Select(filter =>
             {
-                var toggle = MakeCheckbox(text[key], _ => RenderRows());
+                var setting = config.Bind("SceneItemFilters", filter.Item2, true);
+                var toggle = MakeCheckbox(text[filter.Item1], enabled =>
+                {
+                    setting.Value = enabled;
+                    RenderRows();
+                });
                 toggle.style.marginRight = 12;
-                SetCheckboxValue(toggle, true);
+                SetCheckboxValue(toggle, setting.Value);
                 toolbar.Add(toggle);
                 return toggle;
             }).ToArray();

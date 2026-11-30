@@ -85,6 +85,130 @@ internal static class ItemUtilityPages
         return page;
     }
 
+    internal static ScrollView Cart(UiText text, CartCargoScaling scaling)
+    {
+        var page = MakeScrollView();
+        var general = AddCard();
+        var shrink = AddToggle(general, text["itemCartShrinkCargo"], scaling.Enabled, () => scaling.Available);
+        AddToggle(general, text["itemCartCrushEnemies"], scaling.CrushEnemies, () => CartCargoScaling.CanCrush);
+        var hint = MakeLabel(string.Empty, SmallText, Muted);
+        hint.style.whiteSpace = WhiteSpace.Normal;
+        general.Add(hint);
+        Watch(hint, () => hint.text = text[scaling.Available ? "itemCartShrinkCargoHint" : "itemCartShrinkCargoRequiresScalerCore"]);
+
+        var teammates = AddCard();
+        var playerToggle = AddToggle(teammates, text["itemCartPlayerScaling"], scaling.Teammates.Enabled, CanSetScale);
+        AddSettingSlider(teammates, "itemCartPlayerShrink", scaling.Teammates.Percent,
+            CartCargoScaling.MinimumPercent, CartCargoScaling.MaximumPercent);
+        AddSettingSlider(teammates, "itemCartPlayerGrow", scaling.TeammateGrowthPercent,
+            CartCargoScaling.MinimumGrowthPercent, CartCargoScaling.MaximumGrowthPercent);
+        AddSettingSlider(teammates, "itemCartPlayerCrouch", scaling.TeammateCrouchSeconds,
+            1, CartCargoScaling.MaximumCrouchSeconds, seconds: true);
+        AddToggle(teammates, text["itemCartRestoreOnDamage"], scaling.TeammateRestoreOnDamage, CanSetPlayerScale);
+        AddHint(teammates, text["itemCartTeammateHint"]);
+
+        var valuables = AddCard();
+        valuables.Add(MakeHeading(text["sceneItemsValuables"]));
+        AddScaleRows(valuables, scaling.ValuableSizes);
+        var special = AddCard();
+        special.Add(MakeHeading(text["itemCartSpecialCargo"]));
+        AddScaleRows(special, scaling.SpecialCargo);
+        return page;
+
+        VisualElement AddCard()
+        {
+            var card = MakeCard();
+            card.style.flexShrink = 0;
+            LimitWidth(card, 592);
+            page.Add(card);
+            return card;
+        }
+
+        void AddScaleRows(VisualElement card,
+            (string Caption, ConfigEntry<bool> Enabled, ConfigEntry<int> Percent)[] rules)
+        {
+            for (int index = 0; index < rules.Length; index++)
+                AddScaleRow(card, rules[index], first: index == 0);
+        }
+
+        void AddScaleRow(VisualElement card, (string Caption, ConfigEntry<bool> Enabled, ConfigEntry<int> Percent) rule,
+            bool first)
+        {
+            var row = MakeControlRow(card, string.Empty, first);
+            row[0].RemoveFromHierarchy();
+            row.style.flexWrap = Wrap.NoWrap;
+            var category = AddToggle(row, text[rule.Caption], rule.Enabled, CanSetScale);
+            category.style.flexShrink = 1;
+            category.style.minWidth = 0;
+            if (category.Q<Label>() is { } caption)
+                Truncate(caption);
+            category.tooltip = text[rule.Caption];
+            AddSlider(row, rule.Percent, CartCargoScaling.MinimumPercent, CartCargoScaling.MaximumPercent,
+                () => CanSetScale() && rule.Enabled.Value, category);
+        }
+
+        void AddSettingSlider(VisualElement card, string caption, ConfigEntry<int> setting, int minimum, int maximum,
+            bool seconds = false)
+        {
+            var row = MakeControlRow(card, text[caption]);
+            AddSlider(row, setting, minimum, maximum, CanSetPlayerScale, playerToggle, seconds, text[caption]);
+        }
+
+        void AddSlider(VisualElement row, ConfigEntry<int> setting, int minimum, int maximum,
+            Func<bool> available, Toggle category, bool seconds = false, string? tooltip = null)
+        {
+            var controls = MakeActionRow();
+            controls.style.flexWrap = Wrap.NoWrap;
+            controls.style.width = 168;
+            controls.style.maxWidth = Length.Percent(100);
+            controls.style.flexShrink = 1;
+            controls.style.minWidth = 94;
+            row.Add(controls);
+            var slider = MakeNumberControl(string.Empty, setting.Value, minimum, maximum, value =>
+                {
+                    if (CartCargoScaling.CanConfigure && available())
+                        setting.Value = value;
+                });
+            slider.style.flexGrow = 1;
+            slider.style.marginTop = 0;
+            slider.labelElement.style.display = DisplayStyle.None;
+            slider.tooltip = tooltip ?? text["itemCartScalePercent"];
+            controls.Add(slider);
+            var value = MakeLabel(FormatValue(slider.value), BodyText, Ink);
+            value.style.width = 48;
+            value.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
+            controls.Add(value);
+            slider.RegisterValueChangedCallback(change => value.text = FormatValue(change.newValue));
+
+            string FormatValue(int amount) => seconds ? text.Format("labelsSeconds", amount) : $"{amount}%";
+            void RefreshSlider() => SetControlEnabled(slider, CartCargoScaling.CanConfigure && available());
+            shrink.RegisterValueChangedCallback(_ => RefreshSlider());
+            category.RegisterValueChangedCallback(_ => RefreshSlider());
+            Watch(slider, RefreshSlider);
+        }
+
+        bool CanSetScale() => scaling.Available && scaling.Enabled.Value;
+        bool CanSetPlayerScale() => CanSetScale() && scaling.Teammates.Enabled.Value;
+
+        Toggle AddToggle(VisualElement parent, string caption, ConfigEntry<bool> setting, Func<bool> available)
+        {
+            var toggle = MakeCheckbox(caption, value =>
+            {
+                if (CartCargoScaling.CanConfigure && available())
+                    setting.Value = value;
+            });
+            toggle.style.flexShrink = 0;
+            parent.Add(toggle);
+            Watch(toggle, () =>
+            {
+                if (toggle.value != setting.Value)
+                    SetCheckboxValue(toggle, setting.Value);
+                SetControlEnabled(toggle, CartCargoScaling.CanConfigure && available());
+            });
+            return toggle;
+        }
+    }
+
     internal static ScrollView Charging(UiText text, ItemUtilityRules rules)
     {
         var page = MakeScrollView();
