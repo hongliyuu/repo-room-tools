@@ -23,7 +23,7 @@ internal static class ItemUtilityPages
         AddOption(categories, text["itemBatteryTools"], rules.Tools, rules);
         AddOption(categories, text["itemBatteryWeapons"], rules.Weapons, rules);
         AddOption(categories, text["itemBatteryDrones"], rules.Drones, rules);
-        AddOption(categories, text["itemDriveableVehicles"], rules.Vehicles, rules);
+        AddChargingSettings(page, text, rules);
         return page;
     }
 
@@ -34,6 +34,7 @@ internal static class ItemUtilityPages
         driving.style.flexShrink = 0;
         LimitWidth(driving, 592);
         page.Add(driving);
+        AddOption(driving, text["itemVehicleUnlimitedBattery"], rules.Vehicles, rules);
         AddOption(driving, text["vehicleLift"], rules.DrivingLift, rules);
         AddHint(driving, text["vehicleLiftHint"]);
 
@@ -209,9 +210,8 @@ internal static class ItemUtilityPages
         }
     }
 
-    internal static ScrollView Charging(UiText text, ItemUtilityRules rules)
+    private static void AddChargingSettings(ScrollView page, UiText text, ItemUtilityRules rules)
     {
-        var page = MakeScrollView();
         var card = MakeCard();
         card.style.flexShrink = 0;
         LimitWidth(card, 592);
@@ -251,7 +251,6 @@ internal static class ItemUtilityPages
         AddHint(healing, text["itemStationHealingHint"]);
         enabled.RegisterValueChangedCallback(_ => RefreshHealing());
         Watch(healing, RefreshHealing);
-        return page;
 
         void RefreshHealing() => SetControlEnabled(rate, rules.CanConfigure && rules.StationHealing.Value);
     }

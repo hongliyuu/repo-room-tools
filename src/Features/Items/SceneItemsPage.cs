@@ -18,41 +18,47 @@ internal sealed class SceneItemsPage : VisualElement
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly SceneItemProtection protection;
+    private readonly bool vehiclesOnly;
     private readonly Action<string, bool> notify;
     private readonly TextField search;
     private readonly Toggle[] filters;
     private readonly Label count;
-    private readonly VisualElement protectionOptions;
+    private readonly VisualElement? protectionOptions;
     private readonly ScrollView rows;
     private readonly InlineConfirmation deleteConfirmation;
     private readonly List<SceneItems.Entry> snapshot = new();
     private readonly List<SceneItems.Entry> items = new();
     private readonly Dictionary<(Item Definition, string PrefabName), string> itemNames = new();
     private readonly List<(Toggle Checkbox, ConfigEntry<bool> Setting)> protectionChecks = new();
-    private readonly List<(SceneItems.Entry Item, VisualElement Row, Button Name, Label Distance, Label Value,
+    private readonly List<(SceneItems.Entry Item, VisualElement Row, Button Name, Label Distance, Label? Value,
         Button Move, Button? Extra, Button? Protect, Button? Delete)> itemRows = new();
     private HashSet<PhysGrabObject> cartContents = new();
     private PhysGrabObject? selected;
     private bool compactRows = true;
 
-    internal SceneItemsPage(UiText text, SceneItemProtection protection, ConfigFile config, ManualLogSource logger, Action<string, bool> notify)
+    internal SceneItemsPage(UiText text, SceneItemProtection protection, ConfigFile config, ManualLogSource logger,
+        Action<string, bool> notify, bool vehiclesOnly = false)
     {
         this.text = text;
         this.logger = logger;
         this.protection = protection;
         this.notify = notify;
+        this.vehiclesOnly = vehiclesOnly;
         deleteConfirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
-        var protectionCard = MakeCard();
-        protectionCard.style.flexShrink = 0;
-        Add(protectionCard);
-        protectionCard.Add(MakeHeading(text["sceneItemProtection"]));
-        protectionOptions = MakeActionRow();
-        protectionCard.Add(protectionOptions);
-        AddProtectionOption("sceneItemsValuables", protection.Valuables);
-        AddProtectionOption("sceneItemsOrbs", protection.Orbs);
-        AddProtectionOption("sceneItemsCosmetics", protection.CosmeticBoxes);
+        if (!vehiclesOnly)
+        {
+            var protectionCard = MakeCard();
+            protectionCard.style.flexShrink = 0;
+            Add(protectionCard);
+            protectionCard.Add(MakeHeading(text["sceneItemProtection"]));
+            protectionOptions = MakeActionRow();
+            protectionCard.Add(protectionOptions);
+            AddProtectionOption(protectionOptions, "sceneItemsValuables", protection.Valuables);
+            AddProtectionOption(protectionOptions, "sceneItemsOrbs", protection.Orbs);
+            AddProtectionOption(protectionOptions, "sceneItemsCosmetics", protection.CosmeticBoxes);
+        }
 
         var inventory = MakeCard();
         inventory.style.flexGrow = 1;
@@ -67,17 +73,18 @@ internal sealed class SceneItemsPage : VisualElement
         toolbar.style.marginBottom = 4;
         inventory.Add(toolbar);
         search = MakeTextField(230, TextAnchor.MiddleLeft);
-        search.textEdition.placeholder = text["sceneItemSearch"];
-        search.tooltip = text["sceneItemSearch"];
+        string searchHint = text[vehiclesOnly ? "sceneVehicleSearch" : "sceneItemSearch"];
+        search.textEdition.placeholder = searchHint;
+        search.tooltip = searchHint;
         search.style.flexShrink = 1;
         search.style.minWidth = 130;
         search.style.marginRight = 8;
         search.style.marginBottom = 4;
         toolbar.Add(search);
-        filters = new[]
+        filters = vehiclesOnly ? Array.Empty<Toggle>() : new[]
         {
             ("sceneItemsEquipment", "ShowEquipment"), ("sceneItemsValuables", "ShowValuables"),
-            ("sceneItemsOrbs", "ShowOrbs"), ("sceneItemsCosmetics", "ShowCosmeticBoxes"), ("sceneItemsVehicles", "ShowVehicles")
+            ("sceneItemsOrbs", "ShowOrbs"), ("sceneItemsCosmetics", "ShowCosmeticBoxes")
         }
             .Select(filter =>
             {
@@ -118,7 +125,7 @@ internal sealed class SceneItemsPage : VisualElement
         RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
         RenderRows();
 
-        void AddProtectionOption(string key, ConfigEntry<bool> setting)
+        void AddProtectionOption(VisualElement parent, string key, ConfigEntry<bool> setting)
         {
             var checkbox = MakeCheckbox(text[key], enabled =>
             {
@@ -132,28 +139,36 @@ internal sealed class SceneItemsPage : VisualElement
                 logger.LogInfo($"Scene item protection {setting.Definition.Key}: {enabled}.");
             });
             checkbox.style.marginRight = 16;
-            protectionOptions.Add(checkbox);
+            parent.Add(checkbox);
             protectionChecks.Add((checkbox, setting));
         }
     }
 
     internal void Refresh()
     {
-        bool canConfigure = protection.CanConfigure;
-        SetControlEnabled(protectionOptions, canConfigure);
-        foreach (var (checkbox, setting) in protectionChecks)
-            if (checkbox.value != setting.Value)
-                SetCheckboxValue(checkbox, setting.Value);
-        protectionOptions.tooltip = canConfigure ? string.Empty
-            : text[protection.Available ? "midRunHostOnly" : "sceneItemProtectionUnavailable"];
+        if (protectionOptions != null)
+        {
+            bool canConfigure = protection.CanConfigure;
+            SetControlEnabled(protectionOptions, canConfigure);
+            foreach (var (checkbox, setting) in protectionChecks)
+                if (checkbox.value != setting.Value)
+                    SetCheckboxValue(checkbox, setting.Value);
+            protectionOptions.tooltip = canConfigure ? string.Empty
+                : text[protection.Available ? "midRunHostOnly" : "sceneItemProtectionUnavailable"];
+        }
 
         SceneItems.ReadInto(snapshot);
-        var currentCargo = SceneItems.CanRead ? SceneItems.ReadCartContents() : new HashSet<PhysGrabObject>();
-        foreach (var item in snapshot)
-            if (SceneItems.IsInCart(item.Object))
-                currentCargo.Add(item.Object);
-        bool changed = !items.SequenceEqual(snapshot) || !cartContents.SetEquals(currentCargo);
-        cartContents = currentCargo;
+        snapshot.RemoveAll(item => (item.Category == SceneItems.Kind.Vehicle) != vehiclesOnly);
+        bool changed = !items.SequenceEqual(snapshot);
+        if (!vehiclesOnly)
+        {
+            var currentCargo = SceneItems.CanRead ? SceneItems.ReadCartContents() : new HashSet<PhysGrabObject>();
+            foreach (var item in snapshot)
+                if (SceneItems.IsInCart(item.Object))
+                    currentCargo.Add(item.Object);
+            changed |= !cartContents.SetEquals(currentCargo);
+            cartContents = currentCargo;
+        }
         if (changed)
         {
             items.Clear();
@@ -182,9 +197,8 @@ internal sealed class SceneItemsPage : VisualElement
     {
         ResetConfirmation();
         string query = search.value?.Trim() ?? string.Empty;
-        var available = items.Where(item => item.Object
-            && (item.Category == SceneItems.Kind.Vehicle || !cartContents.Contains(item.Object))).ToArray();
-        var visible = available.Where(item => filters[(int)item.Category].value)
+        var available = items.Where(item => item.Object && !cartContents.Contains(item.Object)).ToArray();
+        var visible = available.Where(item => vehiclesOnly || filters[(int)item.Category].value)
             .Select(item => (Item: item, Name: ItemName(item)))
             .Where(row => row.Name.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0
                 || row.Item.Object.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
@@ -228,13 +242,17 @@ internal sealed class SceneItemsPage : VisualElement
             distance.style.unityTextAlign = TextAnchor.MiddleRight;
             Truncate(distance);
             identity.Add(distance);
-            var value = MakeLabel(string.Empty, BodyText, Muted);
-            value.style.width = 72;
-            value.style.flexShrink = 0;
-            value.style.marginRight = 8;
-            value.style.unityTextAlign = TextAnchor.MiddleRight;
-            Truncate(value);
-            identity.Add(value);
+            Label? value = null;
+            if (!vehiclesOnly)
+            {
+                value = MakeLabel(string.Empty, BodyText, Muted);
+                value.style.width = 72;
+                value.style.flexShrink = 0;
+                value.style.marginRight = 8;
+                value.style.unityTextAlign = TextAnchor.MiddleRight;
+                Truncate(value);
+                identity.Add(value);
+            }
             var actions = MakeActionRow();
             actions.style.flexShrink = 0;
             actions.style.flexWrap = Wrap.NoWrap;
@@ -260,9 +278,7 @@ internal sealed class SceneItemsPage : VisualElement
                 AddActionSlot(actions, button);
                 delete = button;
             }
-            else if (item.Category == SceneItems.Kind.Vehicle)
-                AddEmptyAction(actions);
-            else
+            else if (item.Category != SceneItems.Kind.Vehicle)
                 protect = AddAction(actions, "sceneItemInvincible", () => ToggleProtection(item.Object));
 
             ArrangeRow(line);
@@ -303,7 +319,7 @@ internal sealed class SceneItemsPage : VisualElement
         line.style.flexDirection = compactRows ? FlexDirection.Column : FlexDirection.Row;
         line[0].style.flexGrow = compactRows ? 0 : 1;
         line[0].style.flexBasis = compactRows ? new StyleLength(StyleKeyword.Auto) : new StyleLength(0f);
-        line[1].style.width = compactRows ? Length.Percent(100) : new Length(324);
+        line[1].style.width = compactRows ? Length.Percent(100) : new Length(vehiclesOnly ? 216 : 324);
         line[1].style.marginTop = compactRows ? 4 : 0;
     }
 
@@ -335,9 +351,12 @@ internal sealed class SceneItemsPage : VisualElement
                 : "—";
             if (distance.text != range)
                 distance.text = range;
-            string amount = SceneItems.ReadValue(item.Object) is int dollars ? $"${SemiFunc.DollarGetString(dollars)}" : "—";
-            if (value.text != amount)
-                value.text = value.tooltip = amount;
+            if (value != null)
+            {
+                string amount = SceneItems.ReadValue(item.Object) is int dollars ? $"${SemiFunc.DollarGetString(dollars)}" : "—";
+                if (value.text != amount)
+                    value.text = value.tooltip = amount;
+            }
             string? blocked = canMove ? SceneItems.MoveBlockReason(item.Object) : "sceneItemMoveUnavailable";
             SetControlEnabled(move, blocked == null);
             move.tooltip = blocked == null ? move.text : text[blocked];
@@ -429,5 +448,6 @@ internal sealed class SceneItemsPage : VisualElement
     }
 
     private void UpdateCount(int matches, int total = 0) => count.text = !SceneItems.CanRead ? text["sceneItemsOutside"]
-        : matches == 0 ? text["sceneItemsEmpty"] : text.Format("sceneItemsCount", matches, total);
+        : matches == 0 ? text[vehiclesOnly ? "sceneVehiclesEmpty" : "sceneItemsEmpty"]
+        : text.Format(vehiclesOnly ? "sceneVehiclesCount" : "sceneItemsCount", matches, total);
 }

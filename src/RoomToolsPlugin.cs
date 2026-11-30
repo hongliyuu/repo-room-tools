@@ -45,10 +45,12 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private RoomPage roomPage = null!;
     private RoundPage roundPage = null!;
     private SceneItemsPage sceneItemsPage = null!;
+    private SceneItemsPage sceneVehiclesPage = null!;
     private SceneItemProtection sceneItemProtection = null!;
     private ItemUtilityRules itemUtility = null!;
     private CartCargoScaling cartCargoScaling = null!;
     private PageTabs itemTabs = null!;
+    private PageTabs vehicleTabs = null!;
     private PageTabs spawnTabs = null!;
     private SpawnPage[] spawnPages = null!;
     private LabelSettings labelSettings = null!;
@@ -220,6 +222,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         int roomTab = roomPage?.Tabs.Selected ?? 0;
         int roundTab = roundPage?.Tabs.Selected ?? 0;
         int itemTab = itemTabs?.Selected ?? 0;
+        int vehicleTab = vehicleTabs?.Selected ?? 0;
         int spawnTab = spawnTabs?.Selected ?? 0;
         int labelTab = labelTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
@@ -242,12 +245,14 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify);
-        itemTabs = new PageTabs(text["itemsAndVehicles"], (text["sceneItems"], sceneItemsPage),
-            (text["itemVehicles"], ItemUtilityPages.Vehicles(text, itemUtility)),
-            (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)),
-            (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)),
-            (text["itemCartSettings"], ItemUtilityPages.Cart(text, cartCargoScaling)));
+        sceneVehiclesPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, vehiclesOnly: true);
+        itemTabs = new PageTabs(text["items"], (text["sceneItems"], sceneItemsPage),
+            (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)));
         itemTabs.Select(itemTab);
+        vehicleTabs = new PageTabs(text["vehicles"], (text["sceneVehicles"], sceneVehiclesPage),
+            (text["vehicleSettings"], ItemUtilityPages.Vehicles(text, itemUtility)),
+            (text["itemCartSettings"], ItemUtilityPages.Cart(text, cartCargoScaling)));
+        vehicleTabs.Select(vehicleTab);
         spawnPages = new[]
         {
             new SpawnPage(text, SpawnCatalog.Kind.Equipment, Logger, Notify),
@@ -266,7 +271,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
-            (text["upgrades"], upgradesPage), (text["itemsAndVehicles"], itemTabs),
+            (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
             (text["spawn"], spawnTabs), (text["labelsPage"], labelTabs), (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
@@ -303,6 +308,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
             roundPage.Reset();
             sceneItemsPage.Reset();
+            sceneVehiclesPage.Reset();
             worldLabels.Reset();
             roomPage.Tabs.Select(0);
             if (room != null)
@@ -336,6 +342,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                     upgradesPage.Refresh();
                 if (sceneItemsPage.panel != null)
                     sceneItemsPage.Refresh();
+                if (sceneVehiclesPage.panel != null)
+                    sceneVehiclesPage.Refresh();
                 if (spawnTabs.panel != null)
                     spawnPages[spawnTabs.Selected].Refresh();
                 window.SetRoomStatus(roomPage.StatusText);
@@ -548,6 +556,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             roundPage.Refresh();
         if (sceneItemsPage.panel != null)
             sceneItemsPage.Refresh();
+        if (sceneVehiclesPage.panel != null)
+            sceneVehiclesPage.Refresh();
         if (spawnTabs.panel != null)
             spawnPages[spawnTabs.Selected].Refresh();
         upgradesPage.Refresh();
@@ -567,6 +577,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage.ResetConfirmation();
         savesPage.ResetConfirmation();
         sceneItemsPage.ResetConfirmation();
+        sceneVehiclesPage.ResetConfirmation();
         NativeMenu.OwnsGameplayInput = false;
         NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
         settingsPage.Refresh();
@@ -585,6 +596,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.SetPlayers(roster);
         roundPage.Reset();
         sceneItemsPage.Reset();
+        sceneVehiclesPage.Reset();
         worldLabels.Reset();
         teamUpgrades.ForgetDestroyedItems();
         window?.Close();
