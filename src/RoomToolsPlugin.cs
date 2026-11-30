@@ -25,6 +25,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private readonly List<PlayerSummary> roster = new();
     private Harmony? harmony;
     private Harmony? saveProtectionHarmony;
+    private Harmony? publicRoomSavesHarmony;
     private Harmony? lateJoiningHarmony;
     private Harmony? lateJoinLevelHarmony;
     private Harmony? teamUpgradeHarmony;
@@ -131,6 +132,16 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             saveProtectionHarmony.UnpatchSelf();
             Logger.LogWarning($"Automatic save protection is unavailable: {error}");
         }
+        publicRoomSavesHarmony = new Harmony($"{PluginId}.publicroomsaves");
+        try
+        {
+            PublicRoomSaves.Install(publicRoomSavesHarmony, Logger, () => new UiText(currentLanguage));
+        }
+        catch (System.Exception error)
+        {
+            publicRoomSavesHarmony.UnpatchSelf();
+            Logger.LogWarning($"Public room save selection is unavailable: {error}");
+        }
         try
         {
             harmony.PatchAll(typeof(WipeRestartPatch));
@@ -210,7 +221,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Logger, Notify);
         itemTabs = new PageTabs(text["itemsAndVehicles"], (text["sceneItems"], sceneItemsPage),
-            (text["itemVehicles"], ItemUtilityPages.Vehicles(text, itemUtility, Logger, Notify)),
+            (text["itemVehicles"], ItemUtilityPages.Vehicles(text, itemUtility)),
             (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)),
             (text["itemChargingStation"], ItemUtilityPages.Charging(text, itemUtility)));
         itemTabs.Select(itemTab);
@@ -306,6 +317,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                 OpenWindow();
         }
 
+        itemUtility.ReadLiftInput(!window.IsOpen && !page);
         if (!window.IsOpen)
             return;
 
@@ -504,6 +516,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomPage.ResetConfirmation();
         roundPage.ResetConfirmation();
         savesPage.ResetConfirmation();
+        sceneItemsPage.ResetConfirmation();
         NativeMenu.OwnsGameplayInput = false;
         NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
         settingsPage.Refresh();
@@ -544,6 +557,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             LateJoining.Instance = null;
         }
         harmony?.UnpatchSelf();
+        PublicRoomSaves.Uninstall();
+        publicRoomSavesHarmony?.UnpatchSelf();
         saveProtectionHarmony?.UnpatchSelf();
         lateJoiningHarmony?.UnpatchSelf();
         lateJoinLevelHarmony?.UnpatchSelf();

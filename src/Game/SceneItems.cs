@@ -9,7 +9,7 @@ namespace RoomTools.Game;
 
 internal static class SceneItems
 {
-    internal enum Kind { Equipment, Valuable, Orb, CosmeticBox }
+    internal enum Kind { Equipment, Valuable, Orb, CosmeticBox, Vehicle }
 
     private static readonly System.Reflection.FieldInfo? EquipState =
         AccessTools.Field(typeof(ItemEquippable), "currentState");
@@ -19,6 +19,8 @@ internal static class SceneItems
         AccessTools.Field(typeof(CosmeticWorldObject), "inExtraction");
     private static readonly System.Reflection.FieldInfo? ForSale =
         AccessTools.Field(typeof(ItemAttributes), "shopItem");
+    private static readonly System.Reflection.FieldInfo? InstanceName =
+        AccessTools.Field(typeof(ItemAttributes), "instanceName");
     private static readonly System.Reflection.FieldInfo? CartVolume = AccessTools.Field(typeof(PhysGrabCart), "inCart");
     private static readonly System.Reflection.FieldInfo? OriginalValue = AccessTools.Field(typeof(ValuableObject), "dollarValueOriginal");
     private static readonly System.Reflection.FieldInfo? CurrentValue = AccessTools.Field(typeof(ValuableObject), "dollarValueCurrent");
@@ -59,7 +61,11 @@ internal static class SceneItems
     {
         definition = null;
         if (obj.TryGetComponent<PhysGrabCart>(out _) || obj.TryGetComponent<ItemVehicle>(out _))
-            return null;
+        {
+            if (obj.TryGetComponent<ItemAttributes>(out var vehicleAttributes))
+                definition = vehicleAttributes.item;
+            return Kind.Vehicle;
+        }
         if (obj.TryGetComponent<EnemyValuable>(out _))
             return Kind.Orb;
         if (obj.TryGetComponent<CosmeticWorldObject>(out _))
@@ -72,16 +78,16 @@ internal static class SceneItems
         return obj.TryGetComponent<ValuableObject>(out _) ? Kind.Valuable : null;
     }
 
-    internal static string? MoveBlockReason(PhysGrabObject obj, bool vehicle = false)
+    internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false)
     {
-        if (!obj || !obj.isActiveAndEnabled || !obj.rb || (!vehicle && Classify(obj, out _) == null))
+        if (!obj || obj.dead || !obj.isActiveAndEnabled || !obj.rb || Classify(obj, out _) is not { } category)
             return "sceneItemGone";
         if (obj.grabbed || obj.grabbedLocal || obj.playerGrabbing?.Count > 0)
             return "sceneItemHeld";
         if (obj.TryGetComponent<ItemEquippable>(out var equip)
             && (equip.IsEquipped() || !Equals(EquipState?.GetValue(equip), ItemEquippable.ItemState.Idle)))
             return "sceneItemEquipped";
-        if (IsInCart(obj))
+        if (!asCargo && IsInCart(obj))
             return "sceneItemInCart";
         if ((obj.TryGetComponent<ValuableObject>(out var valuable) && InHaul?.GetValue(valuable) is not false)
             || (obj.TryGetComponent<CosmeticWorldObject>(out var box) && BoxInExtraction?.GetValue(box) is not false))
@@ -90,7 +96,7 @@ internal static class SceneItems
             return "sceneItemForSale";
         if (obj.rb.isKinematic)
             return "sceneItemFixed";
-        return null;
+        return category == Kind.Vehicle ? VehicleBlockReason(obj) : null;
     }
 
     internal static bool IsInCart(PhysGrabObject obj) =>
@@ -109,7 +115,8 @@ internal static class SceneItems
         if (CartVolume?.GetValue(cart) is not Transform volume || !volume)
             yield break;
 
-        foreach (var collider in Physics.OverlapBox(volume.position, volume.localScale * 0.5f, volume.rotation))
+        foreach (var collider in Physics.OverlapBox(volume.position, volume.localScale * 0.5f, volume.rotation,
+                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             var item = collider.GetComponentInParent<PhysGrabObject>();
             if (item && item.gameObject != cart.gameObject)
@@ -120,26 +127,27 @@ internal static class SceneItems
     private static bool IsInPhysicalCart(PhysGrabObject obj) =>
         Object.FindObjectsByType<PhysGrabCart>(FindObjectsSortMode.None).Any(cart => ObjectsIn(cart).Contains(obj));
 
-    internal static string? VehicleBlockReason(PhysGrabObject obj)
+    private static string? VehicleBlockReason(PhysGrabObject obj)
     {
-        if (MoveBlockReason(obj, vehicle: true) is { } reason)
-            return reason;
+        if (!CanSyncMove(obj))
+            return "sceneItemMoveUnavailable";
         if (obj.TryGetComponent<ItemVehicle>(out var vehicle))
         {
             if (DestroyedVehicle?.GetValue(vehicle) is not false)
                 return "sceneItemFixed";
-            if (ItemVehicle.GetSeatedDriverForPhysObject(obj))
+            if (vehicle.seats != null && vehicle.seats.Any(seat => seat?.seatedPlayer))
                 return "sceneVehicleOccupied";
-            if (vehicle.valuableBox && (vehicle.valuableBox.CurrentValue > 0f
-                || vehicle.valuableBox.currentState == ItemValuableBox.State.Absorbing || vehicle.valuableBox.InExtractionPoint))
-                return "sceneVehicleLoaded";
+            if (vehicle.valuableBox && (vehicle.valuableBox.InExtractionPoint || vehicle.valuableBox.currentState
+                is ItemValuableBox.State.Absorbing or ItemValuableBox.State.OpenToExtractReady
+                    or ItemValuableBox.State.ExtractReady or ItemValuableBox.State.Extracting))
+                return "sceneVehicleCargoBusy";
         }
         else if (obj.TryGetComponent<PhysGrabCart>(out var cart))
         {
             if (CartVolume?.GetValue(cart) is not Transform volume || !volume)
                 return "sceneItemFixed";
-            if (ObjectsIn(cart).Any())
-                return "sceneVehicleLoaded";
+            if (ObjectsIn(cart).Any(item => CartCargoBlockReason(item) != null))
+                return "sceneVehicleCargoBlocked";
         }
         else
         {
@@ -147,6 +155,14 @@ internal static class SceneItems
         }
         return null;
     }
+
+    private static bool CanSyncMove(PhysGrabObject obj) => !GameManager.Multiplayer()
+        || (obj.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0
+            && obj.TryGetComponent<PhotonTransformView>(out var sync) && sync);
+
+    private static string? CartCargoBlockReason(PhysGrabObject item) =>
+        Classify(item, out _) is null or Kind.Vehicle || !CanSyncMove(item)
+            ? "sceneVehicleCargoBlocked" : MoveBlockReason(item, asCargo: true);
 
     internal static bool CanRestoreValue(PhysGrabObject obj) =>
         obj && obj.TryGetComponent<ValuableObject>(out var valuable)
@@ -170,25 +186,71 @@ internal static class SceneItems
             && detector.Heal(1f, obj.transform.position) > 0f ? null : "sceneItemValueFull";
     }
 
+    internal static string? RechargeBlockReason(PhysGrabObject? obj, out ItemBattery? battery)
+    {
+        battery = null;
+        if (!CanRead || !RoundControls.CanEdit)
+            return "sceneItemMoveUnavailable";
+        if (obj == null || obj.dead || !obj.isActiveAndEnabled)
+            return "sceneItemGone";
+        if (!obj.TryGetComponent<ItemBattery>(out battery)
+            || !obj.TryGetComponent<ItemAttributes>(out var attributes))
+            return "sceneItemBatteryUnavailable";
+        if (SemiFunc.RunIsShop() && ForSale?.GetValue(attributes) is not false)
+            return "sceneItemForSale";
+        if (GameManager.Multiplayer() && (!obj.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0))
+            return "sceneItemMoveUnavailable";
+        return battery.batteryLife >= 100f ? "sceneItemRecharged" : null;
+    }
+
     internal static string? TryRecharge(PhysGrabObject obj)
     {
-        if (!CanMoveItems)
-            return "sceneItemMoveUnavailable";
-        if (MoveBlockReason(obj) is { } reason)
+        if (RechargeBlockReason(obj, out var battery) is { } reason)
             return reason;
-        Physics.SyncTransforms();
-        if (IsInPhysicalCart(obj))
-            return "sceneItemInCart";
-        if (!obj.TryGetComponent<ItemBattery>(out var battery) || !battery.batteryActive)
-            return "sceneItemFixed";
-        battery.SetBatteryLife(100);
+        ItemUtilityRules.RefillBattery(battery!);
         return null;
     }
 
     internal static bool CanMoveItems => CanRead && RoundControls.CanEdit &&
         (!SemiFunc.RunIsShop() || RoundControls.CanSetShopCurrency);
 
-    internal static string? TryMoveToHost(PhysGrabObject obj, bool vehicle = false)
+    internal static string? DeleteEquipmentBlockReason(PhysGrabObject? obj)
+    {
+        if (!CanMoveItems || !StatsManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
+            return "sceneItemMoveUnavailable";
+        if (obj == null || obj.dead)
+            return "sceneItemGone";
+        if (MoveBlockReason(obj) is { } blocked)
+            return blocked;
+        if (GameManager.Multiplayer() && (!PunManager.instance
+            || !obj.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0))
+            return "sceneItemMoveUnavailable";
+        return obj.TryGetComponent<ItemAttributes>(out var attributes)
+            && Classify(obj, out _) == Kind.Equipment
+            && InstanceName?.GetValue(attributes) is string name && !string.IsNullOrEmpty(name)
+            && StatsManager.instance.item.ContainsKey(name) ? null : "sceneEquipmentNotRegistered";
+    }
+
+    internal static string? TryDeleteEquipment(PhysGrabObject obj)
+    {
+        if (DeleteEquipmentBlockReason(obj) is { } blocked)
+            return blocked;
+        Physics.SyncTransforms();
+        if (IsInPhysicalCart(obj))
+            return "sceneItemInCart";
+
+        var attributes = obj.GetComponent<ItemAttributes>();
+        string name = (string)InstanceName!.GetValue(attributes)!;
+        obj.DestroyPhysGrabObject();
+        StatsManager.instance.ItemRemove(name);
+        if (ItemManager.instance)
+            ItemManager.instance.spawnedItems.Remove(attributes);
+        if (GameManager.Multiplayer())
+            PunManager.instance.SyncAllDictionariesDelta();
+        return null;
+    }
+
+    internal static string? TryMoveToHost(PhysGrabObject obj)
     {
         if (!CanMoveItems)
             return "sceneItemMoveUnavailable";
@@ -196,24 +258,28 @@ internal static class SceneItems
         if (!host || PlayerRoster.GetLife(host) != PlayerLife.Alive)
             return "sceneItemMoveUnavailable";
         Physics.SyncTransforms();
-        if ((vehicle ? VehicleBlockReason(obj) : MoveBlockReason(obj)) is { } reason)
+        if (MoveBlockReason(obj) is { } reason)
             return reason;
-        if (!vehicle && IsInPhysicalCart(obj))
+        if (IsInPhysicalCart(obj))
             return "sceneItemInCart";
-        if (GameManager.Multiplayer() && (!obj.TryGetComponent<PhotonTransformView>(out var sync) || !sync))
+        if (!CanSyncMove(obj))
             return "sceneItemMoveUnavailable";
 
-        Bounds? shape = null;
-        foreach (var collider in obj.GetComponentsInChildren<Collider>())
-        {
-            if (!collider.enabled || collider.isTrigger || collider.attachedRigidbody != obj.rb)
-                continue;
-            var bounds = shape ?? collider.bounds;
-            bounds.Encapsulate(collider.bounds);
-            shape = bounds;
-        }
-        if (shape is not { } footprint)
+        if (MoveBounds(obj) is not { } objectBounds)
             return "sceneItemNoSpace";
+        bool movingVehicle = Classify(obj, out _) == Kind.Vehicle;
+        var footprint = objectBounds;
+        var movers = new List<PhysGrabObject> { obj };
+        if (obj.TryGetComponent<PhysGrabCart>(out var cart))
+        {
+            foreach (var item in ObjectsIn(cart).Distinct())
+            {
+                if (CartCargoBlockReason(item) != null || MoveBounds(item) is not { } bounds)
+                    return "sceneVehicleCargoBlocked";
+                footprint.Encapsulate(bounds);
+                movers.Add(item);
+            }
+        }
 
         Vector3 facing = Quaternion.Euler(0, host.transform.eulerAngles.y, 0) * Vector3.forward;
         Vector3 feet = host.transform.position;
@@ -227,21 +293,45 @@ internal static class SceneItems
                 || floor.normal.y < 0.8f)
                 continue;
 
-            Vector3 center = floor.point + Vector3.up * (extents.y + 0.12f);
-            if (!SemiFunc.GetRoomVolumeAtPosition(center, out _, out _)
+            Vector3 offset = floor.point + Vector3.up * 0.12f
+                - new Vector3(objectBounds.center.x, objectBounds.min.y, objectBounds.center.z);
+            Vector3 center = footprint.center + offset;
+            if (!SemiFunc.GetRoomVolumeAtPosition(floor.point + Vector3.up * 0.5f, out _, out _)
                 || Physics.Linecast(feet + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
                 || Physics.CheckBox(center, extents, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                || !HasLandingSupport(floor.point, extents, terrain))
+                || !HasLandingSupport(floor.point, objectBounds.extents, terrain)
+                || (movingVehicle && Physics.OverlapBox(center, extents, Quaternion.identity,
+                    Physics.AllLayers, QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger)))
                 continue;
 
-            Vector3 position = center + (obj.transform.position - footprint.center);
-            obj.rb.linearVelocity = Vector3.zero;
-            obj.rb.angularVelocity = Vector3.zero;
-            SceneItemProtection.ProtectAfterMove(obj);
-            obj.Teleport(position, obj.transform.rotation);
+            // Capture every destination before moving the cart or any of its cargo.
+            var destinations = movers.Select(item => (Item: item, Position: item.transform.position + offset,
+                Rotation: item.transform.rotation)).ToArray();
+            foreach (var (item, position, rotation) in destinations)
+            {
+                item.rb.linearVelocity = Vector3.zero;
+                item.rb.angularVelocity = Vector3.zero;
+                SceneItemProtection.ProtectAfterMove(item);
+                item.Teleport(position, rotation);
+            }
+            ItemUtilityRules.ForgetHover(obj.rb);
             return null;
         }
         return "sceneItemNoSpace";
+    }
+
+    private static Bounds? MoveBounds(PhysGrabObject obj)
+    {
+        Bounds? shape = null;
+        foreach (var collider in obj.GetComponentsInChildren<Collider>())
+        {
+            if (!collider.enabled || collider.isTrigger || collider.attachedRigidbody != obj.rb)
+                continue;
+            var bounds = shape ?? collider.bounds;
+            bounds.Encapsulate(collider.bounds);
+            shape = bounds;
+        }
+        return shape;
     }
 
     private static bool HasLandingSupport(Vector3 center, Vector3 extents, int terrain)

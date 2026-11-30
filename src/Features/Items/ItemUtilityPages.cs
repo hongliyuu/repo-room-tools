@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using BepInEx.Configuration;
-using BepInEx.Logging;
 using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine.UIElements;
@@ -16,10 +13,12 @@ internal static class ItemUtilityPages
     {
         var page = MakeScrollView();
         var card = MakeCard();
+        card.style.flexShrink = 0;
         LimitWidth(card, 592);
         page.Add(card);
         card.Add(MakeHeading(text["itemUnlimitedBattery"]));
         var categories = MakeActionRow();
+        categories.style.flexShrink = 0;
         card.Add(categories);
         AddOption(categories, text["itemBatteryTools"], rules.Tools, rules);
         AddOption(categories, text["itemBatteryWeapons"], rules.Weapons, rules);
@@ -28,22 +27,18 @@ internal static class ItemUtilityPages
         return page;
     }
 
-    internal static ScrollView Vehicles(UiText text, ItemUtilityRules rules, ManualLogSource logger, Action<string, bool> notify)
+    internal static ScrollView Vehicles(UiText text, ItemUtilityRules rules)
     {
         var page = MakeScrollView();
-        var roster = MakeCard();
-        LimitWidth(roster, 592);
-        page.Add(roster);
-        roster.Add(MakeHeading(text["sceneVehicles"]));
-        var list = new VisualElement();
-        roster.Add(list);
-        var empty = MakeLabel(string.Empty, SmallText, Muted);
-        roster.Add(empty);
-        PhysGrabObject[] snapshot = Array.Empty<PhysGrabObject>();
-        var entries = new List<(PhysGrabObject Object, Button Move)>();
-        Watch(roster, RefreshVehicles);
+        var driving = MakeCard();
+        driving.style.flexShrink = 0;
+        LimitWidth(driving, 592);
+        page.Add(driving);
+        AddOption(driving, text["vehicleLift"], rules.DrivingLift, rules);
+        AddHint(driving, text["vehicleLiftHint"]);
 
         var cargo = MakeCard();
+        cargo.style.flexShrink = 0;
         LimitWidth(cargo, 592);
         page.Add(cargo);
         cargo.Add(MakeHeading(text["itemCargo"]));
@@ -77,90 +72,24 @@ internal static class ItemUtilityPages
         AddHint(cargo, text["itemCargoSizeHint"]);
 
         var hover = MakeCard();
+        hover.style.flexShrink = 0;
         LimitWidth(hover, 592);
         page.Add(hover);
         hover.Add(MakeHeading(text["itemVehicleHover"]));
         var categories = MakeActionRow();
+        categories.style.flexShrink = 0;
         hover.Add(categories);
         AddOption(categories, text["itemHandCarts"], rules.HoverCarts, rules);
         AddOption(categories, text["itemDriveableVehicles"], rules.HoverVehicles, rules);
         AddHint(hover, text["itemVehicleHoverHint"]);
         return page;
-
-        void RefreshVehicles()
-        {
-            var vehicles = SceneItems.CanRead
-                ? UnityEngine.Object.FindObjectsByType<PhysGrabObject>(UnityEngine.FindObjectsSortMode.InstanceID)
-                    .Where(obj => obj.TryGetComponent<PhysGrabCart>(out _) || obj.TryGetComponent<ItemVehicle>(out _)).ToArray()
-                : Array.Empty<PhysGrabObject>();
-            if (!snapshot.SequenceEqual(vehicles))
-            {
-                snapshot = vehicles;
-                list.Clear();
-                entries.Clear();
-                foreach (var vehicle in vehicles)
-                    AddVehicle(vehicle);
-            }
-            empty.style.display = vehicles.Length == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            empty.text = text[SceneItems.CanRead ? "sceneVehiclesEmpty" : "sceneItemsOutside"];
-            bool canMove = SceneItems.CanMoveItems;
-            foreach (var (obj, button) in entries)
-            {
-                string? blocked = canMove ? SceneItems.VehicleBlockReason(obj) : "sceneItemMoveUnavailable";
-                SetControlEnabled(button, blocked == null);
-                button.tooltip = blocked == null ? button.text : text[blocked];
-            }
-        }
-
-        void AddVehicle(PhysGrabObject vehicle)
-        {
-            var row = new VisualElement();
-            row.style.flexShrink = 0;
-            row.style.paddingTop = 4;
-            row.style.paddingBottom = 4;
-            row.style.borderBottomWidth = 1;
-            row.style.borderBottomColor = Divider;
-            var line = MakeActionRow();
-            line.style.flexWrap = Wrap.NoWrap;
-            row.Add(line);
-            string kind = text[vehicle.TryGetComponent<ItemVehicle>(out _) ? "itemDriveableVehicles" : "itemHandCarts"];
-            string name = vehicle.TryGetComponent<ItemAttributes>(out var attrs) && attrs.item
-                ? text.LocalizedName(attrs.item.itemNameLocalized, attrs.item.itemName) : kind;
-            var title = MakeLabel(text.Format("sceneVehicleName", name, entries.Count + 1), BodyText, Ink);
-            title.style.flexGrow = 1;
-            title.style.marginRight = 8;
-            Truncate(title);
-            line.Add(title);
-            var move = MakeButton(text["sceneItemMove"], () => MoveVehicle(vehicle), Surface, Accent);
-            move.style.flexShrink = 0;
-            line.Add(move);
-            list.Add(row);
-            entries.Add((vehicle, move));
-        }
-
-        void MoveVehicle(PhysGrabObject vehicle)
-        {
-            string? errorKey;
-            try
-            {
-                errorKey = SceneItems.TryMoveToHost(vehicle, vehicle: true);
-                if (errorKey == null)
-                    logger.LogInfo($"Moved vehicle {vehicle.name} in front of the host.");
-            }
-            catch (Exception error)
-            {
-                errorKey = "sceneItemMoveUnavailable";
-                logger.LogWarning($"Could not move a scene vehicle: {error}");
-            }
-            notify(text[errorKey ?? "sceneVehicleMoved"], errorKey == null);
-            RefreshVehicles();
-        }
     }
 
     internal static ScrollView Charging(UiText text, ItemUtilityRules rules)
     {
         var page = MakeScrollView();
         var card = MakeCard();
+        card.style.flexShrink = 0;
         LimitWidth(card, 592);
         page.Add(card);
         card.Add(MakeHeading(text["itemFreeCharging"]));
@@ -168,6 +97,7 @@ internal static class ItemUtilityPages
         AddHint(card, text["itemFreeChargingHint"]);
 
         var healing = MakeCard();
+        healing.style.flexShrink = 0;
         LimitWidth(healing, 592);
         page.Add(healing);
         healing.Add(MakeHeading(text["itemStationHealing"]));
@@ -205,6 +135,7 @@ internal static class ItemUtilityPages
     private static void AddHint(VisualElement parent, string message)
     {
         var hint = MakeLabel(message, SmallText, Muted);
+        hint.style.flexShrink = 0;
         hint.style.whiteSpace = WhiteSpace.Normal;
         hint.style.marginBottom = 5;
         parent.Add(hint);
@@ -219,6 +150,7 @@ internal static class ItemUtilityPages
                 setting.Value = enabled != inverted;
         });
         checkbox.style.marginRight = 12;
+        checkbox.style.flexShrink = 0;
         parent.Add(checkbox);
         Watch(checkbox, SetCheckboxValueIfChanged);
         return checkbox;

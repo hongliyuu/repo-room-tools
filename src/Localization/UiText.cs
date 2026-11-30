@@ -15,10 +15,21 @@ internal sealed class UiText
     internal string MapName(Level level) => LocalizedName(level.NarrativeNameLocalized,
         string.IsNullOrWhiteSpace(level.NarrativeName) ? level.name : level.NarrativeName);
 
-    internal string ValuableName(string prefabName) =>
-        language == "zh" && ChineseValuables.Names.TryGetValue(prefabName, out string? name) ? name : prefabName;
+    internal string ItemName(string prefabName, Item? definition)
+    {
+        if (language == "zh" && ChineseItemNames.Names.TryGetValue(prefabName, out string? name))
+            return name;
 
-    internal string LocalizedName(LocalizedAsset? asset, string fallback)
+        if (definition != null)
+        {
+            string localized = LocalizedName(definition.itemNameLocalized, definition.itemName);
+            if (!string.IsNullOrWhiteSpace(localized))
+                return localized;
+        }
+        return prefabName;
+    }
+
+    private string LocalizedName(LocalizedAsset? asset, string fallback)
     {
         var manager = LocalizationManager.instance;
         if (manager && asset
@@ -302,6 +313,8 @@ internal sealed class UiText
         ["itemDriveableVehicles"] = "Driveable vehicles",
         ["itemVehicleHover"] = "Hover over gaps",
         ["itemVehicleHoverHint"] = "Floats over pits and descends naturally to solid ground below.",
+        ["vehicleLift"] = "Driving lift",
+        ["vehicleLiftHint"] = "While driving as host, hold Space to rise up to 3 m or Ctrl to descend over safe ground.",
         ["itemCargo"] = "Enclosed cargo compartments",
         ["itemCargoRange"] = "Intake range",
         ["itemCargoRangeHint"] = "Scales the horizontal intake area. ×1 uses the original range.",
@@ -342,11 +355,16 @@ internal sealed class UiText
         ["sceneItemValueFull"] = "The item is already at its original value.",
         ["sceneItemRecharge"] = "Recharge",
         ["sceneItemRecharged"] = "Battery fully charged.",
-        ["sceneVehicles"] = "Vehicles in the scene",
-        ["sceneVehiclesEmpty"] = "No carts or driveable vehicles in this scene.",
-        ["sceneVehicleName"] = "{0} {1}",
+        ["sceneItemBatteryUnavailable"] = "This battery cannot be charged.",
+        ["sceneEquipmentDelete"] = "Delete",
+        ["sceneEquipmentConfirmDelete"] = "Confirm delete",
+        ["sceneEquipmentDeleteHint"] = "Remove this item from the run. It will be gone in the next level.",
+        ["sceneEquipmentDeleted"] = "Equipment removed from the run.",
+        ["sceneEquipmentNotRegistered"] = "Only equipment registered to the current run can be deleted.",
+        ["sceneItemsVehicles"] = "Vehicles",
         ["sceneVehicleOccupied"] = "Everyone must get out before moving the vehicle.",
-        ["sceneVehicleLoaded"] = "Unload the vehicle before moving it.",
+        ["sceneVehicleCargoBusy"] = "Wait for loading or extraction to finish before moving the vehicle.",
+        ["sceneVehicleCargoBlocked"] = "Clear or release the items in the cart that cannot be moved.",
         ["sceneVehicleMoved"] = "Vehicle moved in front of you.",
         ["sceneItemMoveUnavailable"] = "Available to the host when the scene is ready.",
         ["sceneItemGone"] = "This item is no longer available.",
@@ -621,6 +639,8 @@ internal sealed class UiText
         ["itemDriveableVehicles"] = "可驾驶载具",
         ["itemVehicleHover"] = "防坠悬浮",
         ["itemVehicleHoverHint"] = "经过深坑时悬浮，台阶或坡道下方有实地时自然落下。",
+        ["vehicleLift"] = "驾驶升降",
+        ["vehicleLiftHint"] = "房主驾驶时，按住空格最多升高 3 米。按住 Ctrl 在安全地面上方平缓下降。",
         ["itemCargo"] = "封闭货舱",
         ["itemCargoRange"] = "吸附范围",
         ["itemCargoRangeHint"] = "调整吸入口的水平检测范围。×1 为原版范围。",
@@ -661,11 +681,16 @@ internal sealed class UiText
         ["sceneItemValueFull"] = "该物品已是原始货值。",
         ["sceneItemRecharge"] = "充满电",
         ["sceneItemRecharged"] = "电量已充满。",
-        ["sceneVehicles"] = "场上车辆",
-        ["sceneVehiclesEmpty"] = "当前场景没有手推车或可驾驶载具。",
-        ["sceneVehicleName"] = "{0} {1}",
+        ["sceneItemBatteryUnavailable"] = "该电池无法充电。",
+        ["sceneEquipmentDelete"] = "删除",
+        ["sceneEquipmentConfirmDelete"] = "确认删除",
+        ["sceneEquipmentDeleteHint"] = "从本局移除这件装备，下一关也不会再刷出这件装备。",
+        ["sceneEquipmentDeleted"] = "已从本局移除该装备。",
+        ["sceneEquipmentNotRegistered"] = "该装备尚未登记到本局，无法删除。",
+        ["sceneItemsVehicles"] = "车辆",
         ["sceneVehicleOccupied"] = "请等玩家下车后再传送。",
-        ["sceneVehicleLoaded"] = "请先卸货。",
+        ["sceneVehicleCargoBusy"] = "请等车辆装货或提取结束后再传送。",
+        ["sceneVehicleCargoBlocked"] = "请松开车内物品，或移出无法移动的物品。",
         ["sceneVehicleMoved"] = "已将车辆传到身前。",
         ["sceneItemMoveUnavailable"] = "房主可在场景就绪后操作。",
         ["sceneItemGone"] = "该物品已不可用。",

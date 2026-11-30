@@ -20,7 +20,8 @@ internal sealed class InlineConfirmation
         cancel.style.marginRight = 6;
     }
 
-    internal void Arm(Button button, string confirmCaption, Action action, Label? hint = null, string? message = null)
+    internal void Arm(Button button, string confirmCaption, Action action, Label? hint = null, string? message = null,
+        bool showCancel = true)
     {
         Reset();
         var row = button.parent;
@@ -33,7 +34,8 @@ internal sealed class InlineConfirmation
         button.style.backgroundColor = Danger;
         button.style.color = Surface;
         cancel.style.marginBottom = button.style.marginBottom;
-        row.Insert(row.IndexOf(button) + 1, cancel);
+        if (showCancel)
+            row.Insert(row.IndexOf(button) + 1, cancel);
         prompt = hint;
         if (prompt != null)
         {
