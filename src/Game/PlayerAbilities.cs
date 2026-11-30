@@ -10,9 +10,13 @@ internal sealed class PlayerAbilities
 {
     private const float FlightSpeed = 6f;
     private const float SprintFlightSpeed = 12f;
+    private const float FlightRecoveryTimeout = 3f;
     private static PlayerAbilities? instance;
     private AccessTools.FieldRef<PlayerAvatar, bool> isTumbling = null!;
+    private AccessTools.FieldRef<PlayerAvatar, PlayerTumble> tumble = null!;
     private PlayerController? flying;
+    private PlayerController? recovering;
+    private float recoveryDeadline;
     private Rigidbody? flightBody;
     private bool previousCollisions;
     private Vector3 lastClearPosition;
@@ -40,16 +44,20 @@ internal sealed class PlayerAbilities
     internal ConfigEntry<KeyboardShortcut> FlightShortcut { get; }
     internal bool CanConfigure => instance == this;
     internal bool IsFlying => flying;
+    internal bool IsRecoveringForFlight => recovering;
+    internal bool FlightRequested => IsFlying || IsRecoveringForFlight;
     internal bool CanFly => instance == this && SceneItems.CanRead
         && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
-        && PlayerController.instance && PlayerController.instance.rb && !PlayerController.instance.rb.isKinematic
+        && PlayerController.instance && PlayerController.instance.rb
         && PlayerRoster.GetLife(PlayerController.instance.playerAvatarScript) == PlayerLife.Alive
-        && !isTumbling(PlayerController.instance.playerAvatarScript)
         && !ItemVehicle.GetVehicleForPlayer(PlayerController.instance.playerAvatarScript);
+    private bool ReadyToFly => CanFly && !PlayerController.instance.rb.isKinematic
+        && !isTumbling(PlayerController.instance.playerAvatarScript);
 
     internal void Install(Harmony harmony)
     {
         isTumbling = AccessTools.FieldRefAccess<PlayerAvatar, bool>("isTumbling");
+        tumble = AccessTools.FieldRefAccess<PlayerAvatar, PlayerTumble>("tumble");
         harmony.PatchAll(typeof(Movement));
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
@@ -62,30 +70,64 @@ internal sealed class PlayerAbilities
         if (instance != this)
             return;
         flightInput = canReadInput;
-        if (flying && (flying != PlayerController.instance || !CanFly))
+        if (flying && (flying != PlayerController.instance || !ReadyToFly || flightBody != flying.rb))
             StopFlight();
+        if (!recovering)
+            return;
+        if (recovering != PlayerController.instance || !CanFly || Time.unscaledTime >= recoveryDeadline)
+            recovering = null;
+        else if (ReadyToFly)
+            StartFlight();
     }
 
     internal bool ToggleFlight()
     {
-        if (flying)
+        if (FlightRequested)
         {
             StopFlight();
             return true;
         }
         if (!CanFly)
             return false;
+        if (ReadyToFly)
+        {
+            StartFlight();
+            return true;
+        }
+
+        var controller = PlayerController.instance;
+        var avatar = controller.playerAvatarScript;
+        if (isTumbling(avatar))
+        {
+            var recovery = tumble(avatar);
+            if (!recovery)
+                return false;
+            if (SemiFunc.IsMasterClientOrSingleplayer())
+                recovery.TumbleSet(false, false, false);
+            else
+                recovery.TumbleRequest(false, false);
+        }
+        recovering = controller;
+        recoveryDeadline = Time.unscaledTime + FlightRecoveryTimeout;
+        if (ReadyToFly)
+            StartFlight();
+        return true;
+    }
+
+    private void StartFlight()
+    {
+        recovering = null;
         flying = PlayerController.instance;
         flightBody = flying.rb;
         lastClearPosition = flightBody.position;
         previousCollisions = flightBody.detectCollisions;
         flightTerrain = LayerMask.GetMask("Default", "StaticGrabObject", "PhysGrabObjectHinge");
         flightBody.detectCollisions = false;
-        return true;
     }
 
     internal void StopFlight()
     {
+        recovering = null;
         if (flightBody)
         {
             if (!flightBody.isKinematic)
@@ -132,7 +174,7 @@ internal sealed class PlayerAbilities
 
         private static void Postfix(PlayerController __instance, ref Vector3 ___VelocityImpulse)
         {
-            if (instance is not { } rules || rules.flying != __instance || !rules.CanFly)
+            if (instance is not { } rules || rules.flying != __instance || !rules.ReadyToFly || rules.flightBody != __instance.rb)
                 return;
 
             Vector3 direction = Vector3.zero;
