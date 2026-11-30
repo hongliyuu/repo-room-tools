@@ -23,6 +23,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private const string PluginId = "hongliyuu.roomtools";
     private readonly List<PlayerSummary> roster = new();
     private Harmony? harmony;
+    private Harmony? saveProtectionHarmony;
     private Harmony? lateJoiningHarmony;
     private Harmony? lateJoinLevelHarmony;
     private Harmony? teamUpgradeHarmony;
@@ -41,6 +42,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
     private readonly LoadingStatus loadingStatus = new();
+    private bool saveProtectionInstalled;
+    private LevelGenerator? checkpointCheckedFor;
     private LateJoining? lateJoining;
     private TeamUpgrades teamUpgrades = null!;
     private UpgradesPage upgradesPage = null!;
@@ -79,11 +82,32 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             teamUpgradeHarmony.UnpatchSelf();
             Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
         }
+        harmony = new Harmony(PluginId);
+        saveProtectionHarmony = new Harmony($"{PluginId}.saveprotection");
+        try
+        {
+            SaveProtectionPatch.Install(saveProtectionHarmony);
+            saveProtectionInstalled = true;
+        }
+        catch (System.Exception error)
+        {
+            saveProtectionHarmony.UnpatchSelf();
+            Logger.LogWarning($"Automatic save protection is unavailable: {error}");
+        }
+        try
+        {
+            harmony.PatchAll(typeof(WipeRestartPatch));
+            WipeRestartPatch.PollAutomaticRevival = PollAutomaticRevival;
+            WipeRestartPatch.RestoreCheckpoint = RestoreCheckpoint;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Restarting the current level after a wipe is unavailable: {error}");
+        }
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
         NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && settingsPage.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
         SceneManager.activeSceneChanged += OnSceneChanged;
-        harmony = new Harmony(PluginId);
         ModalInputPatches.Install(harmony);
         try
         {
@@ -132,20 +156,22 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window?.Dispose();
         currentLanguage = language;
         var text = new UiText(language);
-        playersPage = new PlayersPage(text, RevivePlayer,
+        if (lateJoining != null)
+            lateJoining.RoomNamePrefix = text["midRunRoomNamePrefix"] + " ";
+        playersPage = new PlayersPage(text, player => RevivePlayer(player, automatic: false),
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
             CopyPlayerOutfit);
         settingsPage = new SettingsPage(text, toggleShortcut, languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
-        savesPage = new SavesPage(text, Logger, () => window?.Close());
+        savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger);
+        roundPage = new RoundPage(text, Logger, reviveRules);
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         loadingPanel = new LoadingPanel(text);
-        roomStatusOverlay = new RoomStatusOverlay(text);
+        roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playersPage), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["settings"], settingsPage));
@@ -176,6 +202,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (room != activeRoom)
         {
             activeRoom = room;
+            reviveRules.Reset();
+            checkpointCheckedFor = null;
             playersPage.ClearSelection();
             playersPage.SetPlayers(System.Array.Empty<PlayerSummary>());
             roundPage.Reset();
@@ -197,6 +225,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             loadingStatus.Refresh(RoomControls.HostRoom, now);
             lateJoining?.RefreshAccess(now);
             lateJoining?.RefreshProgress(now);
+            PollAutomaticRevival();
+            EnsureFirstCheckpoint();
             loadingPanel.Refresh(loadingStatus);
             RefreshRoomStatusOverlay();
             if (window.IsOpen)
@@ -263,7 +293,80 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.SetPlayers(roster);
     }
 
-    private ReviveResult RevivePlayer(PlayerSummary player)
+    private bool PollAutomaticRevival()
+    {
+        if (!reviveRules.Automatic || !RoundControls.CanReviveInLevel || RoomControls.CurrentRoom != activeRoom)
+        {
+            reviveRules.Reset();
+            return false;
+        }
+
+        PlayerRoster.ReadInto(roster);
+        return reviveRules.Tick(roster, Time.unscaledTime, player => RevivePlayer(player, automatic: true));
+    }
+
+    private void EnsureFirstCheckpoint()
+    {
+        var generator = LevelGenerator.Instance;
+        var stats = StatsManager.instance;
+        if (!saveProtectionInstalled || !generator || !generator.Generated || generator == checkpointCheckedFor
+            || !RoundControls.CanEdit || !PlayerRoster.IsActiveRound() || !stats
+            || !PlayerRoster.HasLivingPlayer())
+            return;
+
+        checkpointCheckedFor = generator;
+        try
+        {
+            string? slot = SaveProtectionPatch.ActiveSlot(stats);
+            if (string.IsNullOrEmpty(slot))
+            {
+                if (GameManager.Multiplayer() && (RoomControls.HostRoom is not { } room
+                    || RoomControls.PublicRoomName(room) == null))
+                    return;
+                SemiFunc.SaveFileCreate();
+                slot = SaveProtectionPatch.ActiveSlot(stats);
+            }
+            if (string.IsNullOrEmpty(slot))
+                return;
+
+            if (!SaveFiles.HasCheckpoint(Application.persistentDataPath, slot))
+                stats.SaveFileSave();
+            Logger.LogInfo($"Active save slot={slot}, checkpointExists={SaveFiles.HasCheckpoint(Application.persistentDataPath, slot)}.");
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Could not establish the first checkpoint: {error}");
+        }
+    }
+
+    private void RestoreCheckpoint(RunManager run)
+    {
+        var stats = StatsManager.instance;
+        if (!saveProtectionInstalled || !stats
+            || SaveProtectionPatch.ActiveSlot(stats) is not { Length: > 0 } slot)
+            return;
+
+        try
+        {
+            string gameData = Application.persistentDataPath;
+            if (!SaveFiles.HasCheckpoint(gameData, slot)
+                || !int.TryParse(stats.SaveFileGetRunLevel(slot, string.Empty), out int savedLevel)
+                || savedLevel != run.levelsCompleted)
+            {
+                Logger.LogWarning($"No checkpoint for level {run.levelsCompleted + 1} in {slot}. Restarting the current map with live run stats.");
+                return;
+            }
+
+            stats.LoadGame(slot, stats.SaveFileGetBackups(folderName: slot, rootPath: System.IO.Path.Combine(gameData, "saves")));
+            Logger.LogInfo($"Restored save slot={slot}, restarting {run.levelCurrent.name}, level={savedLevel + 1}.");
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Could not restore checkpoint {slot}: {error}");
+        }
+    }
+
+    private ReviveResult RevivePlayer(PlayerSummary player, bool automatic)
     {
         if (RoomControls.CurrentRoom != activeRoom)
             return ReviveResult.PlayerUnavailable;
@@ -271,8 +374,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         nextRefresh = 0;
         try
         {
-            var result = PlayerRoster.TryRevive(player, reviveRules.Health);
-            Logger.LogInfo($"Manual revive actor={player.ActorNumber}, avatar={player.AvatarId}, configuredHP={reviveRules.Health}, result={result}.");
+            var result = PlayerRoster.TryRevive(player, reviveRules.HealthPercent, reviveRules.Location);
+            Logger.LogInfo($"Revive actor={player.ActorNumber}, avatar={player.AvatarId}, automatic={automatic}, location={reviveRules.Location}, healthPercent={reviveRules.HealthPercent}, result={result}.");
             return result;
         }
         catch (System.Exception error)
@@ -359,6 +462,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnSceneChanged(Scene previous, Scene current)
     {
+        reviveRules.Reset();
+        checkpointCheckedFor = null;
         menuPage = null;
         playersPage.ClearSelection();
         roster.Clear();
@@ -370,6 +475,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        WipeRestartPatch.PollAutomaticRevival = null;
+        WipeRestartPatch.RestoreCheckpoint = null;
         SceneManager.activeSceneChanged -= OnSceneChanged;
         if (NativePlayerListLayout.Instance == nativePlayerListLayout)
         {
@@ -382,6 +489,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             LateJoining.Instance = null;
         }
         harmony?.UnpatchSelf();
+        saveProtectionHarmony?.UnpatchSelf();
         lateJoiningHarmony?.UnpatchSelf();
         lateJoinLevelHarmony?.UnpatchSelf();
         if (TeamUpgrades.Instance == teamUpgrades)

@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using BepInEx.Logging;
-using HarmonyLib;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI;
@@ -15,10 +13,11 @@ namespace RoomTools.Features.Saves;
 
 internal sealed class SavesPage : VisualElement
 {
-    private static readonly FieldInfo? ActiveSave = AccessTools.Field(typeof(StatsManager), "saveFileCurrent");
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly Label status;
+    private readonly Label protection;
+    private readonly bool protectionInstalled;
     private readonly ListView table;
     private readonly List<SaveRow> slots = new();
     private readonly Button refresh;
@@ -32,24 +31,28 @@ internal sealed class SavesPage : VisualElement
     private readonly Action closeWindow;
     private SaveRow? selected;
 
-    internal SavesPage(UiText text, ManualLogSource logger, Action closeWindow)
+    internal SavesPage(UiText text, ManualLogSource logger, Action closeWindow, bool protectionInstalled)
     {
         this.text = text;
         this.logger = logger;
         this.closeWindow = closeWindow;
+        this.protectionInstalled = protectionInstalled;
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
         LimitWidth(this, 760);
 
-        var toolbar = new VisualElement();
-        toolbar.style.flexDirection = FlexDirection.Row;
-        toolbar.style.alignItems = Align.Center;
+        var toolbar = MakeActionRow();
+        toolbar.style.justifyContent = Justify.SpaceBetween;
         toolbar.style.marginBottom = 8;
         toolbar.style.flexShrink = 0;
         Add(toolbar);
         refresh = MakeButton(text["refreshSaves"], ReadSaves, AccentBackground, Accent);
         toolbar.Add(refresh);
+        protection = MakeLabel(text[protectionInstalled ? "saveProtectionOn" : "saveProtectionUnavailable"],
+            SmallText, protectionInstalled ? Muted : Danger);
+        protection.style.whiteSpace = WhiteSpace.Normal;
+        toolbar.Add(protection);
 
         status = MakeLabel(string.Empty, BodyText, Muted);
         status.style.whiteSpace = WhiteSpace.Normal;
@@ -236,7 +239,12 @@ internal sealed class SavesPage : VisualElement
                 return;
             }
 
-            var active = RunManager.instance && !SemiFunc.MenuLevel() ? ActiveSave?.GetValue(stats) as string : null;
+            var active = RunManager.instance && !AtMainMenu()
+                && (!GameManager.Multiplayer() || RoomControls.HostRoom != null)
+                ? SaveProtectionPatch.ActiveSlot(stats) : null;
+            if (protectionInstalled)
+                protection.text = !string.IsNullOrEmpty(active) && !folders.Exists(folder => folder.name == active && folder.isValid)
+                    ? text["saveCheckpointPending"] : text["saveProtectionOn"];
             var loaded = new List<SaveRow>(folders.Count);
             foreach (var folder in folders)
             {

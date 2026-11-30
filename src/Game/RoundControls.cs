@@ -20,10 +20,15 @@ internal static class RoundControls
     private static readonly MethodInfo? SetState = AccessTools.Method(typeof(ExtractionPoint), "StateSet",
         new[] { typeof(ExtractionPoint.State) });
 
-    internal static bool CanEdit => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
+    private static bool CanControlRun => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
         && RunManager.instance && RunManager.instance.levelCurrent
         && Restarting?.GetValue(RunManager.instance) is false && Waiting?.GetValue(RunManager.instance) is false
-        && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main;
+        && GameDirector.instance;
+
+    internal static bool CanEdit => CanControlRun && GameDirector.instance.currentState == GameDirector.gameState.Main;
+
+    internal static bool CanReviveInLevel => CanControlRun && SemiFunc.RunIsLevel()
+        && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
 
     private static bool InRun => RunManager.instance && RunManager.instance.levelCurrent
         && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby());
@@ -101,17 +106,52 @@ internal static class RoundControls
     {
         result.Clear();
         var director = RoundDirector.instance;
+        bool canActivate = director && Active?.GetValue(director) is false;
+        foreach (var point in CurrentLevelExtractionPoints(director))
+        {
+            var status = ReadExtractionStatus(point, canActivate);
+            result.Add((point, status, CanFinishExtraction(point), CanCancelExtraction(point)));
+        }
+    }
+
+    internal static Transform? FindExtractionRevivalSpawn(Vector3 deathPosition)
+    {
+        var director = RoundDirector.instance;
+        var current = director && CurrentPoint?.GetValue(director) is ExtractionPoint point ? point : null;
+        Transform? nearest = null;
+        float nearestDistance = float.PositiveInfinity;
+        foreach (var extraction in CurrentLevelExtractionPoints(director))
+        {
+            var spawn = extraction.safetySpawn;
+            if (!extraction.isActiveAndEnabled || spawn == null || Pending?.GetValue(extraction) is not ExtractionPoint.State.None)
+                continue;
+
+            var state = State?.GetValue(extraction);
+            if (extraction == current && state is ExtractionPoint.State.Active)
+                return spawn;
+            if (state is not (ExtractionPoint.State.Idle or ExtractionPoint.State.Complete))
+                continue;
+
+            float distance = (spawn.position - deathPosition).sqrMagnitude;
+            if (distance < nearestDistance)
+            {
+                nearest = spawn;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private static IEnumerable<ExtractionPoint> CurrentLevelExtractionPoints(RoundDirector? director)
+    {
         if (!RunManager.instance || !RunManager.instance.levelCurrent || !SemiFunc.RunIsLevel()
             || !director || Points?.GetValue(director) is not List<GameObject> points)
-            return;
+            yield break;
 
-        bool? active = Active?.GetValue(director) as bool?;
         foreach (var entry in points)
         {
-            if (!entry || !entry.TryGetComponent<ExtractionPoint>(out var point))
-                continue;
-            var status = ReadExtractionStatus(point, active == false);
-            result.Add((point, status, CanFinishExtraction(point), CanCancelExtraction(point)));
+            if (entry && entry.TryGetComponent<ExtractionPoint>(out var point))
+                yield return point;
         }
     }
 

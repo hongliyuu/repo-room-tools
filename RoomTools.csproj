@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <GameAssembly Include="Assembly-CSharp;Facepunch.Steamworks.Win64;Photon3Unity3D;PhotonRealtime;PhotonUnityNetworking;Unity.Localization;UnityEngine;UnityEngine.CoreModule;UnityEngine.InputLegacyModule;UnityEngine.TextCoreTextEngineModule;UnityEngine.TextRenderingModule;UnityEngine.UIElementsModule" />
+    <GameAssembly Include="Assembly-CSharp;Facepunch.Steamworks.Win64;Photon3Unity3D;PhotonRealtime;PhotonUnityNetworking;Unity.Localization;UnityEngine;UnityEngine.CoreModule;UnityEngine.InputLegacyModule;UnityEngine.PhysicsModule;UnityEngine.TextCoreTextEngineModule;UnityEngine.TextRenderingModule;UnityEngine.UIElementsModule" />
     <GameAssembly Include="UnityEngine.UI;Unity.InputSystem" Condition="'$(RoomToolsMouseDiagnostics)' == 'true'" />
     <LoaderAssembly Include="BepInEx;0Harmony" />
     <Reference Include="@(GameAssembly->'$(ManagedDir)/%(Identity).dll')">

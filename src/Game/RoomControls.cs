@@ -9,6 +9,7 @@ namespace RoomTools.Game;
 
 internal static class RoomControls
 {
+    internal const string PublicRoomNameKey = "server_name";
     private static readonly FieldInfo? CurrentLobby =
         AccessTools.Field(typeof(SteamLobbyManager), "currentLobby");
     private static readonly FieldInfo? WaitingForJoin =
@@ -83,7 +84,7 @@ internal static class RoomControls
     }
 
     internal static string? PublicRoomName(Room room) =>
-        room.CustomProperties.TryGetValue("server_name", out var name) ? name as string : null;
+        room.CustomProperties.TryGetValue(PublicRoomNameKey, out var name) ? name as string : null;
 
     private static bool IsFull(Room room) => room.MaxPlayers > 0 && room.PlayerCount >= room.MaxPlayers;
 

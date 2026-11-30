@@ -7,13 +7,21 @@ internal static class SaveFiles
 {
     internal static string SlotDirectory(string gameData, string slot)
     {
-        if (!slot.StartsWith("REPO_SAVE_", StringComparison.Ordinal) || !IsFileName(slot))
-            throw new InvalidDataException("Invalid save slot name.");
         string root = Path.Combine(gameData, "saves");
-        var directory = Path.Combine(root, slot);
+        var directory = SlotPath(gameData, slot);
         RequireRegularPath(root);
         RequireRegularPath(directory);
         return directory;
+    }
+
+    internal static bool HasCheckpoint(string gameData, string slot) =>
+        File.Exists(Path.Combine(SlotPath(gameData, slot), slot + ".es3"));
+
+    private static string SlotPath(string gameData, string slot)
+    {
+        if (!slot.StartsWith("REPO_SAVE_", StringComparison.Ordinal) || !IsFileName(slot))
+            throw new InvalidDataException("Invalid save slot name.");
+        return Path.Combine(gameData, "saves", slot);
     }
 
     internal static string RemoveFromGame(string gameData, string slot)

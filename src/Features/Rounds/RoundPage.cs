@@ -33,7 +33,7 @@ internal sealed class RoundPage : VisualElement
     private bool canOpenPoints;
     internal PageTabs Tabs { get; }
 
-    internal RoundPage(UiText text, ManualLogSource logger)
+    internal RoundPage(UiText text, ManualLogSource logger, ReviveRules reviveRules)
     {
         this.text = text;
         this.logger = logger;
@@ -98,7 +98,10 @@ internal sealed class RoundPage : VisualElement
         feedback = MakeLabel(string.Empty, BodyText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;
         feedback.style.display = DisplayStyle.None;
-        Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll));
+        var rules = MakeScrollView();
+        rules.Add(reviveRules.MakeControls(text));
+        Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll),
+            (text["revivalTab"], rules));
         Add(Tabs);
         Add(feedback);
         scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());

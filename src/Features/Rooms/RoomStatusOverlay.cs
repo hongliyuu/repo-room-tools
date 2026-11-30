@@ -12,13 +12,15 @@ namespace RoomTools.Features.Rooms;
 internal sealed class RoomStatusOverlay : VisualElement
 {
     private readonly UiText text;
+    private readonly LateJoining lateJoining;
     private readonly Label room;
     private readonly (VisualElement Row, Label Name, Label Stage)[] joining = new (VisualElement, Label, Label)[3];
     private readonly Label more;
 
-    internal RoomStatusOverlay(UiText text)
+    internal RoomStatusOverlay(UiText text, LateJoining lateJoining)
     {
         this.text = text;
+        this.lateJoining = lateJoining;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
         style.left = style.bottom = 16;
@@ -55,8 +57,7 @@ internal sealed class RoomStatusOverlay : VisualElement
 
         string status = $"{DescribeOccupancy(text, current)}  ·  {text[RoomControls.RoomTypeKey(current)]}  ·  "
             + text[RoomControls.JoinStatusKey(current)];
-        string? roomName = RoomControls.PublicRoomName(current);
-        room.text = string.IsNullOrWhiteSpace(roomName) ? status : $"{roomName}  ·  {status}";
+        room.text = DescribeRoomName(lateJoining, current, status);
         int count = Math.Min(arrivals.Count, joining.Length);
         for (int index = 0; index < joining.Length; index++)
         {
@@ -77,6 +78,12 @@ internal sealed class RoomStatusOverlay : VisualElement
     internal static string DescribeOccupancy(UiText text, Room current) =>
         current.MaxPlayers > 0 ? text.Format("roomOccupancy", current.PlayerCount, current.MaxPlayers)
             : text.Format("roomOccupancyUnlimited", current.PlayerCount);
+
+    internal static string DescribeRoomName(LateJoining lateJoining, Room current, string status)
+    {
+        string? name = lateJoining.DisplayRoomName(current);
+        return string.IsNullOrWhiteSpace(name) ? status : $"{name}  ·  {status}";
+    }
 
     private static Label MakeStatusLabel(int size)
     {

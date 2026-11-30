@@ -16,6 +16,7 @@ namespace RoomTools.Game;
 internal sealed class LateJoining
 {
     private const string PreparedSceneKey = "hongliyuu.roomtools.latejoining.scene";
+    private const string RoomNamePrefixKey = "hongliyuu.roomtools.latejoining.prefix";
     internal enum Stage
     {
         Shop,
@@ -38,6 +39,7 @@ internal sealed class LateJoining
 
     private readonly ManualLogSource logger;
     private readonly ConfigEntry<bool> enabled;
+    private readonly ConfigEntry<bool> showRoomNamePrefix;
     private readonly Dictionary<Stage, ConfigEntry<bool>> allowedStages = new();
     private readonly List<Arrival> arrivals = new();
     private readonly List<PlayerAvatar> spawnPlayers = new(1);
@@ -55,6 +57,8 @@ internal sealed class LateJoining
 
     internal static LateJoining? Instance { get; set; }
     internal bool Enabled => enabled.Value;
+    internal bool ShowRoomNamePrefix => showRoomNamePrefix.Value;
+    internal string RoomNamePrefix { private get; set; } = string.Empty;
     internal List<(string Name, string Stage, int Seconds)> Progress { get; } = new();
     internal (string Name, string Stage, int Seconds)? LastInterrupted { get; private set; }
 
@@ -65,6 +69,8 @@ internal sealed class LateJoining
         var previous = AppDomain.CurrentDomain.GetData(previousRulesKey) is ValueTuple<Room, bool, int> legacy
             && legacy.Item1 == RoomControls.HostRoom ? legacy : default;
         enabled = config.Bind("LateJoining", "Enabled", previous.Item2, "Allow mid-run joining when hosting.");
+        showRoomNamePrefix = config.Bind("LateJoining", "ShowRoomNamePrefix", false,
+            "Label the public room while it accepts mid-run joins.");
         foreach (Stage stage in Enum.GetValues(typeof(Stage)))
         {
             bool defaultValue = (previous.Item3 & (1 << (int)stage)) != 0;
@@ -117,6 +123,54 @@ internal sealed class LateJoining
         RefreshAccess(Time.unscaledTime);
         logger.LogInfo($"Late joining rule: {stage}={enabled}.");
     }
+
+    internal void SetShowRoomNamePrefix(Room current, bool value)
+    {
+        if (!IsSupported || !CanConfigure(current) || string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
+            return;
+        showRoomNamePrefix.Value = value;
+        RefreshRoomName(current, managesAccess && current.IsOpen);
+    }
+
+    internal string? DisplayRoomName(Room current)
+    {
+        string? name = RoomControls.PublicRoomName(current);
+        if (name is not { Length: > 0 } || current != room || current != RoomControls.HostRoom)
+            return name;
+
+        string previousPrefix = PublishedPrefix(current);
+        return DesiredPrefix(managesAccess && current.IsOpen) + WithoutPublishedPrefix(name, previousPrefix);
+    }
+
+    private void RefreshRoomName(Room current, bool admitting)
+    {
+        if (current != RoomControls.HostRoom || !PhotonNetwork.IsConnectedAndReady
+            || RoomControls.PublicRoomName(current) is not { Length: > 0 } displayedName)
+            return;
+
+        string previousPrefix = PublishedPrefix(current);
+        string prefix = DesiredPrefix(admitting);
+        string nextName = prefix + WithoutPublishedPrefix(displayedName, previousPrefix);
+        if (nextName == displayedName && prefix == previousPrefix)
+            return;
+
+        var properties = new Hashtable
+        {
+            [RoomControls.PublicRoomNameKey] = nextName,
+            [RoomNamePrefixKey] = prefix.Length == 0 ? null : prefix
+        };
+        current.SetCustomProperties(properties, new Hashtable { [RoomControls.PublicRoomNameKey] = displayedName });
+    }
+
+    private string DesiredPrefix(bool admitting) =>
+        admitting && Enabled && ShowRoomNamePrefix ? RoomNamePrefix : string.Empty;
+
+    private static string PublishedPrefix(Room current) =>
+        current.CustomProperties.TryGetValue(RoomNamePrefixKey, out var marker) && marker is string prefix
+            ? prefix : string.Empty;
+
+    private static string WithoutPublishedPrefix(string name, string prefix) =>
+        name.StartsWith(prefix, StringComparison.Ordinal) ? name.Substring(prefix.Length) : name;
 
     private void RefreshRoom()
     {
@@ -199,10 +253,16 @@ internal sealed class LateJoining
         bool shouldOpen = hasSceneCache && stageReady && PhotonNetwork.AutomaticallySyncScene
             && IsAdvertisedScene(current, scene!.gameObject.scene);
         if (shouldOpen && managesAccess && current.IsOpen && scene == admissionScene && CanConfigure(current))
+        {
+            RefreshRoomName(current, admitting: true);
+            if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
+                current.IsVisible = true;
             return;
+        }
 
         if (!shouldOpen && !managesAccess)
         {
+            RefreshRoomName(current, admitting: false);
             lastAccessError = null;
             if (requested && !hasSceneCache)
                 lastAccessError = cachePreparationFailed ? "midRunCacheFailed" : "midRunNeedsSceneLoad";
@@ -230,6 +290,7 @@ internal sealed class LateJoining
                 {
                     if (managesAccess && current.IsOpen)
                         PhotonNetwork.SetRoomOpen(false);
+                    RefreshRoomName(current, admitting: false);
                     error = "roomSteamUnavailable";
                 }
                 else if (!PhotonNetwork.IsConnectedAndReady || !DeferGenerationCompletion(openScene!))
@@ -242,6 +303,9 @@ internal sealed class LateJoining
                         logger.LogInfo($"Late joining opened: {GetStage(openScene!.Level)}, type={RoomControls.RoomTypeKey(current)}.");
                     managesAccess = true;
                     admissionScene = openScene;
+                    RefreshRoomName(current, admitting: true);
+                    if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
+                        current.IsVisible = true;
                     if (!current.IsOpen)
                         PhotonNetwork.SetRoomOpen(true);
                 }
@@ -250,6 +314,9 @@ internal sealed class LateJoining
             {
                 if (current.IsOpen)
                     PhotonNetwork.SetRoomOpen(false);
+                if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
+                    current.IsVisible = false;
+                RefreshRoomName(current, admitting: false);
                 if (CanConfigure(current) && RoomControls.GetSteamLobby(current) is { } lobby
                     && RoomControls.SetSteamJoinable(current, lobby, false))
                 {

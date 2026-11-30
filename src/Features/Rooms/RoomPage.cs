@@ -33,6 +33,7 @@ internal sealed class RoomPage : VisualElement
     private readonly Label roomNotice;
     private readonly Label midRunAccess;
     private readonly Toggle lateJoiningToggle;
+    private readonly Toggle roomNamePrefix;
     private readonly (LateJoining.Stage Stage, Toggle Check)[] stageChecks;
     private readonly Label midRunNotice;
     private readonly VisualElement arrivalDiagnostic;
@@ -169,6 +170,14 @@ internal sealed class RoomPage : VisualElement
             AddStage(LateJoining.Stage.Truck, "roomTruck"),
             AddStage(LateJoining.Stage.Level, "midRunLevel")
         };
+        roomNamePrefix = MakeCheckbox(text["midRunShowRoomNamePrefix"], shown =>
+        {
+            if (room is { } current)
+                lateJoining.SetShowRoomNamePrefix(current, shown);
+            Refresh(RoomControls.CurrentRoom);
+        });
+        roomNamePrefix.tooltip = text["midRunRoomNamePrefixHint"];
+        rules.Add(roomNamePrefix);
         midRunNotice = MakeLabel(string.Empty, BodyText, Muted);
         midRunNotice.style.whiteSpace = WhiteSpace.Normal;
         rules.Add(midRunNotice);
@@ -280,7 +289,8 @@ internal sealed class RoomPage : VisualElement
             : $"{room.PlayerCount} / {text["roomUnlimitedCapacity"]}";
         currentLocation.text = location;
         roomType.text = type;
-        StatusText = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
+        string status = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
+        StatusText = RoomStatusOverlay.DescribeRoomName(lateJoining, room, status);
         accessStatus.text = text[joinStatus];
         accessStatus.style.color = joinStatus == "roomJoinable" ? Positive : Ink;
         midRunAccess.text = accessStatus.text;
@@ -345,6 +355,9 @@ internal sealed class RoomPage : VisualElement
         bool canConfigure = LateJoining.IsSupported && LateJoining.CanConfigure(current);
         SetControlEnabled(lateJoiningToggle, canConfigure);
         SetCheckboxValue(lateJoiningToggle, lateJoining.Enabled);
+        SetCheckboxValue(roomNamePrefix, lateJoining.ShowRoomNamePrefix);
+        SetControlEnabled(roomNamePrefix, canConfigure && current != null
+            && !string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)));
         foreach (var (stage, check) in stageChecks)
         {
             bool available = stage != LateJoining.Stage.Level || LateJoinLevel.IsSupported;
