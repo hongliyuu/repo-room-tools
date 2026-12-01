@@ -17,7 +17,7 @@ internal sealed class LoadingPanel : VisualElement
     private const int DefaultRowHeight = 46;
     private const int MaxVisibleRows = 20;
     private const int MaxListHeight = 740;
-    private const int RoleWidth = 66;
+    private const int RoleWidth = 88;
     private const int DistanceWidth = 52;
     private const int PingWidth = 54;
     private const int KickWidth = 60;
@@ -50,7 +50,7 @@ internal sealed class LoadingPanel : VisualElement
         confirmation = new InlineConfirmation(text["cancel"]);
         style.position = Position.Absolute;
         style.top = style.right = 18;
-        style.width = 496;
+        style.width = 518;
         style.maxWidth = Length.Percent(92);
         style.backgroundColor = Surface;
         style.overflow = Overflow.Hidden;

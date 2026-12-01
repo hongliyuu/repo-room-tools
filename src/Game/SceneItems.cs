@@ -24,6 +24,8 @@ internal static class SceneItems
     private static readonly System.Reflection.FieldInfo? InstanceName =
         AccessTools.Field(typeof(ItemAttributes), "instanceName");
     private static readonly System.Reflection.FieldInfo? CartVolume = AccessTools.Field(typeof(PhysGrabCart), "inCart");
+    private static readonly System.Reflection.FieldInfo? CurrentCart =
+        AccessTools.Field(typeof(PhysGrabObjectImpactDetector), "currentCart");
     private static readonly System.Reflection.FieldInfo? TruckRoomCheck = AccessTools.Field(typeof(PhysGrabObject), "roomVolumeCheck");
     private static readonly System.Reflection.FieldInfo? InTruck = AccessTools.Field(typeof(RoomVolumeCheck), "inTruck");
     private static readonly System.Reflection.FieldInfo? OriginalValue = AccessTools.Field(typeof(ValuableObject), "dollarValueOriginal");
@@ -90,14 +92,17 @@ internal static class SceneItems
 
     internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false, bool allowHeld = false)
     {
-        if (!obj || obj.dead || !obj.isActiveAndEnabled || !obj.rb || Classify(obj, out _) is not { } category)
+        if (!obj || obj.dead || !obj.isActiveAndEnabled || !obj.rb)
+            return "sceneItemGone";
+        var category = Classify(obj, out _);
+        if (category == null && (!asCargo || !obj.TryGetComponent<PlayerDeathHead>(out _)))
             return "sceneItemGone";
         if (!allowHeld && IsHeld(obj))
             return "sceneItemHeld";
         if (obj.TryGetComponent<ItemEquippable>(out var equip)
             && (equip.IsEquipped() || !Equals(EquipState?.GetValue(equip), ItemEquippable.ItemState.Idle)))
             return "sceneItemEquipped";
-        if (!asCargo && IsInCart(obj))
+        if (!asCargo && category != Kind.Vehicle && IsInCart(obj))
             return "sceneItemInCart";
         if ((obj.TryGetComponent<ValuableObject>(out var valuable) && InHaul?.GetValue(valuable) is not false)
             || (obj.TryGetComponent<CosmeticWorldObject>(out var box) && BoxInExtraction?.GetValue(box) is not false))
@@ -174,9 +179,9 @@ internal static class SceneItems
         }
         else if (obj.TryGetComponent<PhysGrabCart>(out var cart))
         {
-            if (CartVolume?.GetValue(cart) is not Transform volume || !volume)
+            if (GetCartVolume(cart) is not { } volume)
                 return "sceneItemFixed";
-            if (ObjectsIn(cart).Any(item => CartCargoBlockReason(item) != null))
+            if (CargoToMove(cart, volume).Any(item => CartCargoBlockReason(item) != null))
                 return "sceneVehicleCargoBlocked";
         }
         else
@@ -190,9 +195,33 @@ internal static class SceneItems
         || (obj.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0
             && obj.TryGetComponent<PhotonTransformView>(out var sync) && sync);
 
-    private static string? CartCargoBlockReason(PhysGrabObject item) =>
-        Classify(item, out _) is null or Kind.Vehicle || !CanSyncMove(item)
-            ? "sceneVehicleCargoBlocked" : MoveBlockReason(item, asCargo: true);
+    private static IEnumerable<PhysGrabObject> CargoToMove(PhysGrabCart cart, Transform volume)
+    {
+        var halfSize = volume.localScale * 0.5f;
+        var inverseRotation = Quaternion.Inverse(volume.rotation);
+        foreach (var item in ObjectsInCartBox(cart, volume.position, halfSize, volume.rotation).Distinct())
+        {
+            var category = Classify(item, out _);
+            if (category == Kind.Vehicle || (category == null && !item.TryGetComponent<PlayerDeathHead>(out _)))
+                continue;
+            if (item.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector)
+                && CurrentCart?.GetValue(detector) is PhysGrabCart current && current)
+            {
+                if (current == cart)
+                    yield return item;
+                continue;
+            }
+
+            // An overlap alone can be a prop touching the cart from the outside.
+            var center = inverseRotation * (item.centerPoint - volume.position);
+            if (Mathf.Abs(center.x) <= halfSize.x && Mathf.Abs(center.y) <= halfSize.y
+                && Mathf.Abs(center.z) <= halfSize.z)
+                yield return item;
+        }
+    }
+
+    private static string? CartCargoBlockReason(PhysGrabObject item) => !CanSyncMove(item)
+        ? "sceneVehicleCargoBlocked" : MoveBlockReason(item, asCargo: true);
 
     internal static bool CanRestoreValue(PhysGrabObject obj) =>
         obj && obj.TryGetComponent<ValuableObject>(out var valuable)
@@ -290,18 +319,20 @@ internal static class SceneItems
         Physics.SyncTransforms();
         if (MoveBlockReason(obj) is { } reason)
             return reason;
-        if (IsInPhysicalCart(obj))
+        bool movingVehicle = Classify(obj, out _) == Kind.Vehicle;
+        if (!movingVehicle && IsInPhysicalCart(obj))
             return "sceneItemInCart";
         if (!CanSyncMove(obj))
             return "sceneItemMoveUnavailable";
 
         if (MoveBounds(obj) is not { } objectBounds)
             return "sceneItemNoSpace";
-        bool movingVehicle = Classify(obj, out _) == Kind.Vehicle;
         var movers = new List<(PhysGrabObject Item, Bounds Bounds)> { (obj, objectBounds) };
         if (obj.TryGetComponent<PhysGrabCart>(out var cart))
         {
-            foreach (var item in ObjectsIn(cart).Distinct())
+            if (GetCartVolume(cart) is not { } volume)
+                return "sceneItemFixed";
+            foreach (var item in CargoToMove(cart, volume))
             {
                 if (CartCargoBlockReason(item) != null || MoveBounds(item) is not { } bounds)
                     return "sceneVehicleCargoBlocked";
@@ -311,20 +342,50 @@ internal static class SceneItems
 
         var rotation = Quaternion.Euler(0, host.transform.eulerAngles.y, 0);
         Vector3 feet = host.transform.position;
+        Vector3 eye = feet + Vector3.up;
         int terrain = LayerMask.GetMask("Default");
         var movingBodies = new HashSet<Rigidbody>(movers.Select(mover => mover.Item.rb));
+        SemiFunc.GetRoomVolumeAtPosition(feet + Vector3.up * 0.5f, out var hostRoom, out _);
+        var raisedCandidates = new List<Vector3>();
         float start = Mathf.Min(objectBounds.extents.x, objectBounds.extents.z) + 0.85f;
-        foreach (var candidate in SceneSpawning.NearbyCandidates(feet, rotation, start, start + 3.6f))
+        float searchRadius = Mathf.Max(start + 3.6f, 6f);
+        var bottom = new Vector3(objectBounds.center.x, objectBounds.min.y, objectBounds.center.z);
+        foreach (var candidate in SceneSpawning.NearbyCandidates(feet, rotation, start, searchRadius))
         {
             if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.8f, out var floor))
                 continue;
 
-            Vector3 offset = floor.point + Vector3.up * 0.12f
-                - new Vector3(objectBounds.center.x, objectBounds.min.y, objectBounds.center.z);
-            if (Physics.Linecast(feet + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
-                || (movingVehicle && !HasLandingSupport(floor.point, objectBounds.extents, terrain))
-                || movers.Any(mover => BlockedAt(mover.Bounds, offset)))
+            if (Physics.Linecast(eye, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
+                && (!hostRoom
+                    || !SemiFunc.GetRoomVolumeAtPosition(floor.point + Vector3.up * 0.5f, out var landingRoom, out _)
+                    || landingRoom != hostRoom))
                 continue;
+            if (movingVehicle && !HasLandingSupport(floor.point, objectBounds.extents, terrain))
+                continue;
+
+            Vector3 landing = floor.point + Vector3.up * 0.12f;
+            if (TryLandAt(landing - bottom))
+                return null;
+            if (!movingVehicle)
+                raisedCandidates.Add(landing);
+        }
+
+        foreach (float lift in new[] { 0.35f, 0.7f })
+        {
+            foreach (var landing in raisedCandidates)
+            {
+                var raised = landing + Vector3.up * lift;
+                if (!Physics.Linecast(landing, raised, terrain, QueryTriggerInteraction.Ignore)
+                    && TryLandAt(raised - bottom, lift))
+                    return null;
+            }
+        }
+        return "sceneItemNoSpace";
+
+        bool TryLandAt(Vector3 offset, float lift = 0f)
+        {
+            if (movers.Any(mover => BlockedAt(mover.Bounds, offset, lift)))
+                return false;
 
             // Capture every destination before moving the cart or any of its cargo.
             var destinations = movers.Select(mover => (mover.Item, Position: mover.Item.transform.position + offset,
@@ -337,14 +398,14 @@ internal static class SceneItems
                 item.Teleport(position, facing);
             }
             ItemUtilityRules.ForgetHover(obj.rb);
-            return null;
+            return true;
         }
-        return "sceneItemNoSpace";
 
-        bool BlockedAt(Bounds shape, Vector3 offset)
+        bool BlockedAt(Bounds shape, Vector3 offset, float lift)
         {
             var center = shape.center + offset;
             int solidLayers = Physics.DefaultRaycastLayers;
+            var drop = Vector3.up * (lift * 0.5f);
             foreach (var collider in Physics.OverlapBox(center, shape.extents, Quaternion.identity,
                 Physics.AllLayers, QueryTriggerInteraction.Collide))
             {
@@ -353,7 +414,8 @@ internal static class SceneItems
                         && !movingBodies.Contains(collider.attachedRigidbody)))
                     return true;
             }
-            return false;
+            return lift > 0f && Physics.OverlapBox(center - drop, shape.extents + drop, Quaternion.identity,
+                Physics.AllLayers, QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger);
         }
     }
 
