@@ -26,6 +26,7 @@ internal static class PlayerRoster
     private static readonly FieldInfo? Tumble = AccessTools.Field(typeof(PlayerAvatar), "tumble");
     private static readonly FieldInfo? IsTumbling = AccessTools.Field(typeof(PlayerAvatar), "isTumbling");
     private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
+    private static readonly FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
     private static readonly Vector3[] StandingOffsets =
         { Vector3.right, Vector3.left, Vector3.back, Vector3.forward };
 
@@ -140,6 +141,69 @@ internal static class PlayerRoster
         && (!SemiFunc.GetRoomVolumeAtPosition(mover.transform.position + Vector3.up * 0.5f, out var room, out _)
             || !room || !room.Truck);
 
+    internal static bool CanMoveLocalPlayer => CanReposition(SemiFunc.PlayerAvatarLocal());
+
+    internal static string MoveToExtraction(ExtractionPoint point)
+    {
+        if (!RoundControls.IsCurrentLevelPoint(point) || !point.ramp)
+            return "roundActionUnavailable";
+        var mover = SemiFunc.PlayerAvatarLocal();
+        if (!CanReposition(mover))
+            return "roundActionUnavailable";
+
+        // Extraction retracts the ramp, so use the entrance position the game saved at startup.
+        var ramp = point.ramp.position;
+        if (RampStartPosition?.GetValue(point) is Vector3 start)
+            ramp = point.ramp.parent ? point.ramp.parent.TransformPoint(start) : start;
+        var volumes = point.roomVolume ? point.roomVolume.GetComponentsInChildren<BoxCollider>(true) : Array.Empty<BoxCollider>();
+        int roomLayer = LayerMask.NameToLayer("RoomVolume");
+        var area = volumes.FirstOrDefault(volume => volume.gameObject.layer == roomLayer);
+        var center = area ? area.transform.TransformPoint(area.center) : point.transform.position;
+        var outward = Vector3.ProjectOnPlane(ramp - center, Vector3.up);
+        outward = outward.sqrMagnitude > 0.05f ? outward.normalized
+            : -Vector3.ProjectOnPlane(point.transform.forward, Vector3.up).normalized;
+        var right = Vector3.Cross(Vector3.up, outward);
+
+        // Read the volume geometry even after the game disables the trigger on completion.
+        float frontEdge = 0f;
+        foreach (var volume in volumes)
+        {
+            if (volume.gameObject.layer != roomLayer)
+                continue;
+            var shape = volume.transform;
+            var half = volume.size * 0.5f;
+            float extent = Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.right * half.x)))
+                + Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.up * half.y)))
+                + Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.forward * half.z)));
+            frontEdge = Mathf.Max(frontEdge, Vector3.Dot(shape.TransformPoint(volume.center) - ramp, outward) + extent);
+        }
+
+        int terrain = LayerMask.GetMask("Default");
+        var facing = Quaternion.LookRotation(-outward);
+        foreach (float distance in new[] { 1.25f, 0.65f, 2f, 3f })
+        {
+            foreach (float offset in new[] { 0f, -0.8f, 0.8f, -1.6f, 1.6f })
+            {
+                var probe = ramp + outward * (frontEdge + distance) + right * offset;
+                if (!Physics.Raycast(probe + Vector3.up, Vector3.down, out var floor, 2.5f, terrain,
+                        QueryTriggerInteraction.Ignore) || floor.normal.y < 0.7f)
+                    continue;
+
+                var feet = floor.point + Vector3.up * 0.05f;
+                var lower = feet + Vector3.up * 0.35f;
+                var upper = feet + Vector3.up * 1.1f;
+                if (Physics.CheckCapsule(lower, upper, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    || Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide)
+                        .Any(ItemUtilityRules.IsPitTrigger))
+                    continue;
+
+                MoveAvatar(mover, feet, facing, moveTumble: false);
+                return "playerMoveSent";
+            }
+        }
+        return "playerMoveNoLanding";
+    }
+
     internal static string MovePlayer(PlayerSummary selected, Move action, TeamTruckLanding? teamLanding = null)
     {
         if (!TryGetMoveActors(selected, action, out var mover, out var anchor))
@@ -232,11 +296,11 @@ internal static class PlayerRoster
         mover = action == Move.ToPlayer ? local : target!;
         anchor = (action == Move.ToPlayer ? target! : local).transform;
         return true;
-
-        static bool CanReposition(PlayerAvatar? avatar) => avatar && GetLife(avatar) == PlayerLife.Alive
-            && Spawned?.GetValue(avatar) is true && !ItemVehicle.GetVehicleForPlayer(avatar)
-            && IsTumbling?.GetValue(avatar) is false;
     }
+
+    private static bool CanReposition(PlayerAvatar? avatar) => avatar && GetLife(avatar) == PlayerLife.Alive
+        && Spawned?.GetValue(avatar) is true && !ItemVehicle.GetVehicleForPlayer(avatar)
+        && IsTumbling?.GetValue(avatar) is false;
 
     private static (Vector3 Position, Quaternion Rotation)? FindRevivalDestination(PlayerAvatar avatar, RevivalLocation location)
     {

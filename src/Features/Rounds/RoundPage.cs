@@ -19,6 +19,7 @@ internal sealed class RoundPage : VisualElement
     private readonly Label extractionProgress;
     private readonly Toggle manualExtractionToggle;
     private readonly ManualExtraction manualExtraction;
+    private readonly Action<string, bool> notify;
     private readonly VisualElement extractionRows;
     private readonly Label currentMap;
     private readonly DropdownField mapPicker;
@@ -33,14 +34,17 @@ internal sealed class RoundPage : VisualElement
     private readonly List<Level> selectableMaps = new();
     private ExtractionPoint? pendingExtraction;
     private bool canOpenPoints;
+    private bool canTeleportToPoints;
     internal PageTabs Tabs { get; }
 
-    internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop, ManualExtraction manualExtraction)
+    internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop, ManualExtraction manualExtraction,
+        Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
         this.shop = shop;
         this.manualExtraction = manualExtraction;
+        this.notify = notify;
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -187,11 +191,13 @@ internal sealed class RoundPage : VisualElement
         RoundControls.ReadExtractionPoints(points);
         RefreshManualExtraction();
         bool canOpen = RoundControls.CanGoToShop;
-        if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen)
+        bool canTeleport = canOpen && PlayerRoster.CanMoveLocalPlayer;
+        if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen || canTeleportToPoints != canTeleport)
         {
             if (pendingExtraction != null)
                 ResetConfirmation();
             canOpenPoints = canOpen;
+            canTeleportToPoints = canTeleport;
             displayedPoints.Clear();
             displayedPoints.AddRange(points);
             RenderPoints();
@@ -267,15 +273,24 @@ internal sealed class RoundPage : VisualElement
                 SetControlEnabled(finish, canFinish);
                 action = finish;
             }
-            if (action == null)
-                continue;
-
             var actions = MakeActionRow();
             actions.style.justifyContent = Justify.FlexEnd;
             actions.style.marginLeft = StyleKeyword.Auto;
             actions.style.maxWidth = Length.Percent(100);
-            action.style.width = 146;
-            actions.Add(action);
+            if (action != null)
+            {
+                action.style.width = 146;
+                action.style.marginRight = 6;
+                actions.Add(action);
+            }
+            var teleport = MakeButton(text["teleportToExtraction"], () =>
+            {
+                string result = PlayerRoster.MoveToExtraction(point);
+                notify(text[result], result == "playerMoveSent");
+            }, Surface, Ink);
+            teleport.style.width = 84;
+            SetControlEnabled(teleport, canTeleportToPoints && point.isActiveAndEnabled && point.ramp);
+            actions.Add(teleport);
             row.Add(actions);
         }
     }

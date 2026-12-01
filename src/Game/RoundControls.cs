@@ -209,7 +209,7 @@ internal static class RoundControls
         };
     }
 
-    private static bool IsCurrentLevelPoint(ExtractionPoint point) => CanGoToShop
+    internal static bool IsCurrentLevelPoint(ExtractionPoint point) => CanGoToShop
         && point && point.isActiveAndEnabled && RoundDirector.instance
         && Points?.GetValue(RoundDirector.instance) is List<GameObject> points && points.Contains(point.gameObject);
 

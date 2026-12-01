@@ -309,7 +309,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage), manualExtraction);
+        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage), manualExtraction, Notify);
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
