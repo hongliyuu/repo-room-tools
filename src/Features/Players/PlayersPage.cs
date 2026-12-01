@@ -114,18 +114,12 @@ internal sealed class PlayersPage : VisualElement
         var flightHint = MakeLabel(string.Empty, SmallText, Muted);
         flightHint.style.whiteSpace = WhiteSpace.Normal;
         flightHint.style.display = DisplayStyle.None;
-        var flightKey = shortcutCapture.CreateButton(abilities.FlightShortcut, flightHint, 148,
-            captionKey: "playerFlightKeyButton");
+        var flightKey = shortcutCapture.CreateButton(abilities.FlightShortcut, flightHint, 104);
         flightKey.style.height = CheckboxHeight;
         flightKey.style.marginLeft = 6;
         flightControls.Add(flight);
         flightControls.Add(flightKey);
         controls.Add(flightControls);
-        var changeKeyHelp = MakeLabel(text["playerFlightKeyHelp"], SmallText, Muted);
-        changeKeyHelp.style.marginLeft = 8;
-        changeKeyHelp.style.whiteSpace = WhiteSpace.Normal;
-        changeKeyHelp.style.maxWidth = Length.Percent(100);
-        controls.Add(changeKeyHelp);
         personal.Add(flightHint);
         Add(personal);
         RegisterCallback<AttachToPanelEvent>(_ => RefreshPersonalAbilities());
