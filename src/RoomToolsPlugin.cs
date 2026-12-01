@@ -64,8 +64,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private CartCargoScaling cartCargoScaling = null!;
     private PageTabs itemTabs = null!;
     private PageTabs vehicleTabs = null!;
-    private PageTabs spawnTabs = null!;
-    private SpawnPage[] spawnPages = null!;
+    private SpawnPage itemSpawnPage = null!;
     private PageTabs enemyTabs = null!;
     private EnemiesPage enemiesPage = null!;
     private SpawnPage enemySpawnPage = null!;
@@ -316,7 +315,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         int roundTab = roundPage?.Tabs.Selected ?? 0;
         int itemTab = itemTabs?.Selected ?? 0;
         int vehicleTab = vehicleTabs?.Selected ?? 0;
-        int spawnTab = spawnTabs?.Selected ?? 0;
+        var itemSpawnKind = itemSpawnPage?.Kind ?? SpawnCatalog.Kind.Equipment;
         int enemyTab = enemyTabs?.Selected ?? 0;
         int labelTab = labelTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
@@ -348,24 +347,18 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
         sceneVehiclesPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, vehiclesOnly: true);
+        itemSpawnPage = new SpawnPage(text, itemSpawnKind, Logger, Notify);
         itemTabs = new PageTabs(text["items"], (text["sceneItems"], sceneItemsPage),
+            (text["spawnItems"], itemSpawnPage),
             (text["itemBattery"], ItemUtilityPages.Battery(text, itemUtility)));
         itemTabs.Select(itemTab);
         vehicleTabs = new PageTabs(text["vehicles"], (text["sceneVehicles"], sceneVehiclesPage),
             (text["vehicleSettings"], ItemUtilityPages.Vehicles(text, itemUtility)),
             (text["itemCartSettings"], ItemUtilityPages.Cart(text, cartCargoScaling)));
         vehicleTabs.Select(vehicleTab);
-        spawnPages = new[]
-        {
-            new SpawnPage(text, SpawnCatalog.Kind.Equipment, Logger, Notify),
-            new SpawnPage(text, SpawnCatalog.Kind.Valuables, Logger, Notify)
-        };
-        spawnTabs = new PageTabs(text["spawn"], (text["sceneItemsEquipment"], spawnPages[0]),
-            (text["sceneItemsValuables"], spawnPages[1]));
-        spawnTabs.Select(spawnTab);
         enemiesPage = new EnemiesPage(text, enemySpawnMultiplier, enemyHealthSync, Logger, Notify);
         enemySpawnPage = new SpawnPage(text, SpawnCatalog.Kind.Enemies, Logger, Notify);
-        enemyTabs = new PageTabs(text["spawnEnemies"], (text["enemyList"], enemiesPage), (text["spawn"], enemySpawnPage));
+        enemyTabs = new PageTabs(text["spawnEnemies"], (text["enemyList"], enemiesPage), (text["spawnMonsters"], enemySpawnPage));
         enemyTabs.Select(enemyTab);
         labelTabs = new PageTabs(text["labelsPage"],
             (text["labelsAlways"], LabelPages.Build(text, labelSettings, scanning: false)),
@@ -377,7 +370,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["spawn"], spawnTabs), (text["spawnEnemies"], enemyTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
+            (text["spawnEnemies"], enemyTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
             (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
@@ -795,8 +788,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void RefreshSpawnAndEnemyPages()
     {
-        if (spawnTabs.panel != null)
-            spawnPages[spawnTabs.Selected].Refresh();
+        if (itemSpawnPage.panel != null)
+            itemSpawnPage.Refresh();
         if (enemiesPage.panel != null)
             enemiesPage.Refresh();
         if (enemySpawnPage.panel != null)

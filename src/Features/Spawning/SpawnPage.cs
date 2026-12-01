@@ -14,7 +14,7 @@ namespace RoomTools.Features.Spawning;
 internal sealed class SpawnPage : VisualElement
 {
     private readonly UiText text;
-    private readonly SpawnCatalog.Kind kind;
+    private SpawnCatalog.Kind kind;
     private readonly ManualLogSource logger;
     private readonly Action<string, bool> notify;
     private readonly TextField search;
@@ -40,6 +40,8 @@ internal sealed class SpawnPage : VisualElement
     private LevelGenerator? scene;
     private SpawnCatalog.Entry? selection;
 
+    internal SpawnCatalog.Kind Kind => kind;
+
     internal SpawnPage(UiText text, SpawnCatalog.Kind kind, ManualLogSource logger, Action<string, bool> notify)
     {
         this.text = text;
@@ -59,18 +61,25 @@ internal sealed class SpawnPage : VisualElement
         toolbar.style.flexShrink = 0;
         toolbar.style.marginBottom = 6;
         directory.Add(toolbar);
+
+        var filters = MakeActionRow();
+        filters.style.flexWrap = Wrap.NoWrap;
+        filters.style.flexShrink = 0;
+        filters.style.width = 408;
+        filters.style.maxWidth = Length.Percent(100);
+        filters.style.marginBottom = 4;
+        toolbar.Add(filters);
         search = MakeTextField(252, TextAnchor.MiddleLeft);
         search.textEdition.placeholder = text["spawnSearch"];
         search.tooltip = text["spawnSearch"];
         search.style.flexShrink = 1;
         search.style.marginRight = 8;
-        search.style.marginBottom = 4;
-        toolbar.Add(search);
+        filters.Add(search);
 
         category = MakeDropdown(new List<string> { text["spawnAll"] }, 0, 148);
         category.tooltip = text["spawnCategory"];
-        category.style.marginBottom = 4;
-        toolbar.Add(category);
+        category.style.flexShrink = 1;
+        filters.Add(category);
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.marginBottom = 5;
         Truncate(count);
@@ -88,6 +97,44 @@ internal sealed class SpawnPage : VisualElement
         list.style.minHeight = 0;
         StyleListView(list);
         directory.Add(list);
+
+        if (kind != SpawnCatalog.Kind.Enemies)
+        {
+            var kinds = MakeActionRow();
+            kinds.style.flexWrap = Wrap.NoWrap;
+            kinds.style.flexShrink = 0;
+            kinds.style.marginRight = 8;
+            kinds.style.marginBottom = 4;
+            toolbar.Insert(0, kinds);
+            var equipment = MakeButton(text["sceneItemsEquipment"], null, Surface, Ink);
+            var valuables = MakeButton(text["sceneItemsValuables"], null, Surface, Ink);
+            equipment.style.flexShrink = valuables.style.flexShrink = 0;
+            equipment.style.marginRight = 4;
+            kinds.Add(equipment);
+            kinds.Add(valuables);
+            equipment.clicked += () => SelectKind(SpawnCatalog.Kind.Equipment);
+            valuables.clicked += () => SelectKind(SpawnCatalog.Kind.Valuables);
+            StyleKinds();
+
+            void SelectKind(SpawnCatalog.Kind next)
+            {
+                if (this.kind == next)
+                    return;
+                this.kind = next;
+                selection = null;
+                category.SetValueWithoutNotify(category.choices[0]);
+                StyleKinds();
+                Refresh(reloadCatalog: true);
+                if (matches.Count > 0)
+                    list.ScrollToItem(0);
+            }
+
+            void StyleKinds()
+            {
+                SetButtonSelected(equipment, this.kind == SpawnCatalog.Kind.Equipment, Surface, AccentBackground);
+                SetButtonSelected(valuables, this.kind == SpawnCatalog.Kind.Valuables, Surface, AccentBackground);
+            }
+        }
 
         var footer = MakeCard();
         footer.style.flexShrink = 0;
@@ -196,7 +243,7 @@ internal sealed class SpawnPage : VisualElement
         row.style.backgroundColor = index == list.selectedIndex ? AccentBackground : Surface;
     }
 
-    internal void Refresh()
+    internal void Refresh(bool reloadCatalog = false)
     {
         object? currentSource = kind switch
         {
@@ -207,7 +254,7 @@ internal sealed class SpawnPage : VisualElement
         var currentScene = LevelGenerator.Instance;
         var currentValuableAssets = kind == SpawnCatalog.Kind.Valuables ? AssetManager.instance : null;
         var currentCosmeticCatalog = kind == SpawnCatalog.Kind.Valuables ? ValuableDirector.instance : null;
-        if (!ReferenceEquals(source, currentSource) || !ReferenceEquals(scene, currentScene)
+        if (reloadCatalog || !ReferenceEquals(source, currentSource) || !ReferenceEquals(scene, currentScene)
             || !ReferenceEquals(valuableAssets, currentValuableAssets)
             || !ReferenceEquals(cosmeticCatalog, currentCosmeticCatalog)
             || (catalog.Count == 0 && currentSource != null && currentScene && currentScene.Generated))
