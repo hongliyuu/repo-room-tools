@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using BepInEx;
 using BepInEx.Configuration;
 using RoomTools.Localization;
+using RoomTools.UI;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
@@ -17,17 +16,13 @@ internal sealed class SettingsPage : VisualElement
     internal const int MaximumScale = 125;
 
     private readonly UiText text;
-    private readonly (ConfigEntry<KeyboardShortcut> Setting, Button Button)[] shortcuts;
     private readonly ConfigEntry<int> interfaceScale;
     private readonly SliderInt scaleSlider;
     private readonly Label scaleHint;
-    private readonly Label hint;
-    private int captureStartFrame = -1;
-    private ConfigEntry<KeyboardShortcut>? capturedShortcut;
     private int scalePointer = -1;
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<KeyboardShortcut> scanShortcut,
-        ConfigEntry<KeyboardShortcut> flightShortcut, ConfigEntry<string> language,
+        ConfigEntry<KeyboardShortcut> flightShortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
         ConfigEntry<int> interfaceScale, Action<int> applyScale)
     {
         this.text = text;
@@ -91,25 +86,18 @@ internal sealed class SettingsPage : VisualElement
         });
         BindScaleDrag();
 
-        shortcuts = new[]
-        {
-            (shortcut, AddShortcut("toggleShortcut", shortcut)),
-            (scanShortcut, AddShortcut("labelsScanShortcut", scanShortcut)),
-            (flightShortcut, AddShortcut("playerFlightShortcut", flightShortcut)),
-        };
-        shortcuts[0].Button.name = "edit-shortcut";
-        hint = MakeLabel(string.Empty, BodyText, Muted);
+        var hint = MakeLabel(string.Empty, BodyText, Muted);
         hint.style.marginTop = 6;
         hint.style.whiteSpace = WhiteSpace.Normal;
+        hint.style.display = DisplayStyle.None;
+        AddShortcut("toggleShortcut", shortcut).name = "edit-shortcut";
+        AddShortcut("labelsScanShortcut", scanShortcut);
+        AddShortcut("playerFlightShortcut", flightShortcut);
         input.Add(hint);
-        Refresh();
         RegisterCallback<DetachFromPanelEvent>(evt =>
         {
             if (evt.target == this)
-            {
                 FinishScaleDrag();
-                Refresh();
-            }
         });
 
         VisualElement AddSection(string caption)
@@ -140,12 +128,7 @@ internal sealed class SettingsPage : VisualElement
         Button AddShortcut(string caption, ConfigEntry<KeyboardShortcut> setting)
         {
             var row = AddSetting(input, caption);
-            var button = MakeButton(ShortcutCaption(setting), null, Surface, Accent);
-            button.clicked += () => StartCapture(setting, button);
-            button.style.width = controlWidth;
-            button.style.maxWidth = Length.Percent(100);
-            button.style.flexShrink = 0;
-            Truncate(button);
+            var button = shortcutCapture.CreateButton(setting, hint, controlWidth);
             row.Add(button);
             return button;
         }
@@ -266,81 +249,4 @@ internal sealed class SettingsPage : VisualElement
         }
     }
 
-    internal bool IsCapturing => captureStartFrame >= 0;
-
-    internal void Refresh()
-    {
-        captureStartFrame = -1;
-        capturedShortcut = null;
-        foreach (var (setting, button) in shortcuts)
-        {
-            button.text = ShortcutCaption(setting);
-            button.tooltip = button.text;
-        }
-        hint.text = string.Empty;
-        hint.style.display = DisplayStyle.None;
-    }
-
-    internal bool PollCapture()
-    {
-        if (capturedShortcut is not { } target)
-            return false;
-        if (captureStartFrame == Time.frameCount)
-            return true;
-
-        var input = UnityInput.Current;
-        if (input.GetKeyDown(KeyCode.Escape))
-        {
-            Refresh();
-            return true;
-        }
-
-        foreach (var key in input.SupportedKeyCodes)
-        {
-            if (!IsBindableKey(key) || !input.GetKeyDown(key))
-                continue;
-
-            if (shortcuts.Any(shortcut => shortcut.Setting != target && shortcut.Setting.Value.MainKey == key))
-            {
-                hint.text = text["labelsShortcutConflict"];
-                return true;
-            }
-            try
-            {
-                target.Value = new KeyboardShortcut(key);
-                Refresh();
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                Refresh();
-                hint.text = text["shortcutSaveFailed"];
-                hint.style.display = DisplayStyle.Flex;
-            }
-            break;
-        }
-
-        return true;
-    }
-
-    private void StartCapture(ConfigEntry<KeyboardShortcut> setting, Button button)
-    {
-        Refresh();
-        capturedShortcut = setting;
-        captureStartFrame = Time.frameCount;
-        button.text = text["pressKey"];
-        button.tooltip = string.Empty;
-        hint.text = text["captureHint"];
-        hint.style.display = DisplayStyle.Flex;
-        button.Blur();
-    }
-
-    private string ShortcutCaption(ConfigEntry<KeyboardShortcut> setting) =>
-        setting.Value.MainKey == KeyCode.None ? text["notSet"] : setting.Value.Serialize();
-
-    private static bool IsBindableKey(KeyCode key) =>
-        key > KeyCode.None && key < KeyCode.Mouse0
-        && key is not (KeyCode.Escape or KeyCode.LeftShift or KeyCode.RightShift
-            or KeyCode.LeftControl or KeyCode.RightControl or KeyCode.LeftAlt or KeyCode.RightAlt
-            or KeyCode.LeftCommand or KeyCode.RightCommand or KeyCode.LeftWindows or KeyCode.RightWindows
-            or KeyCode.AltGr);
 }

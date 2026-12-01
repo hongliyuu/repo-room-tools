@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Globalization;
+using BepInEx.Configuration;
 using HarmonyLib;
+using UnityEngine;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
 
@@ -11,6 +13,28 @@ internal sealed class UiText
     private readonly string language;
     private static readonly System.Reflection.FieldInfo? LocalizedReference =
         AccessTools.Field(typeof(LocalizedAsset), "stringReference");
+
+    internal string ShortcutCaption(KeyboardShortcut shortcut, bool eitherAlt)
+    {
+        if (shortcut.MainKey == KeyCode.None)
+            return this["notSet"];
+
+        string caption = shortcut.Serialize();
+        if (eitherAlt && shortcut.MainKey is KeyCode.LeftAlt or KeyCode.RightAlt)
+            return "Alt" + caption.Substring(shortcut.MainKey.ToString().Length);
+        return caption;
+    }
+
+    internal string WithLateJoinPrefix(string name)
+    {
+        const string prefixKey = "midRunRoomNamePrefix";
+        if (string.IsNullOrWhiteSpace(name)
+            || name.StartsWith(Chinese[prefixKey], System.StringComparison.Ordinal)
+            || name.StartsWith(English[prefixKey], System.StringComparison.Ordinal))
+            return name;
+
+        return $"{this[prefixKey]} {name}";
+    }
 
     internal string MapName(Level level) => LocalizedName(level.NarrativeNameLocalized,
         string.IsNullOrWhiteSpace(level.NarrativeName) ? level.name : level.NarrativeName);
@@ -190,10 +214,12 @@ internal sealed class UiText
         ["roomFull"] = "Room full",
         ["roomOverview"] = "Overview",
         ["midRunJoining"] = "Mid-run joining",
+        ["midRunControls"] = "Join controls",
+        ["midRunRoomSettings"] = "Room settings",
         ["midRunEnable"] = "Allow late joining",
-        ["midRunShowRoomNamePrefix"] = "Show late-join prefix in room list",
+        ["midRunShowRoomNamePrefix"] = "Add a prefix when creating a public room",
         ["midRunRoomNamePrefix"] = "[Late Join]",
-        ["midRunRoomNamePrefixHint"] = "Applies to public rooms while mid-run joining is open. The prefix follows the host's RoomTools language.",
+        ["midRunRoomNamePrefixHint"] = "Adds the late-join prefix to the name of newly created public rooms, using your RoomTools language.",
         ["midRunLevel"] = "In level",
         ["midRunLevelHint"] = "Joining pauses while an extraction is active or the level is ending.",
         ["midRunLevelWaiting"] = "Joining is paused until extraction is idle.",
@@ -201,7 +227,6 @@ internal sealed class UiText
         ["midRunEnableHere"] = "Enable this stage in Room → Late Joining.",
         ["midRunPreparing"] = "Waiting for the current stage to be ready for joining.",
         ["roomHudToggle"] = "Show room and joining status in the lower left",
-        ["roomHudMoreArrivals"] = "+{0} joining",
         ["midRunHostOnly"] = "Only the host can change these controls.",
         ["midRunUnsupported"] = "Late joining is unavailable on this game build.",
         ["midRunRuleHint"] = "Rules apply to this room. Joining pauses during scene changes.",
@@ -215,10 +240,7 @@ internal sealed class UiText
         ["midRunPreparationFailed"] = "Host preparation failed",
         ["midRunStageTime"] = "{0} · {1} s",
         ["midRunDelayed"] = "Delayed · {0}",
-        ["midRunInterrupted"] = "Last interrupted · {0}",
-        ["loadingDiagnostics"] = "Loading diagnostics",
-        ["noActiveLoading"] = "No active level load.",
-        ["lastLoadingDelay"] = "Last loading delay · {0} s",
+        ["loadingDiagnostics"] = "Level loading",
         ["playerActions"] = "Player actions",
         ["playerRescueGroup"] = "Rescue",
         ["playerAbilities"] = "Rescue",
@@ -372,6 +394,7 @@ internal sealed class UiText
         ["activityAutoRevive"] = "Automatic revival",
         ["activityLoadDelay"] = "Loading delay",
         ["activityLoadInterrupted"] = "Loading interrupted",
+        ["activityLoadKick"] = "Kick during loading",
         ["activityWaitDetail"] = "{0} · {1}s",
         ["activitySuccess"] = "Applied",
         ["activitySent"] = "Request sent",
@@ -467,13 +490,24 @@ internal sealed class UiText
         ["reviveLocationHint"] = "Also applies to manual revival. Extraction revival prefers the active point, then the nearest idle or completed point. If the selected location is unavailable, revival uses a safe spawn point.",
         ["reviveDiscoveryHint"] = "A living teammate must see the death head. With this trigger alone, a team wipe restarts the level.",
         ["reviveHealth"] = "Revival health",
-        ["loadingStarted"] = "Level loading · {0} s",
-        ["loadProgress"] = "Spawn confirmed for {0} / {1}",
+        ["loadProgress"] = "{0} / {1} ready",
+        ["loadRoomPlayers"] = "Room players",
+        ["loadConnected"] = "Connected",
+        ["loadLocalHost"] = "Host (you)",
+        ["loadRole"] = "Role",
+        ["loadKick"] = "Kick",
+        ["loadTeammate"] = "Teammate",
+        ["loadYou"] = "You",
+        ["loadWaitTime"] = "{0} s",
+        ["loadWaitLong"] = "Delayed · {0} s",
         ["loadReady"] = "Spawn confirmed",
         ["loadEnemies"] = "Enemies confirmed",
         ["loadRooms"] = "Rooms confirmed",
+        ["loadAvatar"] = "Player avatar confirmed",
         ["loadPending"] = "Waiting for confirmation",
-        ["loadLong"] = "Loading is taking longer than usual. Cause unknown.",
+        ["loadKickPending"] = "Kicking…",
+        ["loadKickLeft"] = "Player left after kick request",
+        ["loadKickUnconfirmed"] = "Departure unconfirmed",
         ["count"] = "{0} players",
         ["close"] = "Close",
         ["host"] = "Host",
@@ -594,6 +628,7 @@ internal sealed class UiText
         ["sceneItemNoSpace"] = "Find a clear spot in front of you and try again.",
         ["settings"] = "Settings",
         ["toggleShortcut"] = "Panel shortcut",
+        ["roomRosterEnabled"] = "Enable room roster shortcut",
         ["pressKey"] = "Press a key",
         ["captureHint"] = "Esc to cancel",
         ["notSet"] = "Not set",
@@ -729,10 +764,12 @@ internal sealed class UiText
         ["roomFull"] = "房间已满",
         ["roomOverview"] = "概况",
         ["midRunJoining"] = "中途加入",
+        ["midRunControls"] = "加入控制",
+        ["midRunRoomSettings"] = "房间设置",
         ["midRunEnable"] = "允许中途加入",
-        ["midRunShowRoomNamePrefix"] = "在多人房列表显示中途加入前缀",
+        ["midRunShowRoomNamePrefix"] = "创建公开房时添加中途加入前缀",
         ["midRunRoomNamePrefix"] = "【中途加入】",
-        ["midRunRoomNamePrefixHint"] = "公开房实际开放中途加入时显示，前缀跟随房主的 RoomTools 语言。",
+        ["midRunRoomNamePrefixHint"] = "创建公开房时写入房名，前缀跟随你的 RoomTools 语言。",
         ["midRunLevel"] = "游戏中",
         ["midRunLevelHint"] = "撤离正在进行或关卡结算时暂停加入。",
         ["midRunLevelWaiting"] = "当前暂停加入，等待撤离流程结束。",
@@ -740,7 +777,6 @@ internal sealed class UiText
         ["midRunEnableHere"] = "请在「房间 → 中途加入」勾选当前阶段。",
         ["midRunPreparing"] = "正在等待当前场景可接纳新玩家。",
         ["roomHudToggle"] = "在左下角显示房间和加入状态",
-        ["roomHudMoreArrivals"] = "另有 {0} 人正在加入",
         ["midRunHostOnly"] = "这些操作仅房主可用。",
         ["midRunUnsupported"] = "当前游戏版本无法启用中途加入。",
         ["midRunRuleHint"] = "规则仅在当前房间生效，切换场景时暂停加入。",
@@ -753,11 +789,8 @@ internal sealed class UiText
         ["midRunAwaitSpawn"] = "等待出生确认",
         ["midRunPreparationFailed"] = "房主同步准备失败",
         ["midRunStageTime"] = "{0} · {1} 秒",
-        ["midRunDelayed"] = "等待较久 · {0}",
-        ["midRunInterrupted"] = "最近中断 · {0}",
-        ["loadingDiagnostics"] = "加载诊断",
-        ["noActiveLoading"] = "当前没有关卡加载任务。",
-        ["lastLoadingDelay"] = "最近一次加载等待 · {0} 秒",
+        ["midRunDelayed"] = "等待过久 · {0}",
+        ["loadingDiagnostics"] = "关卡加载中",
         ["playerActions"] = "玩家操作",
         ["playerRescueGroup"] = "救援",
         ["playerAbilities"] = "救援",
@@ -911,6 +944,7 @@ internal sealed class UiText
         ["activityAutoRevive"] = "自动复活",
         ["activityLoadDelay"] = "加载等待过久",
         ["activityLoadInterrupted"] = "加载中断",
+        ["activityLoadKick"] = "加载期间踢出",
         ["activityWaitDetail"] = "{0} · {1} 秒",
         ["activitySuccess"] = "已生效",
         ["activitySent"] = "已发送请求",
@@ -1006,13 +1040,24 @@ internal sealed class UiText
         ["reviveLocationHint"] = "手动复活也使用此位置。提取点优先用当前开启的点位，其次是最近的待开启或已完成点位。选定位置不可用时，改用安全出生点。",
         ["reviveDiscoveryHint"] = "需要存活队友看到死亡头部。仅选「被队友发现」时，团灭仍会重开本关。",
         ["reviveHealth"] = "复活血量",
-        ["loadingStarted"] = "关卡加载中 · {0} 秒",
-        ["loadProgress"] = "已确认生成 {0} / {1} 人",
+        ["loadProgress"] = "已就绪 {0} / {1} 人",
+        ["loadRoomPlayers"] = "房间玩家",
+        ["loadConnected"] = "已连接",
+        ["loadLocalHost"] = "房主（自己）",
+        ["loadRole"] = "身份",
+        ["loadKick"] = "踢出",
+        ["loadTeammate"] = "队员",
+        ["loadYou"] = "自己",
+        ["loadWaitTime"] = "{0} 秒",
+        ["loadWaitLong"] = "等待过久 · {0} 秒",
         ["loadReady"] = "已确认生成",
         ["loadEnemies"] = "已确认敌人阶段",
         ["loadRooms"] = "已确认房间阶段",
+        ["loadAvatar"] = "已确认玩家角色",
         ["loadPending"] = "等待加载确认",
-        ["loadLong"] = "加载耗时较长，原因暂未确认。",
+        ["loadKickPending"] = "正在踢出",
+        ["loadKickLeft"] = "发送踢出请求后玩家已离房",
+        ["loadKickUnconfirmed"] = "未确认离房",
         ["count"] = "{0} 人",
         ["close"] = "关闭",
         ["host"] = "房主",
@@ -1133,6 +1178,7 @@ internal sealed class UiText
         ["sceneItemNoSpace"] = "身前空间不足，请换个位置再试。",
         ["settings"] = "设置",
         ["toggleShortcut"] = "面板快捷键",
+        ["roomRosterEnabled"] = "启用房间名单快捷键",
         ["pressKey"] = "按下新按键",
         ["captureHint"] = "按 Esc 取消",
         ["notSet"] = "未设置",

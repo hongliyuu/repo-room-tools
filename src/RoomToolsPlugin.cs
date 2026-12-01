@@ -36,6 +36,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private Harmony? abilitiesHarmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
+    private ConfigEntry<KeyboardShortcut> rosterShortcut = null!;
+    private ConfigEntry<bool> rosterShortcutEnabled = null!;
+    private ShortcutCapture shortcutCapture = null!;
     private ConfigEntry<string> languagePreference = null!;
     private ConfigEntry<int> interfaceScale = null!;
     private readonly NativePlayerListLayout nativePlayerListLayout = new();
@@ -89,6 +92,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private float nextRoomCheck;
     private bool wasCursorVisible;
     private CursorLockMode previousCursorLock;
+    private bool loadingCursor;
 
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
     private MouseDiagnostics? mouseDiagnostics;
@@ -98,6 +102,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         toggleShortcut = Config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
             "Keyboard shortcut to open or close RoomTools.");
+        rosterShortcut = Config.Bind("Input", "RoomRoster", new KeyboardShortcut(KeyCode.LeftAlt),
+            "Hold to show the room roster during gameplay.");
+        rosterShortcutEnabled = Config.Bind("Input", "RoomRosterEnabled", true,
+            "Allow the shortcut to show the room roster during gameplay.");
         languagePreference = Config.Bind("Interface", "Language", "auto", new ConfigDescription(
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
@@ -266,7 +274,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Restarting the current level after a wipe is unavailable: {error}");
         }
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
-        NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && settingsPage.IsCapturing;
+        NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && shortcutCapture.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
         SceneManager.activeSceneChanged += OnSceneChanged;
         ModalInputPatches.Install(harmony);
@@ -323,8 +331,6 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window?.Dispose();
         currentLanguage = language;
         var text = new UiText(language);
-        if (lateJoining != null)
-            lateJoining.RoomNamePrefix = text["midRunRoomNamePrefix"] + " ";
         playersPage = new PlayersPage(text, player => RevivePlayer(player, automatic: false),
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
@@ -336,11 +342,14 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["playerAbilities"], playerAbilitiesPage), (text["playersBans"], bansPage));
         playerTabs.Select(playerTab);
         activityPage = new ActivityPage(text, activity);
-        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, playerAbilities.FlightShortcut,
+        shortcutCapture = new ShortcutCapture(text);
+        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, playerAbilities.FlightShortcut, shortcutCapture,
             languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
-        roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
+        loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
+        roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay,
+            shortcutCapture, rosterShortcut, rosterShortcutEnabled);
         roomPage.Tabs.Select(roomTab);
         roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage), manualExtraction, Notify);
         roundPage.Tabs.Select(roundTab);
@@ -365,8 +374,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["labelsScan"], LabelPages.Build(text, labelSettings, scanning: true)));
         labelTabs.Select(labelTab);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
-        loadingPanel = new LoadingPanel(text);
-        roomStatusOverlay = new RoomStatusOverlay(text, lateJoining!);
+        roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
@@ -417,7 +425,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
 
         float now = Time.unscaledTime;
-        if (now >= nextRoomCheck)
+        bool refreshRoom = now >= nextRoomCheck;
+        if (refreshRoom)
         {
             nextRoomCheck = now + 0.5f;
             teamUpgrades.RefreshSession();
@@ -425,7 +434,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             string language = UiText.ResolveLanguage(languagePreference.Value);
             if (language != currentLanguage)
                 BuildWindow(language);
-            loadingStatus.Refresh(RoomControls.HostRoom, now);
+            loadingStatus.Refresh(now);
             playerBans.Refresh();
             roomAdmins.Refresh();
             RoomInventory.Instance?.Refresh();
@@ -433,12 +442,11 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             lateJoining?.RefreshProgress(now);
             PollAutomaticRevival();
             EnsureFirstCheckpoint();
-            loadingPanel.Refresh(loadingStatus);
             RefreshRoomStatusOverlay();
             if (window.IsOpen)
             {
                 roomPage.Refresh(room);
-                roomPage.RefreshLoading(loadingStatus);
+                roomPage.RefreshJoinProgress();
                 bansPage.Refresh();
                 activityPage.Refresh();
                 if (playerAbilitiesPage.panel != null)
@@ -466,7 +474,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             window.Close();
         menuPage = page;
 
-        bool capturedInput = window.IsOpen && settingsPage.PollCapture();
+        bool capturedInput = window.IsOpen && shortcutCapture.Poll();
         if (!capturedInput && !window.IsEditingText && toggleShortcut.Value.IsDown())
         {
             if (window.IsOpen)
@@ -475,10 +483,17 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                 OpenWindow();
         }
 
-        itemUtility.ReadLiftInput(!window.IsOpen && !page);
         bool gameplay = !window.IsOpen && !page && GameDirector.instance
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
-        bool acceptsGameplayInput = gameplay && !NativeMenu.BlocksGameInput && !capturedInput && SemiFunc.NoTextInputsActive();
+        bool expandRoster = gameplay && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
+            && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
+        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining!, expandRoster, Application.isFocused && !window.IsOpen && !page,
+            refreshRoom);
+        UpdateLoadingCursor(loadingPanel.Interactive);
+
+        itemUtility.ReadLiftInput(!window.IsOpen && !page && !loadingCursor);
+        bool acceptsGameplayInput = gameplay && !loadingCursor && !NativeMenu.BlocksGameInput
+            && !capturedInput && SemiFunc.NoTextInputsActive();
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
@@ -512,7 +527,29 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     }
 
     private void RefreshRoomStatusOverlay() => roomStatusOverlay.Refresh(
-        showRoomStatus.Value ? RoomControls.CurrentRoom : null, lateJoining!.Progress);
+        showRoomStatus.Value ? RoomControls.CurrentRoom : null);
+
+    private void UpdateLoadingCursor(bool visible)
+    {
+        if (visible)
+        {
+            if (!loadingCursor)
+            {
+                wasCursorVisible = Cursor.visible;
+                previousCursorLock = Cursor.lockState;
+                loadingCursor = true;
+            }
+            NativeMenu.ShowRoomToolsCursor(duringLoading: true);
+            return;
+        }
+
+        if (loadingCursor)
+        {
+            loadingCursor = false;
+            NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
+            NativeMenu.LastCloseFrame = Time.frameCount;
+        }
+    }
 
     private void RefreshPlayers()
     {
@@ -748,9 +785,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OpenWindow()
     {
-        settingsPage.Refresh();
+        UpdateLoadingCursor(false);
+        shortcutCapture.Reset();
         roomPage.Refresh(RoomControls.CurrentRoom);
-        roomPage.RefreshLoading(loadingStatus);
+        roomPage.RefreshJoinProgress();
         if (roundPage.panel != null)
             roundPage.Refresh();
         if (sceneItemsPage.panel != null)
@@ -781,7 +819,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         enemiesPage.ResetConfirmation();
         NativeMenu.OwnsGameplayInput = false;
         NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
-        settingsPage.Refresh();
+        shortcutCapture.Reset();
         NativeMenu.LastCloseFrame = Time.frameCount;
         nextRefresh = 0;
     }
@@ -814,6 +852,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         sceneVehiclesPage.Reset();
         worldLabels.Reset();
         teamUpgrades.ForgetDestroyedItems();
+        loadingPanel?.Hide();
+        UpdateLoadingCursor(false);
+        nextRoomCheck = 0;
         window?.Close();
     }
 
@@ -861,6 +902,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             teamUpgrades.Dispose();
         }
         teamUpgradeHarmony?.UnpatchSelf();
+        UpdateLoadingCursor(false);
         window?.Close();
         window?.Dispose();
         if (NativeMenu.Window == window)

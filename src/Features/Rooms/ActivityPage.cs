@@ -66,7 +66,9 @@ internal sealed class ActivityPage : VisualElement
             title.tooltip = entry.Account;
             row.Add(title);
             string result = entry.Stage.Length > 0 ? text.Format("activityWaitDetail", text[entry.Stage], entry.Seconds)
-                : entry.Result.Length > 0 ? text[entry.Result] : string.Empty;
+                : string.Empty;
+            if (entry.Result.Length > 0)
+                result += (result.Length > 0 ? " · " : "") + text[entry.Result];
             if (operatorName.Length > 0)
                 result = text.Format("activityOperator", operatorName) + (result.Length > 0 ? " · " + result : "");
             if (result.Length > 0)

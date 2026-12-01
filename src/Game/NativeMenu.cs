@@ -38,10 +38,12 @@ internal static class NativeMenu
         && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death
         && !SemiFunc.MenuLevel();
 
-    internal static void ShowRoomToolsCursor()
+    internal static void ShowRoomToolsCursor(bool duringLoading = false)
     {
-        if (CursorManager.instance)
+        if (!duringLoading && CursorManager.instance)
             CursorManager.instance.Unlock(0.1f);
+        else
+            Cursor.lockState = CursorLockMode.None;
         if (MenuCursor.instance)
             MenuCursor.instance.OverrideHide(0.1f);
         Cursor.visible = true;

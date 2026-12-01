@@ -16,7 +16,6 @@ namespace RoomTools.Game;
 internal sealed class LateJoining
 {
     private const string PreparedSceneKey = "hongliyuu.roomtools.latejoining.scene";
-    private const string RoomNamePrefixKey = "hongliyuu.roomtools.latejoining.prefix";
     internal enum Stage
     {
         Shop,
@@ -26,8 +25,6 @@ internal sealed class LateJoining
 
     private static readonly MethodInfo? HandoffActive =
         AccessTools.PropertyGetter(typeof(RunManager), "SceneHandoffActive");
-    private static readonly FieldInfo? AvatarsReady =
-        AccessTools.Field(typeof(NetworkManager), "instantiatedPlayerAvatarsList");
     private static readonly FieldInfo? Spawned = AccessTools.Field(typeof(PlayerAvatar), "spawned");
     private static readonly FieldInfo? ItemValue = AccessTools.Field(typeof(ItemAttributes), "value");
     private static readonly FieldInfo? ShoppingNames = AccessTools.Field(typeof(ShopManager), "shoppingListItemNames");
@@ -39,7 +36,6 @@ internal sealed class LateJoining
 
     private readonly ManualLogSource logger;
     private readonly ConfigEntry<bool> enabled;
-    private readonly ConfigEntry<bool> showRoomNamePrefix;
     private readonly Dictionary<Stage, ConfigEntry<bool>> allowedStages = new();
     private readonly List<Arrival> arrivals = new();
     private readonly List<PlayerAvatar> spawnPlayers = new(1);
@@ -57,11 +53,9 @@ internal sealed class LateJoining
 
     internal static LateJoining? Instance { get; set; }
     internal bool Enabled => enabled.Value;
-    internal bool ShowRoomNamePrefix => showRoomNamePrefix.Value;
-    internal string RoomNamePrefix { private get; set; } = string.Empty;
+    internal ConfigEntry<bool> PrefixPublicRoomName { get; }
     internal RoomActivity? Activity { private get; set; }
-    internal List<(string Name, string Stage, int Seconds)> Progress { get; } = new();
-    internal (string Name, string Stage, int Seconds)? LastInterrupted { get; private set; }
+    internal List<(Player Player, string Stage, int Seconds)> Progress { get; } = new();
 
     internal LateJoining(ConfigFile config, ManualLogSource logger)
     {
@@ -70,8 +64,8 @@ internal sealed class LateJoining
         var previous = AppDomain.CurrentDomain.GetData(previousRulesKey) is ValueTuple<Room, bool, int> legacy
             && legacy.Item1 == RoomControls.HostRoom ? legacy : default;
         enabled = config.Bind("LateJoining", "Enabled", previous.Item2, "Allow mid-run joining when hosting.");
-        showRoomNamePrefix = config.Bind("LateJoining", "ShowRoomNamePrefix", false,
-            "Label the public room while it accepts mid-run joins.");
+        PrefixPublicRoomName = config.Bind("LateJoining", "ShowRoomNamePrefix", false,
+            "Add the late-join prefix when creating a named public room.");
         foreach (Stage stage in Enum.GetValues(typeof(Stage)))
         {
             bool defaultValue = (previous.Item3 & (1 << (int)stage)) != 0;
@@ -85,7 +79,7 @@ internal sealed class LateJoining
         && SteamClient.IsValid && RoomControls.GetSteamLobby(current) is { } lobby && lobby.IsOwnedBy(SteamClient.SteamId);
 
     internal static bool IsSupported => Instance != null && LateJoiningPatches.IsSupported && HandoffActive != null
-        && AvatarsReady != null && Spawned != null && ItemValue != null
+        && LoadingStatus.AvatarsReady != null && Spawned != null && ItemValue != null
         && ShoppingNames != null && ShoppingValues != null && LoadingStatus.Modules != null && LoadingStatus.Spawn != null
         && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null;
 
@@ -125,54 +119,6 @@ internal sealed class LateJoining
         logger.LogInfo($"Late joining rule: {stage}={enabled}.");
     }
 
-    internal void SetShowRoomNamePrefix(Room current, bool value)
-    {
-        if (!IsSupported || !CanConfigure(current) || string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
-            return;
-        showRoomNamePrefix.Value = value;
-        RefreshRoomName(current, managesAccess && current.IsOpen);
-    }
-
-    internal string? DisplayRoomName(Room current)
-    {
-        string? name = RoomControls.PublicRoomName(current);
-        if (name is not { Length: > 0 } || current != room || current != RoomControls.HostRoom)
-            return name;
-
-        string previousPrefix = PublishedPrefix(current);
-        return DesiredPrefix(managesAccess && current.IsOpen) + WithoutPublishedPrefix(name, previousPrefix);
-    }
-
-    private void RefreshRoomName(Room current, bool admitting)
-    {
-        if (current != RoomControls.HostRoom || !PhotonNetwork.IsConnectedAndReady
-            || RoomControls.PublicRoomName(current) is not { Length: > 0 } displayedName)
-            return;
-
-        string previousPrefix = PublishedPrefix(current);
-        string prefix = DesiredPrefix(admitting);
-        string nextName = prefix + WithoutPublishedPrefix(displayedName, previousPrefix);
-        if (nextName == displayedName && prefix == previousPrefix)
-            return;
-
-        var properties = new Hashtable
-        {
-            [RoomControls.PublicRoomNameKey] = nextName,
-            [RoomNamePrefixKey] = prefix.Length == 0 ? null : prefix
-        };
-        current.SetCustomProperties(properties, new Hashtable { [RoomControls.PublicRoomNameKey] = displayedName });
-    }
-
-    private string DesiredPrefix(bool admitting) =>
-        admitting && Enabled && ShowRoomNamePrefix ? RoomNamePrefix : string.Empty;
-
-    private static string PublishedPrefix(Room current) =>
-        current.CustomProperties.TryGetValue(RoomNamePrefixKey, out var marker) && marker is string prefix
-            ? prefix : string.Empty;
-
-    private static string WithoutPublishedPrefix(string name, string prefix) =>
-        name.StartsWith(prefix, StringComparison.Ordinal) ? name.Substring(prefix.Length) : name;
-
     private void RefreshRoom()
     {
         var current = RoomControls.HostRoom;
@@ -200,7 +146,6 @@ internal sealed class LateJoining
         AppDomain.CurrentDomain.SetData(PreparedSceneKey, null);
         arrivals.Clear();
         Progress.Clear();
-        LastInterrupted = null;
         lastAccessError = null;
         nextAccessAttempt = 0;
     }
@@ -255,7 +200,6 @@ internal sealed class LateJoining
             && IsAdvertisedScene(current, scene!.gameObject.scene);
         if (shouldOpen && managesAccess && current.IsOpen && scene == admissionScene && CanConfigure(current))
         {
-            RefreshRoomName(current, admitting: true);
             if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
                 current.IsVisible = true;
             return;
@@ -263,7 +207,6 @@ internal sealed class LateJoining
 
         if (!shouldOpen && !managesAccess)
         {
-            RefreshRoomName(current, admitting: false);
             lastAccessError = null;
             if (requested && !hasSceneCache)
                 lastAccessError = cachePreparationFailed ? "midRunCacheFailed" : "midRunNeedsSceneLoad";
@@ -291,7 +234,6 @@ internal sealed class LateJoining
                 {
                     if (managesAccess && current.IsOpen)
                         PhotonNetwork.SetRoomOpen(false);
-                    RefreshRoomName(current, admitting: false);
                     error = "roomSteamUnavailable";
                 }
                 else if (!PhotonNetwork.IsConnectedAndReady || !DeferGenerationCompletion(openScene!))
@@ -304,7 +246,6 @@ internal sealed class LateJoining
                         logger.LogInfo($"Late joining opened: {GetStage(openScene!.Level)}, type={RoomControls.RoomTypeKey(current)}.");
                     managesAccess = true;
                     admissionScene = openScene;
-                    RefreshRoomName(current, admitting: true);
                     if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
                         current.IsVisible = true;
                     if (!current.IsOpen)
@@ -317,7 +258,6 @@ internal sealed class LateJoining
                     PhotonNetwork.SetRoomOpen(false);
                 if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
                     current.IsVisible = false;
-                RefreshRoomName(current, admitting: false);
                 if (CanConfigure(current) && RoomControls.GetSteamLobby(current) is { } lobby
                     && RoomControls.SetSteamJoinable(current, lobby, false))
                 {
@@ -527,7 +467,7 @@ internal sealed class LateJoining
             return;
 
         var network = NetworkManager.instance;
-        var instantiated = network ? AvatarsReady?.GetValue(network) as List<Player> : null;
+        var instantiated = network ? LoadingStatus.AvatarsReady?.GetValue(network) as List<Player> : null;
         var currentScene = LevelGenerator.Instance;
         var modules = currentScene ? LoadingStatus.Modules?.GetValue(currentScene) as List<Player> : null;
         var ready = currentScene ? LoadingStatus.Spawn?.GetValue(currentScene) as List<Player> : null;
@@ -535,12 +475,12 @@ internal sealed class LateJoining
         {
             var arrival = arrivals[i];
             int seconds = Mathf.FloorToInt(now - arrival.Started);
-            if (room.GetPlayer(arrival.Player.ActorNumber) != arrival.Player || arrival.Player.IsInactive
+            bool left = !ReferenceEquals(room.GetPlayer(arrival.Player.ActorNumber), arrival.Player) || arrival.Player.IsInactive;
+            if (left
                 || !arrival.Scene || arrival.Scene != currentScene || PlayerBans.Instance?.IsBanned(arrival.Player) == true)
             {
-                if (seconds >= LoadingStatus.DelayedAfterSeconds)
+                if (left || seconds >= LoadingStatus.DelayedAfterSeconds)
                 {
-                    LastInterrupted = (arrival.Player.NickName, arrival.Stage, seconds);
                     Activity?.Add("activityLoadInterrupted", arrival.Player.NickName, PlayerBans.Account(arrival.Player),
                         stage: arrival.Stage, seconds: seconds);
                 }
@@ -597,7 +537,7 @@ internal sealed class LateJoining
                 logger.LogWarning($"Late join waiting: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
                 Activity?.Add("activityLoadDelay", arrival.Player.NickName, PlayerBans.Account(arrival.Player), stage: stage, seconds: seconds);
             }
-            Progress.Add((arrival.Player.NickName, stage, seconds));
+            Progress.Add((arrival.Player, stage, seconds));
         }
         Progress.Reverse();
     }

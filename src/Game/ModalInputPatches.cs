@@ -64,7 +64,7 @@ internal static class ModalInputPatches
 
         private static bool Prefix(ref Vector2 __result)
         {
-            if (!NativeMenu.OwnsGameplayInput)
+            if (!NativeMenu.OwnsGameplayInput && NativeMenu.Window?.LoadingOwnsInput != true)
                 return true;
 
             __result = Vector2.zero;

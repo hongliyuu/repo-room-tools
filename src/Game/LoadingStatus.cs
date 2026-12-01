@@ -8,6 +8,9 @@ namespace RoomTools.Game;
 internal sealed class LoadingStatus
 {
     internal const int DelayedAfterSeconds = 20;
+    private const float KickTimeout = 5f;
+    internal static readonly System.Reflection.FieldInfo? AvatarsReady =
+        AccessTools.Field(typeof(NetworkManager), "instantiatedPlayerAvatarsList");
     internal static readonly System.Reflection.FieldInfo? Modules =
         AccessTools.Field(typeof(LevelGenerator), "ModulesReadyPlayerList");
     private static readonly System.Reflection.FieldInfo? Enemies =
@@ -15,62 +18,171 @@ internal sealed class LoadingStatus
     internal static readonly System.Reflection.FieldInfo? Spawn =
         AccessTools.Field(typeof(LevelGenerator), "SpawnedReadyPlayerList");
 
+    internal sealed class Entry
+    {
+        internal Player Player { get; }
+        internal float Started { get; }
+        internal string Stage = "loadPending";
+        internal int Seconds;
+        internal bool Ready;
+        internal bool ReportedDelay;
+        internal string KickStatus = "";
+
+        internal Entry(Player player, float started)
+        {
+            Player = player;
+            Started = started;
+        }
+    }
+
+    private readonly Dictionary<int, Entry> players = new();
+    private readonly List<int> departed = new();
+    private readonly List<(Room Room, Player Target, Entry? Loading, float Sent, string Stage, int Wait)> kicks = new();
     private Room? observedRoom;
     private LevelGenerator? generator;
-    private float started;
-    private readonly HashSet<Player> reportedDelays = new();
     internal RoomActivity? Activity { private get; set; }
-    internal readonly List<(string Name, string Stage)> Players = new();
-    internal int Seconds { get; private set; }
-    internal int WaitingCount { get; private set; }
-    internal bool Active => Players.Count != 0;
-    internal (int Seconds, int WaitingCount, (string Name, string Stage)[] Players)? LastDelay { get; private set; }
+    internal List<Entry> Roster { get; } = new();
+    internal int ReadyCount { get; private set; }
+    internal bool CanShow => Roster.Count > ReadyCount && generator && generator == ActiveGenerator()
+        && ReferenceEquals(observedRoom, RoomControls.HostRoom);
 
-    internal void Refresh(Room? room, float now)
+    private static LevelGenerator? ActiveGenerator()
     {
-        if (room != observedRoom)
+        var level = LevelGenerator.Instance;
+        return level && !level.Generated && RunManager.instance && !SemiFunc.MenuLevel() && GameDirector.instance
+            && GameDirector.instance.currentState == GameDirector.gameState.Load ? level : null;
+    }
+
+    internal void Refresh(float now)
+    {
+        var room = RoomControls.HostRoom;
+        RefreshKicks(now);
+        var current = ActiveGenerator();
+        if (!ReferenceEquals(room, observedRoom))
         {
+            ResetLoading();
             observedRoom = room;
-            generator = null;
-            LastDelay = null;
-        }
-        Players.Clear();
-        WaitingCount = 0;
-        var current = LevelGenerator.Instance;
-        if (room == null || !current || current.Generated)
-        {
-            generator = null;
-            Seconds = 0;
-            return;
         }
 
-        if (current != generator)
+        if (room != null && generator)
         {
-            generator = current;
-            started = now;
-            reportedDelays.Clear();
+            foreach (var pair in players)
+            {
+                var entry = pair.Value;
+                if (ReferenceEquals(room.GetPlayer(pair.Key, false), entry.Player))
+                    continue;
+
+                if (!entry.Ready && entry.KickStatus != "loadKickLeft")
+                    Activity?.Add("activityLoadInterrupted", entry.Player.NickName, PlayerBans.Account(entry.Player),
+                        stage: entry.Stage, seconds: Mathf.FloorToInt(now - entry.Started));
+                departed.Add(pair.Key);
+            }
+            foreach (int actor in departed)
+                players.Remove(actor);
+            departed.Clear();
         }
-        Seconds = Mathf.FloorToInt(now - started);
+
+        if (generator != current)
+        {
+            ResetLoading();
+            generator = current;
+        }
+        Roster.Clear();
+        ReadyCount = 0;
+        if (room == null || !current || Spawn == null)
+            return;
+
+        var network = NetworkManager.instance;
+        var avatars = network ? AvatarsReady?.GetValue(network) as List<Player> : null;
         var modules = Modules?.GetValue(current) as List<Player>;
         var enemies = Enemies?.GetValue(current) as List<Player>;
-        var spawn = Spawn?.GetValue(current) as List<Player>;
+        var spawn = Spawn.GetValue(current) as List<Player>;
         foreach (var player in room.Players.Values)
         {
-            if (player.IsInactive)
-                continue;
-            var stage = spawn?.Contains(player) == true ? "loadReady"
+            if (!players.TryGetValue(player.ActorNumber, out var entry))
+                players.Add(player.ActorNumber, entry = new Entry(player, now));
+            entry.Ready = spawn?.Contains(player) == true;
+            entry.Stage = entry.Ready ? "loadReady"
                 : enemies?.Contains(player) == true ? "loadEnemies"
-                : modules?.Contains(player) == true ? "loadRooms" : "loadPending";
-            Players.Add((player.NickName, stage));
-            if (stage != "loadReady")
+                : modules?.Contains(player) == true ? "loadRooms"
+                : avatars?.Contains(player) == true ? "loadAvatar"
+                : "loadPending";
+            entry.Seconds = Mathf.FloorToInt(now - entry.Started);
+            Roster.Add(entry);
+            if (entry.Ready)
             {
-                WaitingCount++;
-                if (Seconds >= DelayedAfterSeconds && reportedDelays.Add(player))
-                    Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player), stage: stage, seconds: Seconds);
+                ReadyCount++;
+                continue;
+            }
+
+            if (!entry.ReportedDelay && entry.Seconds >= DelayedAfterSeconds)
+            {
+                entry.ReportedDelay = true;
+                Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player),
+                    stage: entry.Stage, seconds: entry.Seconds);
             }
         }
+        Roster.Sort(ComparePlayers);
+    }
 
-        if (Seconds >= DelayedAfterSeconds && WaitingCount != 0)
-            LastDelay = (Seconds, WaitingCount, Players.ToArray());
+    private static int ComparePlayers(Entry first, Entry second)
+    {
+        int identity = CompareIdentity(first.Player, second.Player);
+        if (identity != 0)
+            return identity;
+        int ready = first.Ready.CompareTo(second.Ready);
+        if (ready != 0)
+            return ready;
+        int started = first.Started.CompareTo(second.Started);
+        return started != 0 ? started : first.Player.ActorNumber.CompareTo(second.Player.ActorNumber);
+    }
+
+    internal static int CompareIdentity(Player first, Player second)
+    {
+        int host = second.IsMasterClient.CompareTo(first.IsMasterClient);
+        return host != 0 ? host : second.IsLocal.CompareTo(first.IsLocal);
+    }
+
+    internal bool IsKickPending(Player player) =>
+        kicks.Exists(kick => ReferenceEquals(kick.Target, player));
+
+    internal bool TryKick(Room room, Player player, Entry? entry, float now)
+    {
+        Refresh(now);
+        if (!ReferenceEquals(room, observedRoom) || IsKickPending(player)
+            || CanShow != (entry != null)
+            || (entry != null && (!Roster.Contains(entry) || !ReferenceEquals(entry.Player, player) || entry.Ready))
+            || !PlayerRoster.TryKick(player))
+            return false;
+
+        kicks.Add((room, player, entry, now, entry?.Stage ?? "", entry?.Seconds ?? 0));
+        return true;
+    }
+
+    private void RefreshKicks(float now)
+    {
+        for (int index = kicks.Count - 1; index >= 0; index--)
+        {
+            var (room, player, entry, sent, stage, wait) = kicks[index];
+            bool sameRoom = ReferenceEquals(room, RoomControls.CurrentRoom);
+            bool left = sameRoom && !ReferenceEquals(room.GetPlayer(player.ActorNumber, false), player);
+            if (sameRoom && !left && now - sent < KickTimeout)
+                continue;
+
+            string result = left ? "loadKickLeft" : "loadKickUnconfirmed";
+            if (entry != null)
+                entry.KickStatus = result;
+            Activity?.Add(entry != null ? "activityLoadKick" : "activityKick", player.NickName, PlayerBans.Account(player),
+                result: result, stage: stage, seconds: wait);
+            kicks.RemoveAt(index);
+        }
+    }
+
+    private void ResetLoading()
+    {
+        generator = null;
+        players.Clear();
+        Roster.Clear();
+        ReadyCount = 0;
     }
 }

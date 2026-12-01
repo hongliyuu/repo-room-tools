@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Realtime;
 using RoomTools.Game;
@@ -38,15 +38,13 @@ internal sealed class RoomPage : VisualElement
     private readonly Label midRunNotice;
     private readonly VisualElement arrivalDiagnostic;
     private readonly VisualElement arrivalRows;
-    private readonly Label loadSummary;
-    private readonly Label loadNotice;
-    private readonly VisualElement loadRows;
     internal PageTabs Tabs { get; }
 
     internal string StatusText { get; private set; } = string.Empty;
 
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
-        bool showRoomStatus, Action<bool> setRoomStatusDisplay)
+        bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
+        ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled)
     {
         this.text = text;
         this.logger = logger;
@@ -113,8 +111,40 @@ internal sealed class RoomPage : VisualElement
         scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
         var midRun = MakeScrollView();
-        var capacityCard = MakeCard();
-        LimitWidth(capacityCard, 640);
+        arrivalDiagnostic = AddJoinSection("midRunProgress");
+        arrivalDiagnostic.style.display = DisplayStyle.None;
+        arrivalRows = new VisualElement();
+        arrivalDiagnostic.Add(arrivalRows);
+
+        var rules = AddJoinSection("midRunControls");
+        var statusRow = MakeControlRow(rules, text["roomAccess"], first: true);
+        midRunAccess = MakeLabel(string.Empty, BodyText, Accent);
+        midRunAccess.style.whiteSpace = WhiteSpace.Normal;
+        midRunAccess.style.maxWidth = Length.Percent(100);
+        statusRow.Add(midRunAccess);
+        midRunNotice = MakeLabel(string.Empty, SmallText, Muted);
+        midRunNotice.style.whiteSpace = WhiteSpace.Normal;
+        midRunNotice.style.marginBottom = 7;
+        rules.Add(midRunNotice);
+        lateJoiningToggle = MakeCheckbox(text["midRunEnable"], enabled =>
+        {
+            if (room is { } current)
+                lateJoining.SetEnabled(current, enabled);
+            Refresh(RoomControls.CurrentRoom);
+        });
+        rules.Add(lateJoiningToggle);
+
+        var stages = MakeActionRow();
+        stages.style.marginLeft = 8;
+        rules.Add(stages);
+        stageChecks = new[]
+        {
+            AddStage(LateJoining.Stage.Shop, "roomShop"),
+            AddStage(LateJoining.Stage.Truck, "roomTruck"),
+            AddStage(LateJoining.Stage.Level, "midRunLevel")
+        };
+
+        var capacityCard = AddJoinSection("midRunRoomSettings");
         var capacityRow = MakeControlRow(capacityCard, text["roomCapacity"], first: true);
         var limitControls = MakeActionRow();
         limitControls.style.flexWrap = Wrap.NoWrap;
@@ -143,81 +173,55 @@ internal sealed class RoomPage : VisualElement
         capacityCard.Add(capacityFeedback);
         SetFeedback(capacityFeedback, string.Empty);
 
-        var rules = MakeCard();
-        LimitWidth(rules, 640);
-        midRun.Add(rules);
-        var statusRow = MakeControlRow(rules, text["roomAccess"], first: true);
-        midRunAccess = MakeLabel(string.Empty, BodyText, Muted);
-        midRunAccess.style.whiteSpace = WhiteSpace.Normal;
-        midRunAccess.style.maxWidth = Length.Percent(100);
-        statusRow.Add(midRunAccess);
-        lateJoiningToggle = MakeCheckbox(text["midRunEnable"], enabled =>
-        {
-            if (room is { } current)
-                lateJoining.SetEnabled(current, enabled);
-            Refresh(RoomControls.CurrentRoom);
-        });
-        lateJoiningToggle.style.marginTop = 8;
-        rules.Add(lateJoiningToggle);
-
-        var stages = MakeActionRow();
-        stages.style.marginLeft = 8;
-        stages.style.marginBottom = 8;
-        rules.Add(stages);
-        stageChecks = new[]
-        {
-            AddStage(LateJoining.Stage.Shop, "roomShop"),
-            AddStage(LateJoining.Stage.Truck, "roomTruck"),
-            AddStage(LateJoining.Stage.Level, "midRunLevel")
-        };
-        roomNamePrefix = MakeCheckbox(text["midRunShowRoomNamePrefix"], shown =>
-        {
-            if (room is { } current)
-                lateJoining.SetShowRoomNamePrefix(current, shown);
-            Refresh(RoomControls.CurrentRoom);
-        });
+        roomNamePrefix = MakeCheckbox(text["midRunShowRoomNamePrefix"],
+            enabled => lateJoining.PrefixPublicRoomName.Value = enabled);
         roomNamePrefix.tooltip = text["midRunRoomNamePrefixHint"];
-        rules.Add(roomNamePrefix);
-        midRunNotice = MakeLabel(string.Empty, BodyText, Muted);
-        midRunNotice.style.whiteSpace = WhiteSpace.Normal;
-        rules.Add(midRunNotice);
-        midRun.Add(capacityCard);
+        capacityCard.Add(roomNamePrefix);
 
-        var display = MakeCard();
-        LimitWidth(display, 640);
-        midRun.Add(display);
+        var display = AddJoinSection("labelsPage");
         var roomStatusDisplay = MakeCheckbox(text["roomHudToggle"], setRoomStatusDisplay);
         SetCheckboxValue(roomStatusDisplay, showRoomStatus);
         display.Add(roomStatusDisplay);
 
-        arrivalDiagnostic = MakeCard();
-        LimitWidth(arrivalDiagnostic, 640);
-        arrivalDiagnostic.style.display = DisplayStyle.None;
-        midRun.Add(arrivalDiagnostic);
-        arrivalDiagnostic.Add(MakeHeading(text["midRunProgress"]));
-        arrivalRows = new VisualElement();
-        arrivalDiagnostic.Add(arrivalRows);
+        var shortcutHint = MakeLabel(string.Empty, SmallText, Muted);
+        shortcutHint.style.whiteSpace = WhiteSpace.Normal;
+        shortcutHint.style.display = DisplayStyle.None;
+        var shortcutButton = shortcutCapture.CreateButton(rosterShortcut, shortcutHint, 128, eitherAlt: true);
+        var rosterRow = MakeActionRow();
+        rosterRow.style.justifyContent = Justify.SpaceBetween;
+        rosterRow.style.minHeight = 42;
+        rosterRow.style.borderTopWidth = 1;
+        rosterRow.style.borderTopColor = Divider;
+        rosterRow.style.marginTop = 6;
+        var rosterToggle = MakeCheckbox(text["roomRosterEnabled"], enabled =>
+        {
+            rosterEnabled.Value = enabled;
+            shortcutCapture.Reset();
+            SetControlEnabled(shortcutButton, enabled);
+        });
+        SetCheckboxValue(rosterToggle, rosterEnabled.Value);
+        SetControlEnabled(shortcutButton, rosterEnabled.Value);
+        rosterRow.Add(rosterToggle);
+        rosterRow.Add(shortcutButton);
+        display.Add(rosterRow);
+        display.Add(shortcutHint);
 
-        var diagnostic = MakeCard();
-        LimitWidth(diagnostic, 640);
-        midRun.Add(diagnostic);
-        diagnostic.Add(MakeHeading(text["loadingDiagnostics"]));
-        loadSummary = MakeLabel(text["noActiveLoading"], BodyText, Muted);
-        loadSummary.style.whiteSpace = WhiteSpace.Normal;
-        diagnostic.Add(loadSummary);
-        loadRows = new VisualElement();
-        diagnostic.Add(loadRows);
-        loadNotice = MakeLabel(text["loadLong"], BodyText, Muted);
-        loadNotice.style.whiteSpace = WhiteSpace.Normal;
-        loadNotice.style.marginTop = 6;
-        diagnostic.Add(loadNotice);
-        loadNotice.style.display = DisplayStyle.None;
         Tabs = new PageTabs(text["room"], (text["roomOverview"], scroll), (text["midRunJoining"], midRun),
             (text["saves"], saves));
         Add(Tabs);
 
         ResetConfirmation();
         Refresh(null);
+
+        VisualElement AddJoinSection(string caption)
+        {
+            var card = MakeCard();
+            LimitWidth(card, 640);
+            card.style.flexShrink = 0;
+            card.Add(MakeHeading(text[caption]));
+            midRun.Add(card);
+            return card;
+        }
 
         (LateJoining.Stage, Toggle) AddStage(LateJoining.Stage stage, string key)
         {
@@ -290,7 +294,7 @@ internal sealed class RoomPage : VisualElement
         currentLocation.text = location;
         roomType.text = type;
         string status = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
-        StatusText = RoomStatusOverlay.DescribeRoomName(lateJoining, room, status);
+        StatusText = RoomStatusOverlay.DescribeRoomName(room, status);
         accessStatus.text = text[joinStatus];
         accessStatus.style.color = joinStatus == "roomJoinable" ? Positive : Ink;
         midRunAccess.text = accessStatus.text;
@@ -306,44 +310,24 @@ internal sealed class RoomPage : VisualElement
         RefreshCapacityButton();
     }
 
-    internal void RefreshLoading(LoadingStatus loading)
+    internal void RefreshJoinProgress()
     {
-        if (loadRows.panel == null)
+        if (arrivalRows.panel == null)
             return;
 
         arrivalRows.Clear();
-        bool showArrivals = lateJoining.Progress.Count > 0 || lateJoining.LastInterrupted.HasValue;
-        arrivalDiagnostic.style.display = showArrivals ? DisplayStyle.Flex : DisplayStyle.None;
-        foreach (var (name, stage, seconds) in lateJoining.Progress)
-            RenderArrival(name, stage, seconds, interrupted: false);
-        if (lateJoining.LastInterrupted is { } interrupted)
-            RenderArrival(interrupted.Name, interrupted.Stage, interrupted.Seconds, interrupted: true);
-
-        loadRows.Clear();
-        if (loading.Active)
-        {
-            RenderLoading(loading.Players, loading.Seconds, loading.WaitingCount, "loadingStarted");
-        }
-        else if (loading.LastDelay is { } delay)
-        {
-            RenderLoading(delay.Players, delay.Seconds, delay.WaitingCount, "lastLoadingDelay");
-        }
-        else
-        {
-            loadSummary.text = text["noActiveLoading"];
-            loadNotice.style.display = DisplayStyle.None;
-        }
+        arrivalDiagnostic.style.display = lateJoining.Progress.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        foreach (var (player, stage, seconds) in lateJoining.Progress)
+            RenderArrival(player.NickName, stage, seconds);
     }
 
-    private void RenderArrival(string name, string stage, int seconds, bool interrupted)
+    private void RenderArrival(string name, string stage, int seconds)
     {
         var row = MakeControlRow(arrivalRows, string.IsNullOrWhiteSpace(name) ? text["unnamed"] : name,
             first: arrivalRows.childCount == 0);
         row[0].style.flexShrink = 1;
         string status = text.Format("midRunStageTime", text[stage], seconds);
-        if (interrupted)
-            status = text.Format("midRunInterrupted", status);
-        else if (seconds >= LoadingStatus.DelayedAfterSeconds)
+        if (seconds >= LoadingStatus.DelayedAfterSeconds)
             status = text.Format("midRunDelayed", status);
         var detail = MakeLabel(status, BodyText, Muted);
         detail.style.whiteSpace = WhiteSpace.Normal;
@@ -355,9 +339,7 @@ internal sealed class RoomPage : VisualElement
         bool canConfigure = LateJoining.IsSupported && LateJoining.CanConfigure(current);
         SetControlEnabled(lateJoiningToggle, canConfigure);
         SetCheckboxValue(lateJoiningToggle, lateJoining.Enabled);
-        SetCheckboxValue(roomNamePrefix, lateJoining.ShowRoomNamePrefix);
-        SetControlEnabled(roomNamePrefix, canConfigure && current != null
-            && !string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)));
+        SetCheckboxValue(roomNamePrefix, lateJoining.PrefixPublicRoomName.Value);
         foreach (var (stage, check) in stageChecks)
         {
             bool available = stage != LateJoining.Stage.Level || LateJoinLevel.IsSupported;
@@ -369,20 +351,6 @@ internal sealed class RoomPage : VisualElement
         midRunNotice.text = text[(current == null ? null : lateJoining.ClosedReason(current)) ?? (current == null ? "noHostedRoom"
             : current != RoomControls.HostRoom ? "midRunHostOnly"
             : !LateJoining.IsSupported ? "midRunUnsupported" : !canConfigure ? "roomSteamUnavailable" : "midRunRuleHint")];
-    }
-
-    private void RenderLoading(IReadOnlyList<(string Name, string Stage)> players, int seconds, int waiting, string summaryKey)
-    {
-        loadNotice.style.display = seconds >= LoadingStatus.DelayedAfterSeconds && waiting != 0
-            ? DisplayStyle.Flex : DisplayStyle.None;
-        loadSummary.text = $"{text.Format(summaryKey, seconds)}  ·  "
-            + text.Format("loadProgress", players.Count - waiting, players.Count);
-        foreach (var (name, stage) in players)
-        {
-            var row = MakeControlRow(loadRows, string.IsNullOrWhiteSpace(name) ? text["unnamed"] : name);
-            row.style.minHeight = 34;
-            row.Add(MakeLabel(text[stage], BodyText, stage == "loadReady" ? Positive : Muted));
-        }
     }
 
     private void RefreshCapacityButton()

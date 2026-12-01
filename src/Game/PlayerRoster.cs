@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using Photon.Pun;
+using Photon.Realtime;
 using RoomTools.Features.Players;
 using UnityEngine;
 
@@ -371,17 +372,22 @@ internal static class PlayerRoster
     }
 
     internal static bool CanKick(PlayerSummary selected) => selected.ActorNumber > 0 && !selected.IsHost
-        && NetworkManager.instance && RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false)
-            is { IsInactive: false, IsMasterClient: false, IsLocal: false } player
-        && (selected.AccountId == null || selected.AccountId == PlayerBans.Account(player));
+        && RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false) is { } player
+        && CanKick(player) && (selected.AccountId == null || selected.AccountId == PlayerBans.Account(player));
+
+    internal static bool CanKick(Player player) => NetworkManager.instance && !player.IsInactive
+        && !player.IsMasterClient && !player.IsLocal
+        && ReferenceEquals(RoomControls.HostRoom?.GetPlayer(player.ActorNumber, false), player);
 
     internal static bool TryKick(PlayerSummary selected)
     {
-        if (!CanKick(selected))
-            return false;
+        return CanKick(selected) && RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false) is { } player
+            && TryKick(player);
+    }
 
-        var player = RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false);
-        if (player == null)
+    internal static bool TryKick(Player player)
+    {
+        if (!CanKick(player))
             return false;
 
         NetworkManager.instance.KickPlayer(player);

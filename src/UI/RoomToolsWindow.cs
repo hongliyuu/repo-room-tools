@@ -1,4 +1,5 @@
 using System;
+using RoomTools.Features.Rooms;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
@@ -17,6 +18,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private static FontAsset? sharedFont;
     private readonly VisualElement root;
     private readonly VisualElement panel;
+    private readonly LoadingPanel loading;
     private readonly Button close;
     private readonly ScrollView navigation;
     private readonly VisualElement body;
@@ -32,10 +34,11 @@ internal sealed class RoomToolsWindow : IDisposable
     private int buttonsPressedInWindow;
     private bool blocksMouseThisFrame;
 
-    public RoomToolsWindow(Transform parent, string closeCaption, VisualElement loading, VisualElement roomStatusOverlay,
+    public RoomToolsWindow(Transform parent, string closeCaption, LoadingPanel loading, VisualElement roomStatusOverlay,
         VisualElement worldLabels, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, VisualElement Page)[] pages)
     {
+        this.loading = loading;
         if (layout is { } previous)
         {
             position = previous.Position;
@@ -71,7 +74,6 @@ internal sealed class RoomToolsWindow : IDisposable
         root.style.color = Ink;
         root.style.fontSize = BodyText;
         root.Add(worldLabels);
-        root.Add(loading);
         root.Add(roomStatusOverlay);
 
         panel = new VisualElement();
@@ -81,6 +83,7 @@ internal sealed class RoomToolsWindow : IDisposable
         Round(panel, 12);
         Outline(panel);
         root.Add(panel);
+        root.Add(loading);
 
         var header = new VisualElement();
         header.style.flexDirection = FlexDirection.Row;
@@ -270,9 +273,12 @@ internal sealed class RoomToolsWindow : IDisposable
         Closed?.Invoke();
     }
 
+    internal bool LoadingOwnsInput => loading.Interactive;
+
     internal bool BlocksMouseInput()
     {
-        if (!IsOpen && buttonsPressedInWindow == 0 && !blocksMouseThisFrame)
+        bool loadingInteractive = LoadingOwnsInput;
+        if (!IsOpen && !loadingInteractive && buttonsPressedInWindow == 0 && !blocksMouseThisFrame)
             return false;
 
         int frame = Time.frameCount;
@@ -281,12 +287,16 @@ internal sealed class RoomToolsWindow : IDisposable
 
         mouseSampleFrame = frame;
         bool pointerInside = false;
-        if (IsOpen && panel.panel is { } runtimePanel)
+        if ((IsOpen || loadingInteractive) && root.panel is { } runtimePanel)
         {
             Vector2 mouse = Input.mousePosition;
             Vector2 pointer = RuntimePanelUtils.ScreenToPanel(runtimePanel, new Vector2(mouse.x, Screen.height - mouse.y));
-            var dropdown = runtimePanel.visualTree.Q(className: GenericDropdownMenu.containerOuterUssClassName);
-            pointerInside = panel.worldBound.Contains(pointer) || dropdown?.worldBound.Contains(pointer) == true;
+            pointerInside = loadingInteractive && loading.worldBound.Contains(pointer);
+            if (IsOpen && !pointerInside)
+            {
+                var dropdown = runtimePanel.visualTree.Q(className: GenericDropdownMenu.containerOuterUssClassName);
+                pointerInside = panel.worldBound.Contains(pointer) || dropdown?.worldBound.Contains(pointer) == true;
+            }
         }
 
         // Game code may read input before UI Toolkit dispatches the corresponding pointer event.

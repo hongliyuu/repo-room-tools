@@ -53,6 +53,14 @@ internal sealed class InlineConfirmation
         return true;
     }
 
+    internal bool IsArmed(Button button) => active == button;
+
+    internal void Reset(Button button)
+    {
+        if (IsArmed(button))
+            Reset();
+    }
+
     internal void Reset()
     {
         if (active == null)

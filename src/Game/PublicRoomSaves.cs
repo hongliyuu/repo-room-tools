@@ -82,22 +82,29 @@ internal static class PublicRoomSaves
                 || NativeMenu.GetCurrentPage() is not { menuPageIndex: MenuPageIndex.ServerList } serverList)
                 return;
 
-            var confirm = confirmEvent;
+            var nativeConfirm = confirmEvent;
             confirmEvent = roomName =>
             {
                 if (!__instance || NativeMenu.GetCurrentPage() != serverList)
                     return;
                 if (getText == null || !MainMenuOpen.instance || !StatsManager.instance)
                 {
-                    confirm(roomName);
+                    ConfirmNamedRoom(roomName);
                     return;
                 }
 
                 int previousMode = (int)MainMenuOpen.instance.MainMenuGetState();
                 SemiFunc.MainMenuSetMultiplayer();
                 var page = __instance.PageOpenOnTop(MenuPageIndex.Saves);
-                picker = (page, roomName, confirm, previousMode);
+                picker = (page, roomName, ConfirmNamedRoom, previousMode);
             };
+
+            void ConfirmNamedRoom(string roomName)
+            {
+                if (LateJoining.Instance?.PrefixPublicRoomName.Value == true && getText?.Invoke() is { } text)
+                    roomName = text.WithLateJoinPrefix(roomName);
+                nativeConfirm(roomName);
+            }
         }
     }
 
