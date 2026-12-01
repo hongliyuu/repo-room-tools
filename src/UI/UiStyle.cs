@@ -26,6 +26,10 @@ internal static class UiStyle
     internal static readonly Color Positive = new Color32(17, 105, 81, 255);
     internal static readonly Color Danger = new Color32(155, 42, 52, 255);
     internal static readonly Color DangerBackground = new Color32(255, 239, 240, 255);
+    internal static readonly Color Warning = new Color32(139, 66, 14, 255);
+    private static readonly Color WarningBackground = new Color32(255, 241, 220, 255);
+
+    internal enum ButtonTone { Standard, Primary, Caution, Destructive }
 
     internal static Label MakeLabel(string value, int size, Color color)
     {
@@ -259,6 +263,18 @@ internal static class UiStyle
         element.style.textOverflow = TextOverflow.Ellipsis;
     }
 
+    internal static Button MakeButton(string caption, Action? action, ButtonTone tone = ButtonTone.Standard)
+    {
+        var (background, foreground) = tone switch
+        {
+            ButtonTone.Primary => (Accent, Surface),
+            ButtonTone.Caution => (WarningBackground, Warning),
+            ButtonTone.Destructive => (DangerBackground, Danger),
+            _ => (Surface, Ink)
+        };
+        return MakeButton(caption, action, background, foreground);
+    }
+
     internal static Button MakeButton(string caption, Action? action, Color background, Color foreground)
     {
         var button = new Button(action) { text = caption, enableRichText = false };
@@ -380,17 +396,10 @@ internal static class UiStyle
         return card;
     }
 
-    internal static void LimitWidth(VisualElement element, int width)
-    {
-        element.style.width = Length.Percent(100);
-        element.style.maxWidth = width;
-        element.style.alignSelf = Align.FlexStart;
-    }
-
-    internal static ScrollView MakeScrollView()
+    internal static ScrollView MakeScrollView(bool page = false)
     {
         var scroll = new ScrollView(ScrollViewMode.Vertical);
-        StyleScrollView(scroll);
+        StyleScrollView(scroll, page);
         return scroll;
     }
 
@@ -402,7 +411,7 @@ internal static class UiStyle
             StyleScrollView(scroll);
     }
 
-    internal static void StyleScrollView(ScrollView scroll)
+    internal static void StyleScrollView(ScrollView scroll, bool page = false)
     {
         scroll.style.flexGrow = 1;
         scroll.style.minHeight = 0;
@@ -414,6 +423,17 @@ internal static class UiStyle
         scroll.contentViewport.parent.style.flexGrow = 1;
         scroll.verticalScroller.style.width = 8;
         scroll.verticalScroller.style.marginLeft = 5;
+        if (page)
+        {
+            // Use the window's right padding so the content width is stable when scrolling starts.
+            scroll.style.overflow = Overflow.Visible;
+            scroll.contentViewport.parent.style.overflow = Overflow.Visible;
+            var scrollbar = scroll.verticalScroller.style;
+            scrollbar.position = Position.Absolute;
+            scrollbar.top = scrollbar.bottom = 0;
+            scrollbar.right = -12;
+            scrollbar.marginLeft = 0;
+        }
         scroll.verticalScroller.style.backgroundColor = Divider;
         scroll.verticalScroller.lowButton.style.display = DisplayStyle.None;
         scroll.verticalScroller.highButton.style.display = DisplayStyle.None;

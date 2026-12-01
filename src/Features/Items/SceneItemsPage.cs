@@ -281,7 +281,7 @@ internal sealed class SceneItemsPage : VisualElement
             Button? delete = null;
             if (item.Category == SceneItems.Kind.Equipment)
             {
-                var button = MakeButton(text["sceneEquipmentDelete"], null, DangerBackground, Danger);
+                var button = MakeButton(text["sceneEquipmentDelete"], null, ButtonTone.Destructive);
                 button.clicked += () => AskDelete(item.Object, button);
                 AddListActionSlot(actions, button);
                 delete = button;
@@ -301,7 +301,7 @@ internal sealed class SceneItemsPage : VisualElement
 
     private Button AddAction(VisualElement line, string key, Action action)
     {
-        var button = MakeButton(text[key], action, Surface, Accent);
+        var button = MakeButton(text[key], action);
         AddListActionSlot(line, button);
         return button;
     }

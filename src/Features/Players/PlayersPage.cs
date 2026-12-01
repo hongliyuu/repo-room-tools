@@ -74,7 +74,6 @@ internal sealed class PlayersPage : VisualElement
         style.minHeight = 0;
 
         var personal = MakeCard();
-        LimitWidth(personal, 760);
         personal.style.flexShrink = 0;
         personal.style.paddingTop = personal.style.paddingBottom = 5;
         var controls = MakeActionRow();
@@ -120,7 +119,6 @@ internal sealed class PlayersPage : VisualElement
         columns.style.paddingLeft = columns.style.paddingRight = 0;
         columns.style.paddingTop = columns.style.paddingBottom = 0;
         columns.style.marginBottom = 0;
-        LimitWidth(columns, 760);
         Add(columns);
 
         var list = new VisualElement();
@@ -170,7 +168,7 @@ internal sealed class PlayersPage : VisualElement
         detailScroll.Add(selectedAccount);
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
-        rescue = AddAction(rescueActions, "healPlayer", RescueSelected, AccentBackground, Accent);
+        rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
 
         var movement = AddGroup("playerMoveGroup", out _);
         moveButtons = new[]
@@ -181,7 +179,7 @@ internal sealed class PlayersPage : VisualElement
         };
 
         var interaction = AddGroup("playerInteractionGroup", out _);
-        copyOutfit = AddAction(interaction, "copyOutfit", CopyOutfit, Surface, Ink);
+        copyOutfit = AddAction(interaction, "copyOutfit", CopyOutfit);
         var voice = AddGroup("playerVoiceGroup", out _);
         volume = MakeNumberControl(string.Empty, PlayerMute.DefaultVolume, 0, PlayerMute.MaximumVolume);
         volume.style.width = 112;
@@ -201,15 +199,15 @@ internal sealed class PlayersPage : VisualElement
                 PlayerMute.SetVolume(player, evt.newValue);
             volumeValue.text = $"{evt.newValue}%";
         });
-        mute = AddAction(voice, "playerMute", ToggleMute, Surface, Ink);
+        mute = AddAction(voice, "playerMute", ToggleMute);
 
         var access = AddGroup("playerAccessGroup", out _);
-        admin = AddAction(access, "adminGrant", ToggleAdmin, Surface, Accent);
+        admin = AddAction(access, "adminGrant", ToggleAdmin);
 
         var moderation = AddGroup("playerModerationGroup", out var moderationSection);
-        kick = AddAction(moderation, "kickPlayer", AskKick, Surface, Danger);
-        banRoom = AddAction(moderation, "banRoom", () => AskBan(false), Surface, Danger);
-        banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), Surface, Danger);
+        kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
+        banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
+        banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);
         kickPrompt = MakeLabel(string.Empty, BodyText, Danger);
         kickPrompt.style.whiteSpace = WhiteSpace.Normal;
         kickPrompt.style.marginBottom = 6;
@@ -236,7 +234,7 @@ internal sealed class PlayersPage : VisualElement
                     return;
                 string result = this.movePlayer(player, action);
                 notify(text[result], result == "playerMoveSent");
-            }, Surface, Ink);
+            });
             button.tooltip = text["playerMoveRequiresHost"];
             return (action, button);
         }
@@ -272,9 +270,9 @@ internal sealed class PlayersPage : VisualElement
             return actions;
         }
 
-        Button AddAction(VisualElement row, string key, Action action, UnityEngine.Color background, UnityEngine.Color foreground)
+        Button AddAction(VisualElement row, string key, Action action, ButtonTone tone = ButtonTone.Standard)
         {
-            var button = MakeButton(text[key], action, background, foreground);
+            var button = MakeButton(text[key], action, tone);
             button.style.marginRight = 6;
             button.style.marginTop = button.style.marginBottom = 2;
             row.Add(button);

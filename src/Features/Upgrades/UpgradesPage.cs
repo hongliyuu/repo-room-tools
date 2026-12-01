@@ -61,11 +61,10 @@ internal sealed class UpgradesPage : VisualElement
         notice.style.whiteSpace = WhiteSpace.Normal;
         Add(notice);
 
-        var scroll = MakeScrollView();
+        var scroll = MakeScrollView(page: true);
         scroll.style.flexBasis = 0;
         Add(scroll);
         var table = MakeCard();
-        LimitWidth(table, 820);
         scroll.Add(table);
         rows = new Row[TeamUpgrades.Attributes.Length];
         for (int i = 0; i < rows.Length; i++)
@@ -116,13 +115,12 @@ internal sealed class UpgradesPage : VisualElement
         footer.style.justifyContent = Justify.SpaceBetween;
         footer.style.paddingTop = 6;
         footer.style.flexShrink = 0;
-        LimitWidth(footer, 820);
         Add(footer);
         preview = MakeLabel(string.Empty, SmallText, Muted);
         preview.style.whiteSpace = WhiteSpace.Normal;
         preview.style.flexShrink = 1;
         footer.Add(preview);
-        apply = MakeButton(text["upgradeApplyLevel"], Apply, Accent, Surface);
+        apply = MakeButton(text["upgradeApplyLevel"], Apply, ButtonTone.Primary);
         footer.Add(apply);
         feedback = MakeLabel(string.Empty, SmallText, Muted);
         feedback.style.whiteSpace = WhiteSpace.Normal;

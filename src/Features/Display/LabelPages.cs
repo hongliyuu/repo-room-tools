@@ -11,10 +11,9 @@ internal static class LabelPages
     internal static ScrollView Build(UiText text, LabelSettings settings, bool scanning)
     {
         var mode = scanning ? settings.Scan : settings.Always;
-        var page = MakeScrollView();
+        var page = MakeScrollView(page: true);
         var controls = MakeCard();
         controls.style.flexShrink = 0;
-        LimitWidth(controls, 660);
         page.Add(controls);
         AddCheckbox(controls, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
@@ -30,7 +29,6 @@ internal static class LabelPages
 
         var fields = MakeCard();
         fields.style.flexShrink = 0;
-        LimitWidth(fields, 660);
         page.Add(fields);
         fields.Add(MakeHeading(text["labelsExtraInfo"]));
         var options = MakeActionRow();
@@ -44,7 +42,6 @@ internal static class LabelPages
 
         var categories = MakeCard();
         categories.style.flexShrink = 0;
-        LimitWidth(categories, 660);
         page.Add(categories);
         categories.Add(MakeHeading(text["labelsTargets"]));
         var filters = MakeActionRow();

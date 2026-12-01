@@ -11,10 +11,9 @@ internal static class ItemUtilityPages
 {
     internal static ScrollView Battery(UiText text, ItemUtilityRules rules)
     {
-        var page = MakeScrollView();
+        var page = MakeScrollView(page: true);
         var card = MakeCard();
         card.style.flexShrink = 0;
-        LimitWidth(card, 592);
         page.Add(card);
         card.Add(MakeHeading(text["itemUnlimitedBattery"]));
         var categories = MakeActionRow();
@@ -29,10 +28,9 @@ internal static class ItemUtilityPages
 
     internal static ScrollView Vehicles(UiText text, ItemUtilityRules rules)
     {
-        var page = MakeScrollView();
+        var page = MakeScrollView(page: true);
         var driving = MakeCard();
         driving.style.flexShrink = 0;
-        LimitWidth(driving, 592);
         page.Add(driving);
         AddOption(driving, text["itemVehicleUnlimitedBattery"], rules.Vehicles, rules);
         AddOption(driving, text["vehicleLift"], rules.DrivingLift, rules);
@@ -40,7 +38,6 @@ internal static class ItemUtilityPages
 
         var cargo = MakeCard();
         cargo.style.flexShrink = 0;
-        LimitWidth(cargo, 592);
         page.Add(cargo);
         cargo.Add(MakeHeading(text["itemCargo"]));
         var rangeRow = MakeControlRow(cargo, text["itemCargoRange"], first: true);
@@ -74,7 +71,6 @@ internal static class ItemUtilityPages
 
         var hover = MakeCard();
         hover.style.flexShrink = 0;
-        LimitWidth(hover, 592);
         page.Add(hover);
         hover.Add(MakeHeading(text["itemVehicleHover"]));
         var categories = MakeActionRow();
@@ -88,7 +84,7 @@ internal static class ItemUtilityPages
 
     internal static ScrollView Cart(UiText text, CartCargoScaling scaling)
     {
-        var page = MakeScrollView();
+        var page = MakeScrollView(page: true);
         var general = AddCard();
         var shrink = AddToggle(general, text["itemCartShrinkCargo"], scaling.Enabled, () => scaling.Available);
         AddToggle(general, text["itemCartCrushEnemies"], scaling.CrushEnemies, () => CartCargoScaling.CanCrush);
@@ -120,7 +116,6 @@ internal static class ItemUtilityPages
         {
             var card = MakeCard();
             card.style.flexShrink = 0;
-            LimitWidth(card, 592);
             page.Add(card);
             return card;
         }
@@ -214,7 +209,6 @@ internal static class ItemUtilityPages
     {
         var card = MakeCard();
         card.style.flexShrink = 0;
-        LimitWidth(card, 592);
         page.Add(card);
         card.Add(MakeHeading(text["itemFreeCharging"]));
         AddOption(card, text["itemFreeChargingToggle"], rules.FreeCharging, rules);
@@ -222,7 +216,6 @@ internal static class ItemUtilityPages
 
         var healing = MakeCard();
         healing.style.flexShrink = 0;
-        LimitWidth(healing, 592);
         page.Add(healing);
         healing.Add(MakeHeading(text["itemStationHealing"]));
         var enabled = AddOption(healing, text["itemStationHealingToggle"], rules.StationHealing, rules);

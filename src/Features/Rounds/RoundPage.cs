@@ -48,12 +48,11 @@ internal sealed class RoundPage : VisualElement
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
-        var scroll = MakeScrollView();
-        var extractionScroll = MakeScrollView();
+        var scroll = MakeScrollView(page: true);
+        var extractionScroll = MakeScrollView(page: true);
 
         var actions = MakeCard();
         actions.style.flexShrink = 0;
-        LimitWidth(actions, 680);
         actions.style.paddingTop = actions.style.paddingBottom = 2;
         scroll.Add(actions);
         var currentRow = MakeControlRow(actions, text["currentMap"], first: true);
@@ -78,7 +77,7 @@ internal sealed class RoundPage : VisualElement
         mapPicker.style.marginBottom = 4;
         mapActions.Add(mapPicker);
         var mapPrompt = MakePrompt();
-        changeMap = MakeButton(text["changeMap"], () => AskForMap(mapPrompt), Surface, Ink);
+        changeMap = MakeButton(text["changeMap"], () => AskForMap(mapPrompt), ButtonTone.Caution);
         changeMap.style.marginBottom = 4;
         mapActions.Add(changeMap);
         actions.Add(mapPrompt);
@@ -95,7 +94,6 @@ internal sealed class RoundPage : VisualElement
         AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby);
 
         var extraction = MakeCard();
-        LimitWidth(extraction, 680);
         extractionScroll.Add(extraction);
         var toolbar = MakeActionRow();
         toolbar.style.justifyContent = Justify.SpaceBetween;
@@ -135,7 +133,7 @@ internal sealed class RoundPage : VisualElement
 
         void AddTransition(string caption, string confirmCaption, string prompt, Func<bool> available, Func<Level, bool> execute)
         {
-            var button = MakeButton(text[caption], null, Surface, Ink);
+            var button = MakeButton(text[caption], null, ButtonTone.Caution);
             button.clicked += () => AskForTransition(button, text[confirmCaption], operationsPrompt, text[prompt], available, execute);
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
@@ -146,7 +144,7 @@ internal sealed class RoundPage : VisualElement
 
     private static Label MakePrompt()
     {
-        var label = MakeLabel(string.Empty, BodyText, Danger);
+        var label = MakeLabel(string.Empty, BodyText, Warning);
         label.style.whiteSpace = WhiteSpace.Normal;
         label.style.marginBottom = 8;
         label.style.display = DisplayStyle.None;
@@ -257,7 +255,7 @@ internal sealed class RoundPage : VisualElement
             {
                 var hint = MakePrompt();
                 extractionRows.Add(hint);
-                var finish = MakeButton(text["finishExtraction"], null, Surface, Ink);
+                var finish = MakeButton(text["finishExtraction"], null, ButtonTone.Caution);
                 finish.clicked += () =>
                 {
                     if (confirmation.TryConfirm(finish))
@@ -268,7 +266,7 @@ internal sealed class RoundPage : VisualElement
                     {
                         pendingExtraction = null;
                         Apply("finish extraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested");
-                    }, hint, text.Format("finishExtractionPrompt", name));
+                    }, hint, text.Format("finishExtractionPrompt", name), caution: true);
                 };
                 SetControlEnabled(finish, canFinish);
                 action = finish;
@@ -329,7 +327,7 @@ internal sealed class RoundPage : VisualElement
         {
             ResetConfirmation();
             Apply("run transition", () => execute(origin), "roundTransitionRequested");
-        }, hint, prompt);
+        }, hint, prompt, caution: true);
     }
 
     private void AskForMap(Label hint)

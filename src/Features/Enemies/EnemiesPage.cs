@@ -48,7 +48,7 @@ internal sealed class EnemiesPage : VisualElement
             actions.style.flexShrink = 0;
             actions.style.width = 160;
             Protection = MakeButton(text["sceneItemInvincible"], () => protect(this), Surface, Accent);
-            Kill = MakeButton(text["enemyKill"], () => kill(this), DangerBackground, Danger);
+            Kill = MakeButton(text["enemyKill"], () => kill(this), ButtonTone.Destructive);
             AddListActionSlot(actions, Protection);
             AddListActionSlot(actions, Kill);
             Add(actions);
@@ -129,7 +129,7 @@ internal sealed class EnemiesPage : VisualElement
         search.style.marginRight = 8;
         search.style.marginBottom = 4;
         toolbar.Add(search);
-        killAll = MakeButton(text["enemyKillAll"], null, DangerBackground, Danger);
+        killAll = MakeButton(text["enemyKillAll"], null, ButtonTone.Destructive);
         killAll.style.marginBottom = 4;
         killAll.tooltip = text["enemyKillAllHint"];
         killAll.clicked += () =>

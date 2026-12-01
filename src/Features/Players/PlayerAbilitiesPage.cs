@@ -34,19 +34,18 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
-        var scroll = MakeScrollView();
+        var scroll = MakeScrollView(page: true);
         Add(scroll);
 
         var rescue = MakeCard();
         rescue.style.flexShrink = 0;
-        LimitWidth(rescue, 592);
         rescue.Add(MakeHeading(text["playerTeamRescue"]));
         scroll.Add(rescue);
         var actions = MakeActionRow();
         rescue.Add(actions);
-        healTeam = MakeButton(text["healTeam"], () => RescueTeam(false), Surface, Accent);
-        reviveTeam = MakeButton(text["reviveTeam"], () => RescueTeam(true), Surface, Accent);
-        returnToTruck = MakeButton(text["teamReturnTruck"], AskReturnToTruck, Surface, Accent);
+        healTeam = MakeButton(text["healTeam"], () => RescueTeam(false));
+        reviveTeam = MakeButton(text["reviveTeam"], () => RescueTeam(true));
+        returnToTruck = MakeButton(text["teamReturnTruck"], AskReturnToTruck);
         healTeam.style.marginRight = reviveTeam.style.marginRight = 6;
         healTeam.style.marginBottom = reviveTeam.style.marginBottom = returnToTruck.style.marginBottom = 4;
         actions.Add(healTeam);

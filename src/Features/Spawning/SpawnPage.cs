@@ -184,7 +184,7 @@ internal sealed class SpawnPage : VisualElement
         teammate.style.marginRight = 8;
         teammate.style.marginBottom = 4;
         controls.Add(teammate);
-        spawn = MakeButton(text["spawn"], Run, AccentBackground, Accent);
+        spawn = MakeButton(text["spawn"], Run, ButtonTone.Primary);
         spawn.style.marginBottom = 4;
         controls.Add(spawn);
         status = MakeLabel(string.Empty, SmallText, Muted);

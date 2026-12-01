@@ -40,14 +40,13 @@ internal sealed class SavesPage : VisualElement
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
-        LimitWidth(this, 760);
 
         var toolbar = MakeActionRow();
         toolbar.style.justifyContent = Justify.SpaceBetween;
         toolbar.style.marginBottom = 8;
         toolbar.style.flexShrink = 0;
         Add(toolbar);
-        refresh = MakeButton(text["refreshSaves"], ReadSaves, AccentBackground, Accent);
+        refresh = MakeButton(text["refreshSaves"], ReadSaves);
         toolbar.Add(refresh);
         protection = MakeLabel(text[protectionInstalled ? "saveProtectionOn" : "saveProtectionUnavailable"],
             SmallText, protectionInstalled ? Muted : Danger);
@@ -113,8 +112,8 @@ internal sealed class SavesPage : VisualElement
         mode.style.marginRight = 6;
         mode.style.marginBottom = 4;
         saveActions.Add(mode);
-        load = AddAction("loadSave", () => LoadSave(mode.index == 1), Accent, Surface);
-        delete = AddAction("deleteSave", AskDelete, DangerBackground, Danger);
+        load = AddAction("loadSave", () => LoadSave(mode.index == 1), ButtonTone.Primary);
+        delete = AddAction("deleteSave", AskDelete, ButtonTone.Destructive);
 
         confirmPrompt = MakeLabel(string.Empty, BodyText, Muted);
         confirmPrompt.style.whiteSpace = WhiteSpace.Normal;
@@ -132,9 +131,9 @@ internal sealed class SavesPage : VisualElement
         RegisterCallback<AttachToPanelEvent>(_ => ReadSaves());
         RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
-        Button AddAction(string key, Action run, UnityEngine.Color background, UnityEngine.Color foreground)
+        Button AddAction(string key, Action run, ButtonTone tone)
         {
-            var button = MakeButton(text[key], run, background, foreground);
+            var button = MakeButton(text[key], run, tone);
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
             saveActions.Add(button);

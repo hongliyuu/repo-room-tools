@@ -51,7 +51,6 @@ internal sealed class ReviveRules
     internal VisualElement MakeControls(UiText text)
     {
         var controls = MakeCard();
-        LimitWidth(controls, 592);
         controls.style.flexShrink = 0;
         controls.Add(MakeHeading(text["autoRevive"]));
         var toggle = MakeCheckbox(text["autoReviveEnable"], value =>

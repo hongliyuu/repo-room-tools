@@ -52,10 +52,9 @@ internal sealed class RoomPage : VisualElement
         startConfirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
-        var scroll = MakeScrollView();
+        var scroll = MakeScrollView(page: true);
 
         overview = MakeCard();
-        LimitWidth(overview, 680);
         overview.style.paddingLeft = overview.style.paddingRight = 20;
         overview.style.paddingTop = overview.style.paddingBottom = 16;
         overview.style.marginBottom = 16;
@@ -93,12 +92,11 @@ internal sealed class RoomPage : VisualElement
         roomNotice.style.whiteSpace = WhiteSpace.Normal;
         scroll.Add(roomNotice);
         var controls = MakeCard();
-        LimitWidth(controls, 680);
         controls.style.paddingTop = controls.style.paddingBottom = 2;
         scroll.Add(controls);
 
         var startRow = MakeControlRow(controls, text["roomOperations"], first: true);
-        start = MakeButton(text["startRun"], AskStart, Accent, Surface);
+        start = MakeButton(text["startRun"], AskStart, ButtonTone.Primary);
         var startActions = MakeActionRow();
         startActions.style.maxWidth = Length.Percent(100);
         startActions.Add(start);
@@ -110,7 +108,7 @@ internal sealed class RoomPage : VisualElement
         SetFeedback(feedback, string.Empty);
         scroll.RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
-        var midRun = MakeScrollView();
+        var midRun = MakeScrollView(page: true);
         arrivalDiagnostic = AddJoinSection("midRunProgress");
         arrivalDiagnostic.style.display = DisplayStyle.None;
         arrivalRows = new VisualElement();
@@ -164,7 +162,7 @@ internal sealed class RoomPage : VisualElement
         capacityValue.style.marginRight = 6;
         capacityValue.style.unityTextAlign = UnityEngine.TextAnchor.MiddleCenter;
         limitControls.Add(capacityValue);
-        applyCapacity = MakeButton(text["applyCapacityShort"], () => ChangeCapacity(capacity.value), Surface, Ink);
+        applyCapacity = MakeButton(text["applyCapacityShort"], () => ChangeCapacity(capacity.value), ButtonTone.Primary);
         applyCapacity.style.flexShrink = 0;
         limitControls.Add(applyCapacity);
         capacity.RegisterValueChangedCallback(_ => RefreshCapacityButton());
@@ -216,7 +214,6 @@ internal sealed class RoomPage : VisualElement
         VisualElement AddJoinSection(string caption)
         {
             var card = MakeCard();
-            LimitWidth(card, 640);
             card.style.flexShrink = 0;
             card.Add(MakeHeading(text[caption]));
             midRun.Add(card);
@@ -373,7 +370,8 @@ internal sealed class RoomPage : VisualElement
     private void AskStart()
     {
         if (!startConfirmation.TryConfirm(start) && room is { } current && RoomControls.CanStart(current))
-            startConfirmation.Arm(start, text["confirmStartRun"], () => Apply(() => RoomControls.Start(current), "start"));
+            startConfirmation.Arm(start, text["confirmStartRun"], () => Apply(() => RoomControls.Start(current), "start"),
+                caution: true);
     }
 
     private static void SetFeedback(Label label, string message)

@@ -32,7 +32,6 @@ internal sealed class BansPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
         var card = MakeCard();
-        LimitWidth(card, 760);
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         Add(card);

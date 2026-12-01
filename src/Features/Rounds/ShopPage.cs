@@ -38,9 +38,8 @@ internal sealed class ShopPage : ScrollView
         this.logger = logger;
         this.stockPercentage = stockPercentage;
         reloadConfirmation = new InlineConfirmation(text["cancel"]);
-        StyleScrollView(this);
+        StyleScrollView(this, page: true);
         var card = MakeCard();
-        LimitWidth(card, 680);
         card.style.paddingTop = 2;
         Add(card);
 
@@ -54,7 +53,7 @@ internal sealed class ShopPage : ScrollView
         targetBalance.style.flexShrink = 1;
         targetBalance.tooltip = text["shopBalanceInputHint"];
         balanceActions.Add(targetBalance);
-        applyBalance = AddAction(balanceActions, "applyCapacityShort", ApplyBalance);
+        applyBalance = AddAction(balanceActions, "applyCapacityShort", ApplyBalance, ButtonTone.Primary);
         balanceFeedback = MakeLabel(string.Empty, SmallText, Muted);
         balanceFeedback.style.whiteSpace = WhiteSpace.Normal;
         balanceFeedback.style.display = DisplayStyle.None;
@@ -97,8 +96,8 @@ internal sealed class ShopPage : ScrollView
         shopPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 192);
         shopPicker.style.flexShrink = 1;
         shopActions.Add(shopPicker);
-        reload = AddAction(shopActions, "shopReload", AskReload);
-        reloadPrompt = MakeLabel(string.Empty, SmallText, Danger);
+        reload = AddAction(shopActions, "shopReload", AskReload, ButtonTone.Caution);
+        reloadPrompt = MakeLabel(string.Empty, SmallText, Warning);
         reloadPrompt.style.whiteSpace = WhiteSpace.Normal;
         reloadPrompt.style.display = DisplayStyle.None;
         card.Add(reloadPrompt);
@@ -122,9 +121,9 @@ internal sealed class ShopPage : ScrollView
             return actions;
         }
 
-        Button AddAction(VisualElement actions, string key, Action run)
+        Button AddAction(VisualElement actions, string key, Action run, ButtonTone tone)
         {
-            var button = MakeButton(text[key], run, Surface, Ink);
+            var button = MakeButton(text[key], run, tone);
             button.style.minWidth = ActionWidth;
             button.style.flexShrink = 0;
             button.style.marginLeft = 8;
@@ -238,7 +237,7 @@ internal sealed class ShopPage : ScrollView
 
         reloadConfirmation.Arm(reload, text[target == origin ? "shopConfirmReload" : "shopConfirmSwitch"],
             () => ReloadShop(origin, target), reloadPrompt,
-            text.Format("shopReloadPrompt", shopPicker.value, stock.value));
+            text.Format("shopReloadPrompt", shopPicker.value, stock.value), caution: true);
     }
 
     private void ReloadShop(Level origin, Level target)

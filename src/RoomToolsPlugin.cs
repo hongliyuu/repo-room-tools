@@ -377,8 +377,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
-            (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["spawnEnemies"], enemyTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
+            (text["spawnEnemies"], enemyTabs), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
+            (text["upgrades"], upgradesPage), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
             (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);

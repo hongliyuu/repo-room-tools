@@ -21,7 +21,7 @@ internal sealed class InlineConfirmation
     }
 
     internal void Arm(Button button, string confirmCaption, Action action, Label? hint = null, string? message = null,
-        bool showCancel = true)
+        bool showCancel = true, bool caution = false)
     {
         Reset();
         var row = button.parent;
@@ -31,7 +31,7 @@ internal sealed class InlineConfirmation
         background = button.style.backgroundColor;
         foreground = button.style.color;
         button.text = confirmCaption;
-        button.style.backgroundColor = Danger;
+        button.style.backgroundColor = caution ? Warning : Danger;
         button.style.color = Surface;
         cancel.style.marginBottom = button.style.marginBottom;
         if (showCancel)

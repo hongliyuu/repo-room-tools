@@ -31,13 +31,12 @@ internal sealed class SettingsPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(MakePageTitle(text["settings"]));
-        var scroll = MakeScrollView();
+        var scroll = MakeScrollView(page: true);
         Add(scroll);
 
         const int controlWidth = 172;
         var form = new VisualElement();
         form.style.flexShrink = 0;
-        LimitWidth(form, 560);
         scroll.Add(form);
         var appearance = AddSection("settingsAppearance");
         var input = AddSection("settingsShortcuts");

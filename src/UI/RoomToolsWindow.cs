@@ -138,6 +138,8 @@ internal sealed class RoomToolsWindow : IDisposable
         }
 
         body.style.flexGrow = 1;
+        body.style.flexBasis = 0;
+        body.style.alignItems = Align.Stretch;
         body.style.minHeight = 0;
         body.style.minWidth = 0;
         body.style.paddingLeft = body.style.paddingRight = 16;
