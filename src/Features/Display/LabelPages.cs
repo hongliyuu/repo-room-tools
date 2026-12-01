@@ -11,33 +11,73 @@ internal static class LabelPages
 {
     internal static ScrollView Build(UiText text, LabelSettings settings, ShortcutCapture shortcutCapture, bool scanning)
     {
+        const int headerRowHeight = 36;
+        int singleRowWidth = text.IsChinese ? 460 : 560;
+        int optionsRowWidth = text.IsChinese ? 360 : 390;
         var mode = scanning ? settings.Scan : settings.Always;
         var page = MakeScrollView(page: true);
         var controls = MakeCard();
         controls.style.flexShrink = 0;
         page.Add(controls);
         var header = MakeActionRow();
+        header.style.flexWrap = Wrap.NoWrap;
         header.style.justifyContent = Justify.SpaceBetween;
+        header.style.height = headerRowHeight;
+        header.style.flexShrink = 0;
         controls.Add(header);
-        AddCheckbox(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
+        var enabled = AddCheckbox(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
+        enabled.style.height = headerRowHeight;
+        VisualElement? options = null;
         if (scanning)
         {
             var hint = MakeLabel(string.Empty, SmallText, Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.style.display = DisplayStyle.None;
-            var options = MakeActionRow();
+            options = MakeActionRow();
+            options.style.flexWrap = Wrap.NoWrap;
+            options.style.maxWidth = Length.Percent(100);
             header.Add(options);
             var shortcutRow = MakeActionRow();
-            shortcutRow.style.marginRight = 16;
+            shortcutRow.style.flexWrap = Wrap.NoWrap;
+            shortcutRow.style.height = headerRowHeight;
+            shortcutRow.style.marginRight = 12;
             options.Add(shortcutRow);
             var shortcutLabel = MakeLabel(text["labelsScanShortcut"], BodyText, Ink);
+            Truncate(shortcutLabel);
             shortcutLabel.style.marginRight = 8;
             shortcutRow.Add(shortcutLabel);
             shortcutRow.Add(shortcutCapture.CreateButton(settings.ScanShortcut, hint, 72));
-            options.Add(MakeLabel(text["labelsDuration"], BodyText, Ink));
-            AddSlider(options, text, settings.ScanDuration, 1, 15, "labelsSeconds", 132);
+            var durationRow = MakeActionRow();
+            durationRow.style.flexWrap = Wrap.NoWrap;
+            durationRow.style.height = headerRowHeight;
+            var durationLabel = MakeLabel(text["labelsDuration"], BodyText, Ink);
+            Truncate(durationLabel);
+            durationLabel.tooltip = text["labelsDuration"];
+            durationRow.Add(durationLabel);
+            var duration = AddSlider(durationRow, text, settings.ScanDuration, 1, 15, "labelsSeconds", 132);
+            duration.style.minWidth = 100;
+            options.Add(durationRow);
             controls.Add(hint);
         }
+        header.RegisterCallback<GeometryChangedEvent>(change =>
+        {
+            float width = change.newRect.width;
+            if (width <= 0 || width == change.oldRect.width)
+                return;
+
+            bool singleRow = width >= singleRowWidth;
+            bool stackOptions = width < optionsRowWidth;
+            header.style.height = headerRowHeight * (singleRow ? 1 : stackOptions ? 3 : 2);
+            header.style.flexDirection = singleRow ? FlexDirection.Row : FlexDirection.Column;
+            header.style.alignItems = singleRow ? Align.Center : Align.FlexStart;
+            header.style.justifyContent = singleRow ? Justify.SpaceBetween : Justify.FlexStart;
+            if (options != null)
+            {
+                options.style.flexDirection = stackOptions ? FlexDirection.Column : FlexDirection.Row;
+                options.style.alignItems = stackOptions ? Align.Stretch : Align.Center;
+                options.style.width = stackOptions ? Length.Percent(100) : StyleKeyword.Auto;
+            }
+        });
 
         var categories = MakeCard();
         categories.style.flexShrink = 0;

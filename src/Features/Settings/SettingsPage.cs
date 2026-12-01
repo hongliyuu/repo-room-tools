@@ -29,7 +29,6 @@ internal sealed class SettingsPage : VisualElement
 
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(MakePageTitle(text["settings"]));
         var scroll = MakeScrollView(page: true);
         Add(scroll);
 

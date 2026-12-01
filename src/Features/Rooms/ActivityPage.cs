@@ -22,7 +22,6 @@ internal sealed class ActivityPage : VisualElement
         this.activity = activity;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(MakePageTitle(text["activity"]));
         var card = MakeCard();
         card.style.flexGrow = 1;
         card.style.minHeight = 0;

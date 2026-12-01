@@ -88,7 +88,8 @@ internal sealed class UiText
 
     private static readonly Dictionary<string, string> English = new()
     {
-        ["labelsPage"] = "In-Game Labels",
+        ["labelsPage"] = "ESP & Scan",
+        ["roomInGameDisplay"] = "In-Game Display",
         ["labelsAlways"] = "Always On",
         ["labelsScan"] = "Scan",
         ["labelsEnableAlways"] = "Enable persistent labels",
@@ -425,7 +426,7 @@ internal sealed class UiText
         ["banRemoved"] = "Ban removed.",
         ["banOtherScopeRemains"] = "The other ban still applies.",
         ["banEmpty"] = "No matching bans.",
-        ["activity"] = "Activity",
+        ["activity"] = "Logs",
         ["activitySearch"] = "Search name, account ID or target",
         ["activityLocalPlayer"] = "Local player",
         ["activityEmpty"] = "No matching records.",
@@ -454,7 +455,7 @@ internal sealed class UiText
         ["activityNewSave"] = "New save",
         ["activityFailed"] = "Failed",
         ["cancel"] = "Cancel",
-        ["round"] = "Run",
+        ["round"] = "Levels & Shop",
         ["roundCompleted"] = "Completed levels",
         ["roundRestart"] = "Restart level",
         ["confirmRoundRestart"] = "Confirm restart",
@@ -706,6 +707,7 @@ internal sealed class UiText
         ["sceneItemFixed"] = "This item cannot move right now.",
         ["sceneItemNoSpace"] = "No clear landing spot nearby. Move into an open area and try again.",
         ["settings"] = "Settings",
+        ["settingsGeneral"] = "General",
         ["toggleShortcut"] = "Panel shortcut",
         ["roomRosterEnabled"] = "Enable room roster shortcut",
         ["pressKey"] = "Press a key",
@@ -716,7 +718,8 @@ internal sealed class UiText
 
     private static readonly Dictionary<string, string> Chinese = new()
     {
-        ["labelsPage"] = "局内显示",
+        ["labelsPage"] = "透视与扫描",
+        ["roomInGameDisplay"] = "局内显示",
         ["labelsAlways"] = "常显",
         ["labelsScan"] = "扫描",
         ["labelsEnableAlways"] = "开启常显",
@@ -1053,7 +1056,7 @@ internal sealed class UiText
         ["banRemoved"] = "已解封。",
         ["banOtherScopeRemains"] = "该玩家仍受另一项封禁限制。",
         ["banEmpty"] = "没有符合条件的封禁记录。",
-        ["activity"] = "记录",
+        ["activity"] = "日志",
         ["activitySearch"] = "搜索昵称、账号 ID 或操作目标",
         ["activityLocalPlayer"] = "本机玩家",
         ["activityEmpty"] = "没有符合条件的记录。",
@@ -1082,7 +1085,7 @@ internal sealed class UiText
         ["activityNewSave"] = "新存档",
         ["activityFailed"] = "失败",
         ["cancel"] = "取消",
-        ["round"] = "对局",
+        ["round"] = "关卡与商店",
         ["roundCompleted"] = "已完成关数",
         ["roundRestart"] = "重开本关",
         ["confirmRoundRestart"] = "确认重开本关",
@@ -1334,6 +1337,7 @@ internal sealed class UiText
         ["sceneItemFixed"] = "该物品当前无法移动。",
         ["sceneItemNoSpace"] = "附近没有可用落点，请到开阔处再试。",
         ["settings"] = "设置",
+        ["settingsGeneral"] = "常规",
         ["toggleShortcut"] = "面板快捷键",
         ["roomRosterEnabled"] = "启用房间名单快捷键",
         ["pressKey"] = "按下新按键",

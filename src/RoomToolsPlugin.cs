@@ -94,6 +94,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private UpgradesPage upgradesPage = null!;
     private Room? activeRoom;
     private SettingsPage settingsPage = null!;
+    private PageTabs settingsTabs = null!;
     private MenuPage? menuPage;
     private float nextRefresh;
     private float nextRoomCheck;
@@ -369,6 +370,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         var itemSpawnKind = itemSpawnPage?.Kind ?? SpawnCatalog.Kind.Equipment;
         int enemyTab = enemyTabs?.Selected ?? 0;
         int labelTab = labelTabs?.Selected ?? 0;
+        int settingsTab = settingsTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
@@ -390,6 +392,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         settingsPage = new SettingsPage(text, toggleShortcut, shortcutCapture,
             languagePreference, interfaceScale, microphoneMusicModeEnabled,
             percent => window?.SetScale(percent));
+        settingsTabs = new PageTabs(text["settings"], (text["settingsGeneral"], settingsPage),
+            (text["activity"], activityPage));
+        settingsTabs.Select(settingsTab);
         savesPage = new SavesPage(text, Logger, activity, () => window?.Close(), saveProtectionInstalled);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay,
@@ -422,11 +427,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         var appearancePage = new AppearancePage(text, thirdPerson, shortcutCapture);
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
-            (text["room"], roomPage), (text["players"], playerTabs), (text["carryTitle"], carryPage), (text["round"], roundPage),
+            (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
             (text["spawnEnemies"], enemyTabs), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["upgrades"], upgradesPage), (text["appearancePage"], appearancePage), (text["labelsPage"], labelTabs),
-            (text["activity"], activityPage),
-            (text["settings"], settingsPage));
+            (text["appearancePage"], appearancePage), (text["labelsPage"], labelTabs),
+            (text["upgrades"], upgradesPage), (text["carryTitle"], carryPage), (text["settings"], settingsTabs));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
         Logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");

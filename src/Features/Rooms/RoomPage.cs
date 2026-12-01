@@ -180,7 +180,7 @@ internal sealed class RoomPage : VisualElement
         roomNamePrefix.tooltip = text["midRunRoomNamePrefixHint"];
         capacityCard.Add(roomNamePrefix);
 
-        var display = AddJoinSection("labelsPage");
+        var display = AddJoinSection("roomInGameDisplay");
         var roomStatusDisplay = MakeCheckbox(text["roomHudToggle"], setRoomStatusDisplay);
         SetCheckboxValue(roomStatusDisplay, showRoomStatus);
         display.Add(roomStatusDisplay);
