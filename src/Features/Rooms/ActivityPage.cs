@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine;
@@ -51,8 +52,10 @@ internal sealed class ActivityPage : VisualElement
         {
             var entry = activity.Entries[index];
             string operatorName = entry.Operator;
-            var (map, area, point) = entry.Target;
+            var (map, area, point, targetName) = entry.Target;
             string target = map ? text.MapName(map) : area == null ? "" : text[area];
+            if (!string.IsNullOrEmpty(targetName))
+                target = target.Length > 0 ? $"{targetName} · {target}" : targetName;
             if (point > 0)
                 target = target.Length > 0 ? $"{target} · {text.Format("extractionPointNumber", point)}"
                     : text.Format("extractionPointNumber", point);
@@ -80,6 +83,18 @@ internal sealed class ActivityPage : VisualElement
                 result = target + (result.Length > 0 ? " · " + result : "");
             if (operatorName.Length > 0)
                 result = text.Format("activityOperator", operatorName) + (result.Length > 0 ? " · " + result : "");
+            if (entry.Changes is { } changes)
+            {
+                var lines = new List<string>(changes.Length + 1) { result };
+                foreach (var (subject, field, beforeMin, beforeMax, afterMin, afterMax) in changes)
+                {
+                    string label = subject.Length == 0 ? text[field] : $"{text[subject]} · {text[field]}";
+                    string before = FormatValue(field, beforeMin, beforeMax);
+                    string after = FormatValue(field, afterMin, afterMax);
+                    lines.Add($"{label}  {before} → {after}");
+                }
+                result = string.Join("\n", lines);
+            }
             if (result.Length > 0)
             {
                 var detail = MakeLabel(result, SmallText, Muted);
@@ -90,5 +105,14 @@ internal sealed class ActivityPage : VisualElement
         }
         if (rows.childCount == 0)
             rows.Add(MakeLabel(text["activityEmpty"], BodyText, Muted));
+    }
+
+    private string FormatValue(string field, int min, int max)
+    {
+        if (field == "upgradeShareItem")
+            return text[min != 0 ? "activityEnabled" : "activityDisabled"];
+        if (field == "upgradeLimit" && min == 0)
+            return text["upgradeUnlimited"];
+        return min == max ? $"{min}" : $"{min}–{max}";
     }
 }

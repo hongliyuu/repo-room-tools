@@ -268,7 +268,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         publicRoomSavesHarmony = new Harmony($"{PluginId}.publicroomsaves");
         try
         {
-            PublicRoomSaves.Install(publicRoomSavesHarmony, Config, Logger, () => new UiText(currentLanguage));
+            PublicRoomSaves.Install(publicRoomSavesHarmony, Config, Logger, activity, () => new UiText(currentLanguage));
         }
         catch (System.Exception error)
         {
@@ -358,7 +358,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         settingsPage = new SettingsPage(text, toggleShortcut, shortcutCapture,
             languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
-        savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
+        savesPage = new SavesPage(text, Logger, activity, () => window?.Close(), saveProtectionInstalled);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled);
@@ -366,7 +366,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage, shopDrawRules, activity),
             manualExtraction, activity, Notify);
         roundPage.Tabs.Select(roundTab);
-        upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
+        upgradesPage = new UpgradesPage(text, teamUpgrades, Logger, activity);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
         sceneVehiclesPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, vehiclesOnly: true);
         itemSpawnPage = new SpawnPage(text, itemSpawnKind, Logger, Notify);

@@ -6,6 +6,7 @@ using RoomTools.Localization;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
+using UpgradeChange = System.ValueTuple<string, string, int, int, int, int>;
 
 namespace RoomTools.Features.Upgrades;
 
@@ -14,6 +15,7 @@ internal sealed class UpgradesPage : VisualElement
     private readonly UiText text;
     private readonly TeamUpgrades upgrades;
     private readonly ManualLogSource logger;
+    private readonly RoomActivity activity;
     private readonly Row[] rows;
     private readonly Toggle sharing;
     private readonly Label notice;
@@ -41,11 +43,12 @@ internal sealed class UpgradesPage : VisualElement
         internal int SelectedLimit => Limit.value == Limit.highValue ? 0 : Limit.value;
     }
 
-    internal UpgradesPage(UiText text, TeamUpgrades upgrades, ManualLogSource logger)
+    internal UpgradesPage(UiText text, TeamUpgrades upgrades, ManualLogSource logger, RoomActivity activity)
     {
         this.text = text;
         this.upgrades = upgrades;
         this.logger = logger;
+        this.activity = activity;
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(MakePageTitle(text["upgrades"]));
@@ -228,6 +231,10 @@ internal sealed class UpgradesPage : VisualElement
         var edits = Array.ConvertAll(rows, row => (
             row.DraftLevel.HasValue ? (int?)row.Level.value : null,
             row.LimitEdited && row.SelectedLimit != row.AppliedLimit ? (int?)row.SelectedLimit : null));
+        bool sharedBefore = upgrades.Shared;
+        var before = new (int Low, int High, int Limit)[rows.Length];
+        for (int i = 0; i < rows.Length; i++)
+            before[i] = ReadValues(i);
         bool applied = false;
         try
         {
@@ -237,11 +244,37 @@ internal sealed class UpgradesPage : VisualElement
         {
             logger.LogError($"Team upgrade operation failed: {error}");
         }
+
+        var changes = new List<UpgradeChange>();
+        if (sharedBefore != upgrades.Shared)
+        {
+            int previous = sharedBefore ? 1 : 0;
+            int current = upgrades.Shared ? 1 : 0;
+            changes.Add(("", "upgradeShareItem", previous, previous, current, current));
+        }
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var previous = before[i];
+            var current = ReadValues(i);
+            string attribute = "upgrade" + TeamUpgrades.Attributes[i].Name;
+            if (previous.Low != current.Low || previous.High != current.High)
+                changes.Add((attribute, "upgradeLevel", previous.Low, previous.High, current.Low, current.High));
+            if (previous.Limit != current.Limit)
+                changes.Add((attribute, "upgradeLimit", previous.Limit, previous.Limit, current.Limit, current.Limit));
+        }
+        activity.AddUpgradeAction(applied, changes.ToArray());
+
         if (applied)
             ClearDraft();
         Refresh();
         feedback.text = text[applied ? "upgradeRuleApplied" : "upgradeApplyFailed"];
         feedback.style.color = applied ? Positive : Danger;
+    }
+
+    private (int Low, int High, int Limit) ReadValues(int index)
+    {
+        var (low, high, _) = upgrades.Read(index);
+        return (low, high, upgrades.GetRule(index).Limit);
     }
 
     private void ClearDraft()

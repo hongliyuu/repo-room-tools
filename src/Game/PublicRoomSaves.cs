@@ -16,15 +16,16 @@ internal static class PublicRoomSaves
 {
     private static readonly AccessTools.FieldRef<MenuPage, MenuPage> PageUnder =
         AccessTools.FieldRefAccess<MenuPage, MenuPage>("pageUnderThisPage");
-    private static (MenuPage Page, string RoomName, UnityAction<string> Confirm, int PreviousMode)? picker;
+    private static (MenuPage Page, string RoomName, Action<string, string?> Confirm, int PreviousMode)? picker;
     private static (string Slot, List<string> Backups)? pendingLoad;
-    private static (string Original, string Published)? pendingRoomName;
+    private static (string Original, string Published, string? Slot)? pendingRoom;
     private static ConfigEntry<string>? lastRoomName;
     private static bool openingPublicRoomPrompt;
     private static ManualLogSource? logger;
+    private static RoomActivity? activity;
     private static Func<UiText>? getText;
 
-    internal static void Install(Harmony harmony, ConfigFile config, ManualLogSource log, Func<UiText> text)
+    internal static void Install(Harmony harmony, ConfigFile config, ManualLogSource log, RoomActivity records, Func<UiText> text)
     {
         harmony.PatchAll(typeof(CreateRoom));
         harmony.PatchAll(typeof(RoomNamePrompt));
@@ -36,6 +37,7 @@ internal static class PublicRoomSaves
         lastRoomName = config.Bind("Room", "LastPublicRoomName", string.Empty,
             "The original name entered for the last successfully created public room.");
         logger = log;
+        activity = records;
         getText = text;
     }
 
@@ -65,10 +67,11 @@ internal static class PublicRoomSaves
     internal static void Uninstall()
     {
         Close();
-        pendingRoomName = null;
+        pendingRoom = null;
         lastRoomName = null;
         getText = null;
         logger = null;
+        activity = null;
     }
 
     [HarmonyPatch(typeof(MenuPageServerList), nameof(MenuPageServerList.ButtonCreateNew))]
@@ -92,7 +95,7 @@ internal static class PublicRoomSaves
                 || NativeMenu.GetCurrentPage() is not { menuPageIndex: MenuPageIndex.ServerList } serverList)
                 return;
 
-            pendingRoomName = null;
+            pendingRoom = null;
             if (lastRoomName?.Value is { Length: > 0 } remembered)
                 defaultText = remembered;
             var nativeConfirm = confirmEvent;
@@ -102,7 +105,7 @@ internal static class PublicRoomSaves
                     return;
                 if (getText == null || !MainMenuOpen.instance || !StatsManager.instance)
                 {
-                    ConfirmNamedRoom(roomName);
+                    ConfirmNamedRoom(roomName, null);
                     return;
                 }
 
@@ -112,13 +115,13 @@ internal static class PublicRoomSaves
                 picker = (page, roomName, ConfirmNamedRoom, previousMode);
             };
 
-            void ConfirmNamedRoom(string roomName)
+            void ConfirmNamedRoom(string roomName, string? slot)
             {
                 string published = roomName;
                 if (LateJoining.Instance?.PrefixPublicRoomName.Value == true && getText?.Invoke() is { } text)
                     published = text.WithLateJoinPrefix(roomName);
                 nativeConfirm(published);
-                pendingRoomName = (roomName, published);
+                pendingRoom = (roomName, published, slot);
             }
         }
     }
@@ -135,14 +138,17 @@ internal static class PublicRoomSaves
         [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnJoinedRoom))]
         private static void RememberName()
         {
-            var attempt = pendingRoomName;
-            pendingRoomName = null;
+            var attempt = pendingRoom;
+            pendingRoom = null;
             // OnJoinedRoom confirms the host entered, and the native request still holds the published name.
             if (attempt is not { } name || lastRoomName is not { } setting
                 || RoomControls.HostRoom == null || !GameManager.instance || !ConnectRandom(GameManager.instance)
                 || !DataDirector.instance
                 || !string.Equals(RequestedRoomName(DataDirector.instance), name.Published, StringComparison.Ordinal))
                 return;
+
+            string? slot = name.Slot ?? (StatsManager.instance ? SaveProtectionPatch.ActiveSlot(StatsManager.instance) : null);
+            activity?.AddSaveAction("activityPublicRoomSave", true, slot, slot == null ? "activityNewSave" : "roomPublic");
 
             try
             {
@@ -156,7 +162,12 @@ internal static class PublicRoomSaves
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnCreateRoomFailed))]
-        private static void OnFailed() => pendingRoomName = null;
+        private static void OnFailed()
+        {
+            if (pendingRoom is { } attempt)
+                RecordFailure(attempt.Slot);
+            pendingRoom = null;
+        }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnDisconnected))]
@@ -164,7 +175,7 @@ internal static class PublicRoomSaves
         {
             // The native create flow can disconnect from its previous session before connecting.
             if (__0 != DisconnectCause.DisconnectByClientLogic)
-                pendingRoomName = null;
+                OnFailed();
         }
     }
 
@@ -224,7 +235,7 @@ internal static class PublicRoomSaves
             }
 
             // Reuse the original callback so public-room setup keeps the game's ordering.
-            open.Confirm(open.RoomName);
+            open.Confirm(open.RoomName, slot);
             picker = null;
             if (MenuManager.instance)
                 MenuManager.instance.PageCloseAll();
@@ -232,6 +243,8 @@ internal static class PublicRoomSaves
         }
         catch (Exception error)
         {
+            pendingRoom = null;
+            RecordFailure(slot);
             logger?.LogWarning($"Could not start a public room from the save picker: {error}");
             if (MenuManager.instance && getText?.Invoke() is { } text)
                 MenuManager.instance.PagePopUp(text["room"], Color.red, text["saveActionFailed"], text["close"], false);
@@ -241,6 +254,9 @@ internal static class PublicRoomSaves
             pendingLoad = null;
         }
     }
+
+    private static void RecordFailure(string? slot) =>
+        activity?.AddSaveAction("activityPublicRoomSave", false, slot, slot == null ? "activityNewSave" : "roomPublic");
 
     [HarmonyPatch(typeof(SemiFunc), nameof(SemiFunc.SaveFileCreate))]
     private static class LoadInsteadOfCreate

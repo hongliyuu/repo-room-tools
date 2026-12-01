@@ -15,6 +15,7 @@ internal sealed class SavesPage : VisualElement
 {
     private readonly UiText text;
     private readonly ManualLogSource logger;
+    private readonly RoomActivity activity;
     private readonly Label status;
     private readonly Label protection;
     private readonly bool protectionInstalled;
@@ -31,10 +32,11 @@ internal sealed class SavesPage : VisualElement
     private readonly Action closeWindow;
     private SaveRow? selected;
 
-    internal SavesPage(UiText text, ManualLogSource logger, Action closeWindow, bool protectionInstalled)
+    internal SavesPage(UiText text, ManualLogSource logger, RoomActivity activity, Action closeWindow, bool protectionInstalled)
     {
         this.text = text;
         this.logger = logger;
+        this.activity = activity;
         this.closeWindow = closeWindow;
         this.protectionInstalled = protectionInstalled;
         confirmation = new InlineConfirmation(text["cancel"]);
@@ -328,6 +330,7 @@ internal sealed class SavesPage : VisualElement
         if (selected is not { Valid: true } save || !CanManage(save))
             return;
         ResetConfirmation();
+        bool loaded = false;
         try
         {
             var directory = SaveFiles.SlotDirectory(UnityEngine.Application.persistentDataPath, save.Folder);
@@ -339,11 +342,13 @@ internal sealed class SavesPage : VisualElement
                 SemiFunc.MenuActionHostGame(save.Folder, backups);
             else
                 SemiFunc.MenuActionSingleplayerGame(save.Folder, backups);
+            loaded = StatsManager.instance && SaveProtectionPatch.ActiveSlot(StatsManager.instance) == save.Folder;
         }
         catch (Exception error)
         {
             ShowSaveError(error);
         }
+        activity.AddSaveAction("activityLoadSave", loaded, SaveTarget(save), multiplayer ? "hostMode" : "soloMode");
     }
 
     private void RemoveSave()
@@ -351,16 +356,22 @@ internal sealed class SavesPage : VisualElement
         ResetConfirmation();
         if (selected is not { } save || !CanManage(save))
             return;
+        bool removed = false;
         try
         {
             SaveFiles.RemoveFromGame(UnityEngine.Application.persistentDataPath, save.Folder);
+            removed = true;
             ReadSaves(text["saveRemoved"]);
         }
         catch (Exception error)
         {
             ShowSaveError(error);
         }
+        activity.AddSaveAction("deleteSave", removed, SaveTarget(save));
     }
+
+    private static string SaveTarget(SaveRow save) =>
+        save.Team == ShortSlotName(save.Folder) ? save.Folder : $"{save.Team} · {save.Folder}";
 
     private void ShowSaveError(Exception error)
     {
