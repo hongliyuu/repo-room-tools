@@ -23,6 +23,7 @@ namespace RoomTools;
 
 [BepInPlugin(PluginId, "RoomTools", "0.0.1")]
 [BepInDependency(CartCargoScaling.ScalerCoreId, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(TeammateCarryPage.CarryFriendId, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class RoomToolsPlugin : BaseUnityPlugin
 {
     private const string PluginId = "hongliyuu.roomtools";
@@ -361,6 +362,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playerTabs = new PageTabs(text["players"], (text["playersOnline"], playersPage),
             (text["playerAbilities"], playerAbilitiesPage), (text["playersBans"], bansPage));
         playerTabs.Select(playerTab);
+        var carryPage = new TeammateCarryPage(text);
         activityPage = new ActivityPage(text, activity);
         settingsPage = new SettingsPage(text, toggleShortcut, shortcutCapture,
             languagePreference, interfaceScale, microphoneMusicModeEnabled,
@@ -396,7 +398,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
-            (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
+            (text["room"], roomPage), (text["players"], playerTabs), (text["carryTitle"], carryPage), (text["round"], roundPage),
             (text["spawnEnemies"], enemyTabs), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
             (text["upgrades"], upgradesPage), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
             (text["settings"], settingsPage));
