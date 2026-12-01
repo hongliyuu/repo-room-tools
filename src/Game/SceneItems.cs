@@ -79,7 +79,7 @@ internal static class SceneItems
         if (obj.TryGetComponent<EnemyValuable>(out _))
             return Kind.Orb;
         if (obj.TryGetComponent<CosmeticWorldObject>(out _))
-            return Kind.CosmeticBox;
+            return ManualExtraction.IsButton(obj) ? null : Kind.CosmeticBox;
         if (obj.TryGetComponent<ItemAttributes>(out var attributes))
         {
             definition = attributes.item;

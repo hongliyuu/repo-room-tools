@@ -101,11 +101,11 @@ internal sealed class PlayersPage : VisualElement
         controls.Add(invincible);
         flight = MakeCheckbox(text["playerFlightToggle"], enabled =>
         {
-            if (enabled == abilities.FlightRequested)
+            if (enabled == abilities.IsFlying)
                 return;
             bool changed = abilities.ToggleFlight();
-            notify(text[changed ? abilities.IsRecoveringForFlight ? "playerFlightRecovering"
-                    : abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
+            notify(text[changed
+                ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
                 : "playerActionUnavailable"], changed);
             RefreshPersonalAbilities();
         });
@@ -478,8 +478,8 @@ internal sealed class PlayersPage : VisualElement
         SetCheckboxValue(invincible, abilities.Invincible.Value);
         SetControlEnabled(stamina, abilities.CanConfigure);
         SetControlEnabled(invincible, abilities.CanConfigure);
-        SetCheckboxValue(flight, abilities.FlightRequested);
-        SetControlEnabled(flight, abilities.FlightRequested || abilities.CanFly);
+        SetCheckboxValue(flight, abilities.IsFlying);
+        SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
         var key = abilities.FlightShortcut.Value;
         flight.tooltip = text.Format("playerFlightKeyHint",
             key.MainKey == UnityEngine.KeyCode.None ? text["notSet"] : key.Serialize()) + "\n"

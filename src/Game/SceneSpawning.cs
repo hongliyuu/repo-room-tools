@@ -263,7 +263,7 @@ internal static class SceneSpawning
             && Mathf.Abs(offset.y) < size.y + clearance && Mathf.Abs(offset.z) < size.z + clearance;
     }
 
-    private static Bounds? FindBounds(GameObject asset, Quaternion rotation)
+    internal static Bounds? FindBounds(GameObject asset, Quaternion rotation)
     {
         Bounds? combined = null;
         var root = asset.transform;

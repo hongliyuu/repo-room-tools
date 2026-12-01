@@ -17,6 +17,8 @@ internal sealed class RoundPage : VisualElement
     private readonly ShopPage shop;
     private readonly Label currentLevel;
     private readonly Label extractionProgress;
+    private readonly Toggle manualExtractionToggle;
+    private readonly ManualExtraction manualExtraction;
     private readonly VisualElement extractionRows;
     private readonly Label currentMap;
     private readonly DropdownField mapPicker;
@@ -33,11 +35,12 @@ internal sealed class RoundPage : VisualElement
     private bool canOpenPoints;
     internal PageTabs Tabs { get; }
 
-    internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop)
+    internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop, ManualExtraction manualExtraction)
     {
         this.text = text;
         this.logger = logger;
         this.shop = shop;
+        this.manualExtraction = manualExtraction;
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -98,6 +101,17 @@ internal sealed class RoundPage : VisualElement
         extractionProgress = MakeLabel(string.Empty, BodyText, Muted);
         toolbar.Add(extractionProgress);
         extraction.Add(toolbar);
+        var manualRow = MakeActionRow();
+        manualRow.style.marginTop = 8;
+        extraction.Add(manualRow);
+        manualExtractionToggle = MakeCheckbox(text["manualExtraction"], enabled =>
+        {
+            if (manualExtraction.BlockReason == null)
+                manualExtraction.Enabled.Value = enabled;
+            RefreshManualExtraction();
+        });
+        manualRow.Add(manualExtractionToggle);
+        RefreshManualExtraction();
         extractionRows = new VisualElement();
         extractionRows.style.marginTop = 8;
         extraction.Add(extractionRows);
@@ -171,6 +185,7 @@ internal sealed class RoundPage : VisualElement
             ResetConfirmation();
 
         RoundControls.ReadExtractionPoints(points);
+        RefreshManualExtraction();
         bool canOpen = RoundControls.CanGoToShop;
         if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen)
         {
@@ -181,6 +196,15 @@ internal sealed class RoundPage : VisualElement
             displayedPoints.AddRange(points);
             RenderPoints();
         }
+    }
+
+    private void RefreshManualExtraction()
+    {
+        string? blocked = manualExtraction.BlockReason;
+        SetControlEnabled(manualExtractionToggle, blocked == null);
+        if (manualExtractionToggle.value != manualExtraction.Enabled.Value)
+            SetCheckboxValue(manualExtractionToggle, manualExtraction.Enabled.Value);
+        manualExtractionToggle.tooltip = text[blocked ?? "manualExtractionHelp"];
     }
 
     private void RenderPoints()
@@ -217,7 +241,7 @@ internal sealed class RoundPage : VisualElement
                     Apply("activate extraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested"), Surface, Ink);
                 SetControlEnabled(action, status == "extractionAvailable" && canOpenPoints);
             }
-            else if (status is "extractionWarning" or "extractionSuccess")
+            else if (canCancel || status is "extractionWarning" or "extractionSuccess")
             {
                 action = MakeButton(text["cancelExtraction"], () =>
                     Apply("cancel extraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested"), Surface, Ink);

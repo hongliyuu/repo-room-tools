@@ -102,7 +102,8 @@ internal sealed class NativePlayerListLayout
         if (upper <= lower)
             return;
 
-        var (factor, offset) = Fit(bottom, top, lower, upper, top);
+        float factor = Fit(bottom, top, lower, upper, top).Factor;
+        float offset = upper - top;
         if (!Mathf.Approximately(factor, 1f) || !Mathf.Approximately(offset, 0f))
             Resize(list, top, factor, offset);
 

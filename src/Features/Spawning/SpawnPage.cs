@@ -36,6 +36,7 @@ internal sealed class SpawnPage : VisualElement
     private string[] categories = Array.Empty<string>();
     private object? source;
     private AssetManager? valuableAssets;
+    private ValuableDirector? cosmeticCatalog;
     private LevelGenerator? scene;
     private SpawnCatalog.Entry? selection;
 
@@ -206,13 +207,16 @@ internal sealed class SpawnPage : VisualElement
         };
         var currentScene = LevelGenerator.Instance;
         var currentValuableAssets = kind == SpawnCatalog.Kind.Valuables ? AssetManager.instance : null;
+        var currentCosmeticCatalog = kind == SpawnCatalog.Kind.Valuables ? ValuableDirector.instance : null;
         if (!ReferenceEquals(source, currentSource) || !ReferenceEquals(scene, currentScene)
             || !ReferenceEquals(valuableAssets, currentValuableAssets)
+            || !ReferenceEquals(cosmeticCatalog, currentCosmeticCatalog)
             || (catalog.Count == 0 && currentSource != null && currentScene && currentScene.Generated))
         {
             source = currentSource;
             scene = currentScene;
             valuableAssets = currentValuableAssets;
+            cosmeticCatalog = currentCosmeticCatalog;
             ReadCatalog();
         }
         if (location.index == (int)SceneSpawning.Destination.Teammate)

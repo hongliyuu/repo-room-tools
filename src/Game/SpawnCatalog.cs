@@ -93,6 +93,13 @@ internal static class SpawnCatalog
             }
         }
 
+        foreach (var setup in ReadCosmeticBoxes())
+        {
+            var prefab = setup.prefab;
+            if (seen.Add(prefab.ResourcePath))
+                yield return new Entry(Kind.Valuables, prefab.PrefabName, "spawnCosmeticBoxes", new[] { prefab });
+        }
+
         foreach (var level in RunManager.instance.levels)
         {
             if (!level || level.ValuablePresets == null)
@@ -118,6 +125,17 @@ internal static class SpawnCatalog
                 }
             }
         }
+    }
+
+    internal static IEnumerable<ValuableDirector.CosmeticWorldObjectSetup> ReadCosmeticBoxes()
+    {
+        if (!ValuableDirector.instance || ValuableDirector.instance.cosmeticWorldObjectSetups == null)
+            yield break;
+
+        foreach (var setup in ValuableDirector.instance.cosmeticWorldObjectSetups)
+            if (setup != null && IsVanilla(setup.prefab) && setup.prefab.Prefab is { } asset && asset
+                && asset.TryGetComponent<CosmeticWorldObject>(out _))
+                yield return setup;
     }
 
     private static IEnumerable<Entry> ReadEnemies()

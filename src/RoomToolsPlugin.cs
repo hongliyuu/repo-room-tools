@@ -54,6 +54,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private ReviveRules reviveRules = null!;
     private RoomPage roomPage = null!;
     private RoundPage roundPage = null!;
+    private ManualExtraction manualExtraction = null!;
     private SceneItemsPage sceneItemsPage = null!;
     private SceneItemsPage sceneVehiclesPage = null!;
     private SceneItemProtection sceneItemProtection = null!;
@@ -131,6 +132,15 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
         }
         harmony = new Harmony(PluginId);
+        manualExtraction = new ManualExtraction(Config, Logger);
+        try
+        {
+            manualExtraction.Install(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Manual extraction is unavailable: {error}");
+        }
         abilitiesHarmony = new Harmony($"{PluginId}.abilities");
         playerAbilities = new PlayerAbilities(Config);
         try
@@ -299,7 +309,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage));
+        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage), manualExtraction);
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
@@ -418,6 +428,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
 
         cartCargoScaling.Refresh();
+        manualExtraction.Refresh();
 
         var page = NativeMenu.GetCurrentPage();
         NativePlayerListLayout.Instance?.Refresh(page);
@@ -440,10 +451,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
         bool acceptsGameplayInput = gameplay && !NativeMenu.BlocksGameInput && !capturedInput && SemiFunc.NoTextInputsActive();
         playerAbilities.Refresh(acceptsGameplayInput);
-        if (acceptsGameplayInput && playerAbilities.FlightShortcut.Value.IsDown())
+        if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
-        bool scanPressed = gameplay && !NativeMenu.BlocksGameInput && labelSettings.Scan.Enabled.Value
-            && labelSettings.ScanShortcut.Value.IsDown() && SemiFunc.NoTextInputsActive();
+        bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
+            && ShortcutPressed(labelSettings.ScanShortcut.Value);
         enemyHealthSync.Refresh(gameplay &&
             (labelSettings.Always.Includes(LabelSettings.Kind.Enemy) && labelSettings.Always.EnemyHealth.Value
              || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy) && labelSettings.Scan.EnemyHealth.Value));
@@ -690,6 +701,19 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private bool IsOpeningShortcut() => window?.IsOpen == false && toggleShortcut.Value.IsDown()
         && CanOpenWindow(NativeMenu.GetCurrentPage());
 
+    private static bool ShortcutPressed(KeyboardShortcut shortcut)
+    {
+        var input = UnityInput.Current;
+        if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey))
+            return false;
+        foreach (var modifier in shortcut.Modifiers)
+        {
+            if (!input.GetKey(modifier))
+                return false;
+        }
+        return true;
+    }
+
     private static bool CanOpenWindow(MenuPage? page) => NativeMenu.LastCloseFrame != Time.frameCount
         && (NativeMenu.IsAvailablePage(page) || NativeMenu.CanOpenInRun()) && SemiFunc.NoTextInputsActive();
 
@@ -766,6 +790,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         ShopStock.Percentage = null;
         SceneItemProtection.Instance = null;
         enemyOrbRules?.Uninstall();
+        manualExtraction?.Uninstall();
         ItemUtilityRules.Instance = null;
         WipeRestartPatch.PollAutomaticRevival = null;
         WipeRestartPatch.RestoreCheckpoint = null;

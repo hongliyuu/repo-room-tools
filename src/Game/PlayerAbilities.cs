@@ -1,4 +1,3 @@
-using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
 using RoomTools.Features.Players;
@@ -10,13 +9,12 @@ internal sealed class PlayerAbilities
 {
     private const float FlightSpeed = 6f;
     private const float SprintFlightSpeed = 12f;
-    private const float FlightRecoveryTimeout = 3f;
     private static PlayerAbilities? instance;
     private AccessTools.FieldRef<PlayerAvatar, bool> isTumbling = null!;
     private AccessTools.FieldRef<PlayerAvatar, PlayerTumble> tumble = null!;
+    private AccessTools.FieldRef<PlayerTumble, bool> tumbleActive = null!;
+    private PlayerTumble? standRequested;
     private PlayerController? flying;
-    private PlayerController? recovering;
-    private float recoveryDeadline;
     private Rigidbody? flightBody;
     private bool previousCollisions;
     private Vector3 lastClearPosition;
@@ -44,21 +42,17 @@ internal sealed class PlayerAbilities
     internal ConfigEntry<KeyboardShortcut> FlightShortcut { get; }
     internal bool CanConfigure => instance == this;
     internal bool IsFlying => flying;
-    internal bool IsRecoveringForFlight => recovering;
-    internal bool FlightRequested => IsFlying || IsRecoveringForFlight;
     internal bool CanFly => instance == this && SceneItems.CanRead
-        && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
-        && PlayerController.instance && PlayerController.instance.rb
-        && PlayerRoster.GetLife(PlayerController.instance.playerAvatarScript) == PlayerLife.Alive
-        && !ItemVehicle.GetVehicleForPlayer(PlayerController.instance.playerAvatarScript);
-    private bool ReadyToFly => CanFly && !PlayerController.instance.rb.isKinematic
-        && !isTumbling(PlayerController.instance.playerAvatarScript);
+        && PlayerController.instance && PlayerController.instance.isActiveAndEnabled
+        && PlayerController.instance.rb && PlayerController.instance.playerAvatarScript;
 
     internal void Install(Harmony harmony)
     {
         isTumbling = AccessTools.FieldRefAccess<PlayerAvatar, bool>("isTumbling");
         tumble = AccessTools.FieldRefAccess<PlayerAvatar, PlayerTumble>("tumble");
+        tumbleActive = AccessTools.FieldRefAccess<PlayerTumble, bool>("isTumbling");
         harmony.PatchAll(typeof(Movement));
+        harmony.PatchAll(typeof(StandingFlight));
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
         harmony.PatchAll(typeof(Tumble));
@@ -70,76 +64,88 @@ internal sealed class PlayerAbilities
         if (instance != this)
             return;
         flightInput = canReadInput;
-        if (flying && (flying != PlayerController.instance || !ReadyToFly || flightBody != flying.rb))
+        if (flying && (flying != PlayerController.instance || !CanFly))
             StopFlight();
-        if (!recovering)
-            return;
-        if (recovering != PlayerController.instance || !CanFly || Time.unscaledTime >= recoveryDeadline)
-            recovering = null;
-        else if (ReadyToFly)
-            StartFlight();
     }
 
     internal bool ToggleFlight()
     {
-        if (FlightRequested)
+        if (IsFlying)
         {
             StopFlight();
             return true;
         }
         if (!CanFly)
             return false;
-        if (ReadyToFly)
-        {
-            StartFlight();
-            return true;
-        }
-
-        var controller = PlayerController.instance;
-        var avatar = controller.playerAvatarScript;
-        if (isTumbling(avatar))
-        {
-            var recovery = tumble(avatar);
-            if (!recovery)
-                return false;
-            if (SemiFunc.IsMasterClientOrSingleplayer())
-                recovery.TumbleSet(false, false, false);
-            else
-                recovery.TumbleRequest(false, false);
-        }
-        recovering = controller;
-        recoveryDeadline = Time.unscaledTime + FlightRecoveryTimeout;
-        if (ReadyToFly)
-            StartFlight();
+        flying = PlayerController.instance;
+        flightTerrain = LayerMask.GetMask("Default", "StaticGrabObject", "PhysGrabObjectHinge");
+        var avatar = flying.playerAvatarScript;
+        if (ItemVehicle.GetVehicleForPlayer(avatar) && avatar.physGrabber)
+            avatar.physGrabber.ReleaseObject(-1, 0f);
+        StandForFlight(flying, starting: true);
+        UseFlightBody(flying.rb);
         return true;
     }
 
-    private void StartFlight()
+    private void StandForFlight(PlayerController controller, bool starting)
     {
-        recovering = null;
-        flying = PlayerController.instance;
-        flightBody = flying.rb;
-        lastClearPosition = flightBody.position;
-        previousCollisions = flightBody.detectCollisions;
-        flightTerrain = LayerMask.GetMask("Default", "StaticGrabObject", "PhysGrabObjectHinge");
-        flightBody.detectCollisions = false;
+        var avatar = controller.playerAvatarScript;
+        var current = tumble(avatar);
+        if (!current || !tumbleActive(current))
+        {
+            standRequested = null;
+            return;
+        }
+
+        if (current != standRequested)
+        {
+            if (starting)
+                controller.rb.position = current.transform.position - Vector3.up * 0.3f;
+            controller.Crawling = false;
+            controller.Crouching = false;
+            controller.ChangeState();
+            standRequested = current;
+            if (SemiFunc.IsMasterClientOrSingleplayer())
+                current.TumbleSet(false, false, false);
+            else
+                current.TumbleRequest(false, false);
+        }
+
+        // The avatar is controlled locally while the host confirms the recovery.
+        isTumbling(avatar) = false;
+    }
+
+    private void UseFlightBody(Rigidbody body)
+    {
+        if (flightBody == body)
+            return;
+        RestoreFlightBody();
+        flightBody = body;
+        lastClearPosition = body.position;
+        previousCollisions = body.detectCollisions;
+        body.detectCollisions = false;
+    }
+
+    private void RestoreFlightBody()
+    {
+        if (flightBody)
+        {
+            if (previousCollisions && !FlightPositionClear(flightBody))
+                flightBody.position = lastClearPosition;
+            if (!flightBody.isKinematic)
+                flightBody.linearVelocity = Vector3.zero;
+            flightBody.detectCollisions = previousCollisions;
+        }
+        flightBody = null;
     }
 
     internal void StopFlight()
     {
-        recovering = null;
-        if (flightBody)
-        {
-            if (!flightBody.isKinematic)
-            {
-                if (previousCollisions && !FlightPositionClear(flightBody.position))
-                    flightBody.position = lastClearPosition;
-                flightBody.linearVelocity = Vector3.zero;
-            }
-            flightBody.detectCollisions = previousCollisions;
-        }
+        RestoreFlightBody();
+        if (flying && flying.playerAvatarScript && standRequested && tumbleActive(standRequested))
+            isTumbling(flying.playerAvatarScript) = true;
+        standRequested = null;
         flying = null;
-        flightBody = null;
     }
 
     internal void Dispose()
@@ -153,9 +159,43 @@ internal sealed class PlayerAbilities
         && avatar == PlayerController.instance.playerAvatarScript
         && (flying == PlayerController.instance || Invincible.Value);
 
-    private bool FlightPositionClear(Vector3 feet) =>
-        !Physics.CheckCapsule(feet + Vector3.up * 0.32f, feet + Vector3.up * 1.1f, 0.3f,
+    private bool FlightPositionClear(Rigidbody body)
+    {
+        var feet = body.position;
+        return !Physics.CheckCapsule(feet + Vector3.up * 0.32f, feet + Vector3.up * 1.1f, 0.3f,
             flightTerrain, QueryTriggerInteraction.Ignore);
+    }
+
+    private void MoveFlightBody(Rigidbody body)
+    {
+        UseFlightBody(body);
+        Vector3 direction = Vector3.zero;
+        float speed = FlightSpeed;
+        var input = InputManager.instance;
+        if (flightInput && input)
+        {
+            var camera = SemiFunc.MainCamera();
+            var movement = new Vector3(input.GetMovementX(true), 0f, input.GetMovementY(true));
+            var view = camera ? camera.transform.rotation : Quaternion.identity;
+            float height = (input.KeyHold(InputKey.Jump, true) ? 1f : 0f)
+                - (input.KeyHold(InputKey.Crouch, true) ? 1f : 0f);
+            direction = Vector3.ClampMagnitude(view * movement + Vector3.up * height, 1f);
+            if (input.KeyHold(InputKey.Sprint, true))
+                speed = SprintFlightSpeed;
+        }
+        if (FlightPositionClear(body))
+            lastClearPosition = body.position;
+
+        var step = Time.fixedDeltaTime;
+        var velocity = direction * speed;
+        if (body.isKinematic)
+        {
+            body.MovePosition(body.position + velocity * step);
+            return;
+        }
+        body.AddForce(-body.GetAccumulatedForce(step), ForceMode.Force);
+        body.linearVelocity = velocity - (body.useGravity ? Physics.gravity * step : Vector3.zero);
+    }
 
     [HarmonyPatch(typeof(PlayerController), "FixedUpdate")]
     private static class Movement
@@ -174,31 +214,23 @@ internal sealed class PlayerAbilities
 
         private static void Postfix(PlayerController __instance, ref Vector3 ___VelocityImpulse)
         {
-            if (instance is not { } rules || rules.flying != __instance || !rules.ReadyToFly || rules.flightBody != __instance.rb)
+            if (instance is not { } rules || rules.flying != __instance || !__instance.rb || !__instance.playerAvatarScript)
                 return;
-
-            Vector3 direction = Vector3.zero;
-            float speed = FlightSpeed;
-            if (rules.flightInput)
-            {
-                var camera = SemiFunc.MainCamera();
-                var movement = SemiFunc.InputMovement();
-                var view = camera ? camera.transform.rotation : Quaternion.identity;
-                float height = (SemiFunc.InputHold(InputKey.Jump) ? 1f : 0f) - (SemiFunc.InputHold(InputKey.Crouch) ? 1f : 0f);
-                direction = Vector3.ClampMagnitude(view * new Vector3(movement.x, 0f, movement.y) + Vector3.up * height, 1f);
-                if (SemiFunc.InputHold(InputKey.Sprint))
-                    speed = SprintFlightSpeed;
-            }
-            var body = __instance.rb;
-            if (rules.FlightPositionClear(body.position))
-                rules.lastClearPosition = body.position;
-            var step = Time.fixedDeltaTime;
-            body.AddForce(-body.GetAccumulatedForce(step), ForceMode.Force);
-            body.linearVelocity = direction * speed - (body.useGravity ? Physics.gravity * step : Vector3.zero);
+            rules.MoveFlightBody(__instance.rb);
             ___VelocityImpulse = Vector3.zero;
         }
 
         private static void Finalizer(PlayerController __instance, bool __state) => __instance.DebugEnergy = __state;
+    }
+
+    [HarmonyPatch(typeof(PlayerAvatar), "Update")]
+    private static class StandingFlight
+    {
+        private static void Postfix(PlayerAvatar __instance)
+        {
+            if (instance is { } rules && rules.flying && rules.flying.playerAvatarScript == __instance)
+                rules.StandForFlight(rules.flying, starting: false);
+        }
     }
 
     [HarmonyPatch(typeof(PlayerHealth), nameof(PlayerHealth.Hurt))]

@@ -18,6 +18,9 @@ internal static class RoundControls
     private static readonly FieldInfo? State = AccessTools.Field(typeof(ExtractionPoint), "currentState");
     private static readonly FieldInfo? Locked = AccessTools.Field(typeof(ExtractionPoint), "isLocked");
     private static readonly FieldInfo? Pending = AccessTools.Field(typeof(ExtractionPoint), "stateSetTo");
+    private static readonly FieldInfo? TubeHit = AccessTools.Field(typeof(ExtractionPoint), "tubeHit");
+    private static readonly FieldInfo? DeliveryGoalReady = AccessTools.Field(typeof(ExtractionPoint), "haulGoalFetched");
+    private static readonly FieldInfo? DeliveryHaul = AccessTools.Field(typeof(ExtractionPoint), "haulCurrent");
     private static readonly MethodInfo? SetState = AccessTools.Method(typeof(ExtractionPoint), "StateSet",
         new[] { typeof(ExtractionPoint.State) });
     private static readonly MethodInfo? ShopExtractionInProgress =
@@ -226,11 +229,33 @@ internal static class RoundControls
         && (CurrentPoint?.GetValue(RoundDirector.instance) as ExtractionPoint) == point
         && Pending?.GetValue(point) is ExtractionPoint.State.None;
 
+    internal static ExtractionPoint? ManualExtractionPoint => CanGoToShop && RoundDirector.instance
+        && CurrentPoint?.GetValue(RoundDirector.instance) is ExtractionPoint point && point && point.isActiveAndEnabled
+        && Active?.GetValue(RoundDirector.instance) is true && Locked?.GetValue(point) is false
+        && State?.GetValue(point) is ExtractionPoint.State.Active or ExtractionPoint.State.Success
+            or ExtractionPoint.State.Warning or ExtractionPoint.State.Cancel or ExtractionPoint.State.Surplus ? point : null;
+
+    internal static bool CanPressExtraction(ExtractionPoint point) => HasSettledActivePoint(point);
+
+    internal static bool IsAwaitingDelivery(ExtractionPoint point) => State?.GetValue(point) is ExtractionPoint.State.Active;
+
+    internal static float DeliveryProgress(ExtractionPoint point)
+    {
+        if (DeliveryGoalReady?.GetValue(point) is not true || DeliveryHaul?.GetValue(point) is not int haul)
+            return 0f;
+        return haul >= point.haulGoal ? 1f : Mathf.Clamp01((float)haul / point.haulGoal);
+    }
+
     private static bool CanFinishExtraction(ExtractionPoint point) => AllComplete != null && HasSettledActivePoint(point)
         && State?.GetValue(point) is ExtractionPoint.State.Active;
 
     private static bool CanCancelExtraction(ExtractionPoint point) => HasSettledActivePoint(point)
-        && State?.GetValue(point) is ExtractionPoint.State.Success or ExtractionPoint.State.Warning;
+        && (State?.GetValue(point) switch
+        {
+            ExtractionPoint.State.Success or ExtractionPoint.State.Warning or ExtractionPoint.State.Surplus => true,
+            ExtractionPoint.State.Extracting => TubeHit?.GetValue(point) is false,
+            _ => false
+        });
 
     internal static bool TryCancelExtraction(ExtractionPoint point) => CanCancelExtraction(point)
         && RequestState(point, ExtractionPoint.State.Cancel);

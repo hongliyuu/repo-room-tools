@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -47,6 +48,7 @@ internal sealed class WorldLabels : VisualElement
     private readonly UiText text;
     private readonly LabelSettings settings;
     private readonly EnemyHealthSync enemyHealthSync;
+    private readonly Label deliveryMarker;
     private readonly List<SceneItems.Entry> items = new();
     private readonly List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> points = new();
     private readonly List<Target> targets = new();
@@ -58,6 +60,8 @@ internal sealed class WorldLabels : VisualElement
     private readonly List<string> details = new(5);
     private float scanUntil;
     private float refreshAt;
+    private float findGuestButtonAt;
+    private PhysGrabObject? guestDeliveryButton;
     private LevelGenerator? scene;
 
     internal WorldLabels(UiText text, LabelSettings settings, EnemyHealthSync enemyHealthSync)
@@ -70,12 +74,21 @@ internal sealed class WorldLabels : VisualElement
         style.overflow = Overflow.Hidden;
         this.StretchToParentSize();
         style.display = DisplayStyle.None;
+        deliveryMarker = MakeLabel(text["manualExtractionMarker"], SmallText, Color.white);
+        deliveryMarker.pickingMode = PickingMode.Ignore;
+        deliveryMarker.style.position = Position.Absolute;
+        deliveryMarker.style.unityTextAlign = TextAnchor.MiddleCenter;
+        deliveryMarker.style.textShadow = new TextShadow { offset = new Vector2(1, 1), blurRadius = 2, color = Color.black };
+        deliveryMarker.style.display = DisplayStyle.None;
+        Add(deliveryMarker);
     }
 
     internal void Reset()
     {
         scene = null;
         scanUntil = refreshAt = 0;
+        findGuestButtonAt = 0;
+        guestDeliveryButton = null;
         scanned.Clear();
         names.Clear();
         targets.Clear();
@@ -100,7 +113,8 @@ internal sealed class WorldLabels : VisualElement
         if (!settings.Scan.Enabled.Value || scanUntil <= now)
             scanned.Clear();
         bool scanning = scanned.Count > 0;
-        var camera = gameplay && (settings.Always.Enabled.Value || scanning || scanPressed) && panel != null
+        var deliveryButton = gameplay ? FindDeliveryButton(now) : null;
+        var camera = gameplay && (settings.Always.Enabled.Value || scanning || scanPressed || deliveryButton) && panel != null
             ? SemiFunc.MainCamera() : null;
         if (!camera || !camera.isActiveAndEnabled)
         {
@@ -133,6 +147,7 @@ internal sealed class WorldLabels : VisualElement
         // R.E.P.O. stretches the gameplay render texture across the HUD.
         Rect cameraArea = camera.targetTexture ? new Rect(0, 0, 1, 1) : camera.rect;
         style.display = DisplayStyle.Flex;
+        UpdateDeliveryMarker(deliveryButton, camera, cameraArea, hud, walls);
         visibleTargets.Clear();
         foreach (var target in targets)
         {
@@ -169,6 +184,43 @@ internal sealed class WorldLabels : VisualElement
             LabelSettings.Kind.Truck => 1,
             _ => 0
         };
+    }
+
+    private PhysGrabObject? FindDeliveryButton(float now)
+    {
+        if (ManualExtraction.LocalButton is { } local && local)
+            return local;
+        if (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null)
+            return null;
+        if (now >= findGuestButtonAt)
+        {
+            findGuestButtonAt = now + 0.5f;
+            guestDeliveryButton = RoundDirector.instance?.cosmeticWorldObjects?
+                .FirstOrDefault(box => box && ManualExtraction.IsButton(box))?.GetComponent<PhysGrabObject>();
+        }
+        return guestDeliveryButton;
+    }
+
+    private void UpdateDeliveryMarker(PhysGrabObject? button, Camera camera, Rect cameraArea, Rect hud, int walls)
+    {
+        deliveryMarker.style.display = DisplayStyle.None;
+        if (!button || button.dead || !button.isActiveAndEnabled)
+            return;
+
+        var eye = camera.transform.position;
+        var anchor = button.transform.position + Vector3.up * 0.8f;
+        if ((anchor - eye).sqrMagnitude > 64f || Physics.Linecast(eye, anchor, walls, QueryTriggerInteraction.Ignore))
+            return;
+        var viewport = camera.WorldToViewportPoint(anchor);
+        if (viewport.z <= camera.nearClipPlane || viewport.x <= 0 || viewport.x >= 1 || viewport.y <= 0 || viewport.y >= 1)
+            return;
+
+        var position = Rect.NormalizedToPoint(cameraArea, new Vector2(viewport.x, viewport.y));
+        const int width = 152;
+        deliveryMarker.style.width = width;
+        deliveryMarker.style.left = position.x * hud.width - width * 0.5f;
+        deliveryMarker.style.top = (1 - position.y) * hud.height - LineHeight;
+        deliveryMarker.style.display = DisplayStyle.Flex;
     }
 
     private static bool Matches(LabelSettings.Mode mode, Target target, Vector3 eye, int walls, float distance)
