@@ -172,7 +172,7 @@ internal sealed class SpawnPage : VisualElement
         quantityValue.style.unityTextAlign = TextAnchor.MiddleRight;
         amount.Add(quantityValue);
 
-        var locations = new List<string> { text["spawnInFront"], text["spawnNearTeammate"] };
+        var locations = new List<string> { text["spawnNearHost"], text["spawnNearTeammate"] };
         if (kind != SpawnCatalog.Kind.Enemies)
             locations.Add(text["spawnInTruck"]);
         location = MakeDropdown(locations, 0, 160);

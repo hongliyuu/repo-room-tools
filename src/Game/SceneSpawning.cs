@@ -76,7 +76,7 @@ internal static class SceneSpawning
             Physics.SyncTransforms();
             if (enemies)
             {
-                foreach (var point in FindEnemyPoints(anchor, destination).Take(quantity))
+                foreach (var point in FindEnemyPoints(anchor).Take(quantity))
                 {
                     var group = new List<GameObject>();
                     try
@@ -113,10 +113,10 @@ internal static class SceneSpawning
             {
                 var (reference, asset) = prefabs[0];
                 var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0) * asset.transform.rotation;
-                if (FindBounds(asset, rotation) is not { } footprint)
+                if (FindBounds(asset, Quaternion.identity) is not { } footprint)
                     return (0, "spawnPrefabUnavailable");
 
-                var positions = FindItemPositions(anchor, destination, footprint, quantity);
+                var positions = FindItemPositions(anchor, destination, footprint, rotation, quantity);
                 // ItemAttributes.StartSetup removes the item volume's offset from the spawn origin.
                 var volume = entry.Item ? asset.GetComponentInChildren<ItemVolume>() : null;
                 var offset = volume ? rotation * Vector3.Scale(asset.transform.InverseTransformPoint(volume.transform.position),
@@ -146,79 +146,90 @@ internal static class SceneSpawning
         ? PhotonNetwork.InstantiateRoomObject(reference.ResourcePath, position, rotation, 0, data)
         : Object.Instantiate(asset, position, rotation);
 
-    private static IEnumerable<LevelPoint> FindEnemyPoints(Transform anchor, Destination destination)
+    private static IEnumerable<LevelPoint> FindEnemyPoints(Transform anchor)
     {
         var origin = anchor.position;
-        var facing = Quaternion.Euler(0, anchor.eulerAngles.y, 0) * Vector3.forward;
-        int terrain = LayerMask.GetMask("Default");
+        int solidLayers = Physics.DefaultRaycastLayers;
         return SemiFunc.LevelPointsGetAll().Where(point => point && !point.Truck && point.Room && !point.Room.Truck)
-            .Select(point => (Point: point, Offset: point.transform.position - origin))
-            .Where(candidate => candidate.Offset.sqrMagnitude >= 4f && candidate.Offset.sqrMagnitude <= 144f
-                && Mathf.Abs(candidate.Offset.y) < 2f
-                && (destination != Destination.Host || Vector3.Dot(facing, candidate.Offset.normalized) >= 0.3f)
-                && !Physics.Linecast(origin + Vector3.up, candidate.Point.transform.position + Vector3.up,
-                    terrain, QueryTriggerInteraction.Ignore))
-            .OrderBy(candidate => candidate.Offset.sqrMagnitude)
-            .Select(candidate => candidate.Point);
+            .OrderBy(point =>
+            {
+                var offset = point.transform.position - origin;
+                return offset.sqrMagnitude + offset.y * offset.y * 3f;
+            })
+            .Where(point =>
+            {
+                var feet = point.transform.position;
+                return !Physics.CheckCapsule(feet + Vector3.up * 0.45f, feet + Vector3.up * 1.1f,
+                    0.35f, solidLayers, QueryTriggerInteraction.Ignore);
+            });
     }
 
-    private static List<Vector3> FindItemPositions(Transform anchor, Destination destination, Bounds bounds, int quantity)
+    private static List<Vector3> FindItemPositions(Transform anchor, Destination destination, Bounds bounds,
+        Quaternion rotation, int quantity)
     {
         var positions = new List<Vector3>(quantity);
+        var centers = new List<Vector3>(quantity);
         var origin = anchor.position;
         var facing = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
-        var terrain = LayerMask.GetMask("Default");
-        float spacing = 2f * Mathf.Max(bounds.extents.x, bounds.extents.z) + 0.3f;
-        float near = Mathf.Max(1.4f, spacing * 0.5f + 0.8f);
-        if (destination == Destination.Truck)
+        int terrain = LayerMask.GetMask("Default");
+        Vector3 extents = Vector3.Max(bounds.extents, Vector3.one * 0.02f);
+        var inverseRotation = Quaternion.Inverse(rotation);
+        var centerOffset = rotation * bounds.center;
+        float bottomOffset = Mathf.Abs((rotation * Vector3.right).y) * extents.x
+            + Mathf.Abs((rotation * Vector3.up).y) * extents.y
+            + Mathf.Abs((rotation * Vector3.forward).y) * extents.z;
+        var candidates = destination == Destination.Truck
+            ? TruckCandidates(origin).Select(candidate => (candidate.Position, Volume: (Collider?)candidate.Volume))
+            : NearbyCandidates();
+        var floors = new List<(Vector3 Position, Collider? Volume)>();
+        foreach (var (candidate, volume) in candidates)
         {
-            foreach (var (candidate, volume) in TruckCandidates(origin))
-            {
-                TryAdd(candidate, volume);
-                if (positions.Count == quantity)
-                    break;
-            }
-            return positions;
+            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2.5f, terrain,
+                    QueryTriggerInteraction.Ignore))
+                continue;
+            TryAdd(floor.point, volume, 0f);
+            if (positions.Count == quantity)
+                return positions;
+            floors.Add((floor.point, volume));
         }
 
-        for (int row = 0; row < 3 && positions.Count < quantity; row++)
+        foreach (float lift in new[] { 0.35f, 0.7f, 1.15f })
         {
-            float forward = near + spacing * row;
-            for (int column = 0; column < 5 && positions.Count < quantity; column++)
+            foreach (var (floor, volume) in floors)
             {
-                float side = ((column + 1) / 2) * (column % 2 == 0 ? 1 : -1) * spacing;
-                TryAdd(origin + facing * new Vector3(side, 0, forward));
-                if (destination != Destination.Host && positions.Count < quantity)
-                    TryAdd(origin + facing * new Vector3(side, 0, -forward));
+                TryAdd(floor, volume, lift);
+                if (positions.Count == quantity)
+                    return positions;
             }
         }
         return positions;
 
-        void TryAdd(Vector3 candidate, Collider? truckVolume = null)
+        IEnumerable<(Vector3 Position, Collider? Volume)> NearbyCandidates()
         {
-            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain, QueryTriggerInteraction.Ignore)
-                || floor.normal.y < 0.8f)
-                return;
-
-            var roomProbe = floor.point + Vector3.up * 0.5f;
-            if (truckVolume != null)
+            float firstRadius = Mathf.Clamp(Mathf.Min(extents.x, extents.z) + 0.65f, 0.85f, 2f);
+            for (float radius = firstRadius; radius <= 6f; radius += 0.45f)
             {
-                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
-                    return;
+                int samples = Mathf.Clamp(Mathf.CeilToInt(2f * Mathf.PI * radius / 0.45f), 12, 72);
+                for (int index = 0; index < samples; index++)
+                {
+                    int step = (index + 1) / 2 * (index % 2 == 0 ? 1 : -1);
+                    var direction = facing * Quaternion.Euler(0f, step * (360f / samples), 0f) * Vector3.forward;
+                    yield return (origin + direction * radius, null);
+                }
             }
-            else if (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out _, out _)
-                || Physics.Linecast(origin + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
-                return;
+        }
 
-            var center = floor.point + Vector3.up * (bounds.extents.y + 0.08f);
-            var position = center - bounds.center;
-            if ((truckVolume != null && positions.Any(other => TruckSpawnsOverlap(position, other, bounds.size)))
-                || Physics.CheckBox(center, bounds.extents, Quaternion.identity, Physics.DefaultRaycastLayers,
-                    QueryTriggerInteraction.Ignore) || !SceneItems.HasLandingSupport(floor.point, bounds.extents, terrain)
-                || Physics.OverlapBox(center, bounds.extents, Quaternion.identity, Physics.AllLayers,
+        void TryAdd(Vector3 floor, Collider? truckVolume, float lift)
+        {
+            var center = floor + Vector3.up * (bottomOffset + 0.08f + lift);
+            if ((truckVolume && (truckVolume.ClosestPoint(center) - center).sqrMagnitude > 0.01f)
+                || centers.Any(other => SpawnBoxesOverlap(inverseRotation * (other - center), extents * 2f))
+                || Physics.CheckBox(center, extents, rotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || Physics.OverlapBox(center, extents, rotation, Physics.AllLayers,
                     QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger))
                 return;
-            positions.Add(position);
+            centers.Add(center);
+            positions.Add(center - centerOffset);
         }
     }
 
@@ -255,10 +266,9 @@ internal static class SceneSpawning
         return candidates.OrderBy(candidate => (candidate.Position - origin).sqrMagnitude);
     }
 
-    private static bool TruckSpawnsOverlap(Vector3 first, Vector3 second, Vector3 size)
+    private static bool SpawnBoxesOverlap(Vector3 offset, Vector3 size)
     {
-        const float clearance = 0.12f;
-        var offset = first - second;
+        const float clearance = 0.04f;
         return Mathf.Abs(offset.x) < size.x + clearance
             && Mathf.Abs(offset.y) < size.y + clearance && Mathf.Abs(offset.z) < size.z + clearance;
     }
