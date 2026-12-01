@@ -22,7 +22,7 @@ internal sealed class SettingsPage : VisualElement
     private int scalePointer = -1;
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
-        ConfigEntry<int> interfaceScale, Action<int> applyScale)
+        ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode, Action<int> applyScale)
     {
         this.text = text;
         this.interfaceScale = interfaceScale;
@@ -90,6 +90,16 @@ internal sealed class SettingsPage : VisualElement
         hint.style.display = DisplayStyle.None;
         AddShortcut("toggleShortcut", shortcut).name = "edit-shortcut";
         input.Add(hint);
+
+        var voice = AddSection("playerVoiceGroup");
+        var musicModeToggle = MakeCheckbox(text["microphoneMusicMode"], enabled => microphoneMusicMode.Value = enabled);
+        SetCheckboxValue(musicModeToggle, microphoneMusicMode.Value);
+        voice.Add(musicModeToggle);
+        var musicModeScope = MakeLabel(text["microphoneMusicModeScope"], SmallText, Muted);
+        musicModeScope.style.whiteSpace = WhiteSpace.Normal;
+        musicModeScope.style.marginTop = 3;
+        voice.Add(musicModeScope);
+
         RegisterCallback<DetachFromPanelEvent>(evt =>
         {
             if (evt.target == this)

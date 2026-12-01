@@ -41,6 +41,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private ShortcutCapture shortcutCapture = null!;
     private ConfigEntry<string> languagePreference = null!;
     private ConfigEntry<int> interfaceScale = null!;
+    private ConfigEntry<bool> microphoneMusicModeEnabled = null!;
+    private MicrophoneMusicMode? microphoneMusicMode;
     private readonly NativePlayerListLayout nativePlayerListLayout = new();
     private ConfigEntry<bool> showRoomStatus = null!;
     private ConfigEntry<int> shopStockPercentage = null!;
@@ -111,6 +113,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
+        // Keep the old config key so existing selections survive an upgrade.
+        microphoneMusicModeEnabled = Config.Bind("Voice", "DisableMicrophoneNoiseSuppression", false,
+            "Bypass Photon Voice microphone processing when playing music.");
         var interfaceScaleUpdated = Config.Bind("Interface", "ScaleBaselineUpdated", false,
             "Tracks migration to the smaller default interface scale.");
         var interfaceScaleRebased = Config.Bind("Interface", "ScaleRebasedTo90", false,
@@ -197,6 +202,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playerBans = new PlayerBans(Config, Logger, activity);
         PlayerBans.Install(harmony);
         PlayerMute.Install(harmony);
+        microphoneMusicMode = new MicrophoneMusicMode(microphoneMusicModeEnabled);
+        microphoneMusicMode.Install(harmony);
         try
         {
             roomInventory = new RoomInventory(Logger);
@@ -356,7 +363,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playerTabs.Select(playerTab);
         activityPage = new ActivityPage(text, activity);
         settingsPage = new SettingsPage(text, toggleShortcut, shortcutCapture,
-            languagePreference, interfaceScale,
+            languagePreference, interfaceScale, microphoneMusicModeEnabled,
             percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, activity, () => window?.Close(), saveProtectionInstalled);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
@@ -875,6 +882,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        microphoneMusicMode?.Dispose();
         playerAbilities?.Dispose();
         abilitiesHarmony?.UnpatchSelf();
         cartCargoScaling?.Reset();
