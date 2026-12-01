@@ -44,6 +44,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private readonly NativePlayerListLayout nativePlayerListLayout = new();
     private ConfigEntry<bool> showRoomStatus = null!;
     private ConfigEntry<int> shopStockPercentage = null!;
+    private ShopDrawRules shopDrawRules = null!;
     private string currentLanguage = string.Empty;
     private PlayersPage playersPage = null!;
     private PageTabs playerTabs = null!;
@@ -253,6 +254,17 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             saveProtectionHarmony.UnpatchSelf();
             Logger.LogWarning($"Automatic save protection is unavailable: {error}");
         }
+        shopDrawRules = new ShopDrawRules(Config, () => new UiText(currentLanguage),
+            (message, success) => window?.Notify(message, success),
+            () => window?.IsOpen == false && !NativeMenu.BlocksGameInput && SemiFunc.NoTextInputsActive());
+        try
+        {
+            shopDrawRules.Install(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Shop draw settings are unavailable: {error}");
+        }
         publicRoomSavesHarmony = new Harmony($"{PluginId}.publicroomsaves");
         try
         {
@@ -351,7 +363,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage), manualExtraction, Notify);
+        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage, shopDrawRules), manualExtraction, Notify);
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
@@ -437,6 +449,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             loadingStatus.Refresh(now);
             playerBans.Refresh();
             roomAdmins.Refresh();
+            shopDrawRules.RefreshRoom();
             RoomInventory.Instance?.Refresh();
             lateJoining?.RefreshAccess(now);
             lateJoining?.RefreshProgress(now);
@@ -874,6 +887,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (PlayerBans.Instance == playerBans)
             PlayerBans.Instance = null;
         ShopStock.Percentage = null;
+        shopDrawRules?.Uninstall();
         SceneItemProtection.Instance = null;
         enemyOrbRules?.Uninstall();
         manualExtraction?.Uninstall();

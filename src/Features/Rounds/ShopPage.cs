@@ -16,6 +16,14 @@ namespace RoomTools.Features.Rounds;
 internal sealed class ShopPage : ScrollView
 {
     private const int ActionWidth = 112;
+    private static readonly ShopDrawRules.TokenType[] TokenTypes =
+    {
+        ShopDrawRules.TokenType.Latest,
+        ShopDrawRules.TokenType.Common,
+        ShopDrawRules.TokenType.Uncommon,
+        ShopDrawRules.TokenType.Rare,
+        ShopDrawRules.TokenType.UltraRare
+    };
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly Label balance;
@@ -29,14 +37,21 @@ internal sealed class ShopPage : ScrollView
     private readonly Button reload;
     private readonly Label reloadPrompt;
     private readonly Label hint;
+    private readonly ShopDrawRules drawRules;
+    private readonly DropdownField drawCurrency;
+    private readonly DropdownField drawToken;
+    private readonly SliderInt drawCost;
+    private readonly Toggle unlimitedDraws;
+    private readonly Label drawPrice;
     private Level? currentShop;
     private Level[] shops = Array.Empty<Level>();
 
-    internal ShopPage(UiText text, ManualLogSource logger, ConfigEntry<int> stockPercentage)
+    internal ShopPage(UiText text, ManualLogSource logger, ConfigEntry<int> stockPercentage, ShopDrawRules drawRules)
     {
         this.text = text;
         this.logger = logger;
         this.stockPercentage = stockPercentage;
+        this.drawRules = drawRules;
         reloadConfirmation = new InlineConfirmation(text["cancel"]);
         StyleScrollView(this, page: true);
         var card = MakeCard();
@@ -106,6 +121,58 @@ internal sealed class ShopPage : ScrollView
         hint = MakeLabel(string.Empty, SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
         card.Add(hint);
+
+        var drawCard = MakeCard();
+        Add(drawCard);
+        drawCard.Add(MakeHeading(text["shopDrawRules"]));
+        drawCurrency = MakeDropdown(new List<string> { text["shopDrawTokens"], text["shopBalance"] },
+            (int)drawRules.Payment.Value, 160);
+        MakeControlRow(drawCard, text["shopDrawCurrency"], first: true).Add(drawCurrency);
+        drawCurrency.RegisterValueChangedCallback(_ =>
+        {
+            if (drawRules.CanConfigure)
+                drawRules.Payment.Value = (ShopDrawRules.Currency)drawCurrency.index;
+            RefreshDrawRules();
+        });
+        drawToken = MakeDropdown(TokenTypes.Select(token => ShopDrawRules.TokenName(text, token)).ToList(),
+            Math.Max(0, Array.IndexOf(TokenTypes, drawRules.Token.Value)), 160);
+        MakeControlRow(drawCard, text["shopDrawTokenType"]).Add(drawToken);
+        drawToken.RegisterValueChangedCallback(_ =>
+        {
+            if (drawRules.CanConfigure && drawToken.index >= 0)
+                drawRules.Token.Value = TokenTypes[drawToken.index];
+        });
+        var costRow = MakeActionRow();
+        costRow.style.width = 200;
+        costRow.style.maxWidth = Length.Percent(100);
+        costRow.style.flexWrap = Wrap.NoWrap;
+        MakeControlRow(drawCard, text["shopDrawCost"]).Add(costRow);
+        drawCost = MakeNumberControl(string.Empty, drawRules.Cost.Value, 1, ShopDrawRules.MaximumCost, value =>
+        {
+            if (drawRules.CanConfigure)
+                drawRules.Cost.Value = value;
+            RefreshDrawRules();
+        });
+        drawCost.style.flexGrow = 1;
+        drawCost.style.minWidth = 32;
+        drawCost.style.marginTop = 0;
+        drawCost.labelElement.style.display = DisplayStyle.None;
+        costRow.Add(drawCost);
+        drawPrice = MakeLabel(string.Empty, SmallText, Ink);
+        drawPrice.style.marginLeft = 8;
+        costRow.Add(drawPrice);
+        unlimitedDraws = MakeCheckbox(text["shopDrawUnlimited"], value =>
+        {
+            if (drawRules.CanConfigure)
+                drawRules.Unlimited.Value = value;
+            RefreshDrawRules();
+        });
+        unlimitedDraws.SetValueWithoutNotify(drawRules.Unlimited.Value);
+        drawCard.Add(unlimitedDraws);
+        var drawHint = MakeLabel(text["shopDrawHint"], SmallText, Muted);
+        drawHint.style.whiteSpace = WhiteSpace.Normal;
+        drawCard.Add(drawHint);
+
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
@@ -146,6 +213,31 @@ internal sealed class ShopPage : ScrollView
         if (!canReload)
             ResetConfirmation();
         hint.text = text[!ShopStock.Available ? "shopStockUnavailable" : !CanConfigure() ? "midRunHostOnly" : "shopStockHint"];
+        RefreshDrawRules();
+    }
+
+    private void RefreshDrawRules()
+    {
+        bool canConfigure = drawRules.CanConfigure;
+        bool free = drawRules.UnlimitedForLocal;
+        unlimitedDraws.SetValueWithoutNotify(free);
+        SetControlEnabled(unlimitedDraws, canConfigure);
+        if (!canConfigure)
+        {
+            drawCurrency.SetValueWithoutNotify(text["shopDrawTokens"]);
+            drawCost.SetValueWithoutNotify(1);
+        }
+        else
+        {
+            drawCurrency.SetValueWithoutNotify(drawCurrency.choices[(int)drawRules.Payment.Value]);
+            drawCost.SetValueWithoutNotify(drawRules.Cost.Value);
+        }
+        var token = canConfigure ? drawRules.Token.Value : ShopDrawRules.TokenType.Latest;
+        drawToken.SetValueWithoutNotify(ShopDrawRules.TokenName(text, token));
+        SetControlEnabled(drawCurrency, canConfigure && !free);
+        SetControlEnabled(drawToken, canConfigure && !free && drawRules.Payment.Value == ShopDrawRules.Currency.Tokens);
+        SetControlEnabled(drawCost, canConfigure && !free);
+        drawPrice.text = drawRules.Price(text);
     }
 
     private Level? SelectedShop => shopPicker.index >= 0 && shopPicker.index < shops.Length
