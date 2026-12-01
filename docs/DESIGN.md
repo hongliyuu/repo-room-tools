@@ -194,9 +194,9 @@ RoomTools                                                      ×
 
 | 功能 | 控件和行为 |
 | --- | --- |
-| 防坠悬浮 | 手推车与可驾驶载具分别勾选。进入深坑上方后保持高度，回到地面后恢复原版行驶。验收跨坑推行、驾驶和关闭后自然落下。碰撞和损坏照原版处理。 |
-| 驾驶升降 | 独立开关，默认关闭并保存。房主在驾驶位按住空格平缓升高，按住 Ctrl 在实地上方平缓下降，松键后保持高度。 |
-| 吸附范围 | 封闭货舱沿用原版吸入和卸载，水平扫描范围可设 ×1–×10，默认 ×1。仍按原版条件和本页装载规则选货。 |
+| 防坠悬浮 | 手推车与可驾驶载具分别勾选。驾驶时贴地悬浮，提前探测沿路的台阶和坡面，遇到深坑时保持高度。无人驾驶且下方有支撑时恢复原版物理。碰撞和损坏照原版处理。 |
+| 驾驶升降 | 独立开关，默认关闭并保存。房主开启后，装有 RoomTools 的驾驶员可按住空格持续升高，按住 Ctrl 在安全地面上方下降，松键后保持高度。房主校验驾驶席并同步载具。 |
+| 吸附范围 | 封闭货舱沿用原版吸入和卸载，水平扫描范围可设 ×1–×30，默认 ×1。仍按原版条件和本页装载规则选货。 |
 | 允许装入大件 | 封闭货舱的独立开关，默认关闭。开启后放宽原版尺寸分类，货物仍需进入吸入口的检测区域。 |
 | 取消货值上限 | 封闭货舱的独立开关，默认关闭。开启后，原版满载的货舱也可继续接货。关闭后按原版总货值限制接收后续物品，已装货值和已经开始装入的物品保留。 |
 | 货物缩小 | 货物进入购物车按倍率缩小，离车恢复，验收客机看到的尺寸、碰撞与正常结算。 [ShrinkCart](https://thunderstore.io/c/repo/p/AngelcoMilk/ShrinkCart/) |
@@ -232,7 +232,7 @@ RoomTools                                                      ×
 
 缩小调用 ScalerCore 1.1.1 的公开接口，使用其模组同步保留同一个货物对象。缩小总开关默认关闭。验收以房主安装 RoomTools 和 ScalerCore、队友只安装 ScalerCore 为准，覆盖模型、碰撞、抓取、取出恢复、中途加入和提取结算。 [ScalerCore 接口](https://github.com/VirtualPixel/ScalerCore#quick-start) · [ScalerCore 同步说明](https://thunderstore.io/c/repo/p/Vippy/ScalerCore/)
 
-本机 HoverHauler 的 Hauler、Scout 默认悬浮高度为 0.5 米。RoomTools 按车型验收悬浮高度和控制手感。 [HoverHauler](https://thunderstore.io/c/repo/p/RicketyWrecked/HoverHauler/)
+RoomTools 参考 HoverHauler 公开说明中的提前探测和高度控制思路，沿用 RoomTools 的升降键、配置和房主同步。按车型验收台阶、跨坑和落地。 [HoverHauler](https://thunderstore.io/c/repo/p/RicketyWrecked/HoverHauler/)
 
 ## 物品 → 生成物品
 

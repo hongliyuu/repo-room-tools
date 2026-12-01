@@ -491,9 +491,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             refreshRoom);
         UpdateLoadingCursor(loadingPanel.Interactive);
 
-        itemUtility.ReadLiftInput(!window.IsOpen && !page && !loadingCursor);
         bool acceptsGameplayInput = gameplay && !loadingCursor && !NativeMenu.BlocksGameInput
             && !capturedInput && SemiFunc.NoTextInputsActive();
+        itemUtility.LiftInput.Read(Application.isFocused && acceptsGameplayInput);
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
@@ -836,6 +836,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private void OnSceneChanged(Scene previous, Scene current)
     {
+        itemUtility.LiftInput.Reset();
         EnemyControls.ResetProtection();
         EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
@@ -876,6 +877,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         SceneItemProtection.Instance = null;
         enemyOrbRules?.Uninstall();
         manualExtraction?.Uninstall();
+        itemUtility?.LiftInput.Dispose();
         ItemUtilityRules.Instance = null;
         WipeRestartPatch.PollAutomaticRevival = null;
         WipeRestartPatch.RestoreCheckpoint = null;

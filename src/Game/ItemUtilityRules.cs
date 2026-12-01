@@ -15,15 +15,24 @@ internal sealed class ItemUtilityRules
 {
     internal const int MinimumHealingPerSecond = 1;
     internal const int MaximumHealingPerSecond = 100;
-    internal const int MaximumCargoRangeMultiplier = 10;
+    internal const int MaximumCargoRangeMultiplier = 30;
     private const float LandingProbeDepth = 6f;
     private const float LandingProbeLift = 0.35f;
-    private const float MaximumLift = 3f;
+    private const float WheelStepProbeLift = 0.45f;
+    private const float WheelDropTolerance = 0.45f;
+    private const float DrivingGroundClearance = 0.25f;
+    private const float StairLookAhead = 0.8f;
+    private const float StairSampleSpacing = 0.2f;
+    private const float MaximumStepRise = 0.4f;
+    private const float MinimumStairRise = 0.03f;
+    private const float SingleStepRise = 0.22f;
     private const float LiftSpeed = 2f;
     private const float LandingSpeed = 0.8f;
     private const float LiftAcceleration = 8f;
-    private const float CartHoverReturnSpeed = 1.25f;
-    private const float CartHoverHeightGain = 9f;
+    private const float HoverLevelSpeed = 6f;
+    private const float GrabLiftDeadZone = 0.05f;
+    private const float HoverReturnSpeed = 1.25f;
+    private const float HoverHeightGain = 9f;
     private const float DeepGroundCheckDrop = 1.5f;
     private static readonly int TerrainLayer = LayerMask.NameToLayer("Default");
     private static readonly Action<ItemBattery, int, bool, bool> SyncBattery =
@@ -32,8 +41,7 @@ internal sealed class ItemUtilityRules
     private readonly RaycastHit[] landingHits = new RaycastHit[24];
     private readonly Collider[] landingOverlaps = new Collider[24];
     private readonly ConditionalWeakTable<Rigidbody, HoverState> hoverStates = new();
-    private ItemVehicle? liftVehicle;
-    private int liftDirection;
+    internal VehicleLiftInput LiftInput { get; }
     private ChargingStation? healingStation;
     private double nextHealingAt;
 
@@ -54,6 +62,7 @@ internal sealed class ItemUtilityRules
 
     internal ItemUtilityRules(ConfigFile config)
     {
+        LiftInput = new VehicleLiftInput(this);
         Tools = config.Bind("Items", "UnlimitedToolBattery", false, "Keep tool batteries charged.");
         Weapons = config.Bind("Items", "UnlimitedWeaponBattery", false, "Keep weapon batteries charged.");
         Drones = config.Bind("Items", "UnlimitedDroneBattery", false, "Keep drone batteries charged.");
@@ -133,10 +142,14 @@ internal sealed class ItemUtilityRules
         harmony.PatchAll(typeof(HoverGroundCheck));
         harmony.PatchAll(typeof(HoverDownforce));
         harmony.PatchAll(typeof(CargoRange));
+        harmony.PatchAll(typeof(CargoRange.SizeFilter));
         harmony.PatchAll(typeof(Cargo));
+        harmony.PatchAll(typeof(CargoIntake));
+        harmony.PatchAll(typeof(CargoIntake.KeepHatchOpen));
         harmony.PatchAll(typeof(CargoCompletion));
         harmony.PatchAll(typeof(CargoFull));
         harmony.PatchAll(typeof(Station));
+        LiftInput.Install();
         Instance = this;
     }
 
@@ -145,49 +158,25 @@ internal sealed class ItemUtilityRules
         internal float Height;
         internal bool Suspended;
         internal bool CartLifting;
-        internal float? LiftOrigin;
+        internal bool ManualLift;
+        internal bool DrivingHover;
+        internal bool HasWheelSupport;
+        internal float RideHeight;
+        internal float? FloorHeight;
         internal float TakeoffGround;
         internal float VerticalSpeed;
     }
 
     private enum Landing { Gap, Ground, Pit }
 
-    private ItemVehicle? LocalDrivingVehicle()
-    {
-        if (!Available || HostRules != this || !SceneItems.CanMoveItems)
-            return null;
-
-        var player = SemiFunc.PlayerAvatarLocal();
-        var vehicle = ItemVehicle.GetVehicleForPlayer(player);
-        return player && PlayerRoster.GetLife(player) == PlayerLife.Alive && vehicle
-            && vehicle.isActiveAndEnabled && vehicle.rb && !vehicle.rb.isKinematic
-            && vehicle.TryGetComponent<PhysGrabObject>(out var obj) && !obj.dead
-            && vehicle.seats is { Length: > 0 } seats && seats[0].seatedPlayer == player ? vehicle : null;
-    }
-
-    internal void ReadLiftInput(bool canRead)
-    {
-        liftVehicle = null;
-        liftDirection = 0;
-        if (!canRead || !DrivingLift.Value)
-            return;
-
-        var input = UnityInput.Current;
-        bool rise = input.GetKey(KeyCode.Space);
-        bool descend = input.GetKey(KeyCode.LeftControl) || input.GetKey(KeyCode.RightControl);
-        if (rise == descend)
-            return;
-        liftVehicle = LocalDrivingVehicle();
-        liftDirection = rise ? 1 : -1;
-    }
-
-    private void UpdateHoverState(PhysGrabObject obj, Rigidbody body, bool enabled, ItemVehicle? vehicle = null)
+    private void UpdateHoverState(PhysGrabObject obj, Rigidbody body, bool enabled, ItemVehicle? vehicle = null,
+        float throttle = 0f)
     {
         if (!body)
             return;
-        int direction = vehicle && vehicle == liftVehicle && DrivingLift.Value ? liftDirection : 0;
-        bool hasManualLift = hoverStates.TryGetValue(body, out var existing) && existing.LiftOrigin.HasValue;
-        if ((!enabled && !hasManualLift && direction <= 0) || !obj || body.isKinematic || obj.colliders == null)
+        int direction = vehicle ? LiftInput.DirectionFor(vehicle) : 0;
+        bool hasManualLift = hoverStates.TryGetValue(body, out var existing) && existing.ManualLift;
+        if ((!enabled && !hasManualLift && direction <= 0) || !obj || obj.dead || body.isKinematic || obj.colliders == null)
         {
             hoverStates.Remove(body);
             return;
@@ -210,23 +199,31 @@ internal sealed class ItemUtilityRules
         }
 
         var state = hoverStates.GetValue(body, static activeBody => new HoverState { Height = activeBody.position.y });
-        if (direction > 0 && !state.LiftOrigin.HasValue)
+        if (!state.ManualLift && (direction > 0 || (direction < 0 && state.Suspended && !state.HasWheelSupport)))
         {
-            state.LiftOrigin = body.position.y;
-            state.TakeoffGround = footprint.min.y;
+            state.ManualLift = true;
+            state.TakeoffGround = state.FloorHeight ?? footprint.min.y;
         }
-        if (state.LiftOrigin.HasValue)
+        if (state.ManualLift)
         {
-            bool pulled = direction == 0 && (obj.grabbed || obj.grabbedLocal || obj.playerGrabbing?.Count > 0)
-                && !ItemVehicle.GetSeatedDriverForPhysObject(obj);
-            if (UpdateDrivingLift(body, footprint, vehicle, state, direction, pulled))
+            float grabLift = direction == 0 && !ItemVehicle.GetSeatedDriverForPhysObject(obj)
+                ? GrabLiftSpeed(obj, allowLowering: true) : 0f;
+            if (UpdateDrivingLift(body, footprint, vehicle, state, direction, grabLift))
             {
                 state.Suspended = true;
                 return;
             }
+            state.Height = body.position.y;
+            state.RideHeight = body.position.y - footprint.min.y;
+            state.FloorHeight = null;
         }
 
-        state.Suspended = enabled && IsOverGap(footprint, vehicle);
+        if (enabled && vehicle)
+            UpdateVehicleFloor(body, footprint, vehicle, state, throttle, direction);
+        else
+        {
+            state.Suspended = enabled && IsCartOverGap(footprint);
+        }
         if (!enabled)
             hoverStates.Remove(body);
         if (!state.Suspended)
@@ -237,20 +234,88 @@ internal sealed class ItemUtilityRules
         }
     }
 
+    private void UpdateVehicleFloor(Rigidbody body, Bounds footprint, ItemVehicle vehicle, HoverState state,
+        float throttle, int liftDirection)
+    {
+        bool driving = vehicle.seats is { Length: > 0 } seats && seats[0].seatedPlayer;
+        if (!state.DrivingHover && driving)
+            state.RideHeight = body.position.y - footprint.min.y + DrivingGroundClearance;
+        state.DrivingHover = driving;
+
+        var motion = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
+        var travel = motion * Time.fixedDeltaTime;
+        float minimumFloor = (state.FloorHeight ?? footprint.min.y) - WheelDropTolerance;
+        bool supported = TryGetVehicleFloor(footprint, vehicle, Vector3.zero, minimumFloor, out float floor, out float upperFloor)
+            && (travel.sqrMagnitude <= 0.0001f || TryGetVehicleFloor(footprint, vehicle, travel, minimumFloor, out _, out _));
+        state.Suspended = !supported || driving;
+        if (!supported && state.HasWheelSupport && driving)
+        {
+            state.Height = body.position.y;
+            state.VerticalSpeed = 0f;
+        }
+        state.HasWheelSupport = supported;
+        if (!supported)
+            return;
+
+        state.FloorHeight = floor;
+        if (!state.Suspended)
+            return;
+
+        if (liftDirection < 0)
+        {
+            float groundedHeight = body.position.y - footprint.min.y;
+            state.RideHeight = Mathf.MoveTowards(state.RideHeight, groundedHeight, LandingSpeed * Time.fixedDeltaTime);
+            state.Height = upperFloor + state.RideHeight;
+            return;
+        }
+
+        var forward = motion.sqrMagnitude > 0.16f ? motion.normalized
+            : Vector3.ProjectOnPlane(vehicle.transform.forward, Vector3.up).normalized * Mathf.Sign(throttle);
+        float targetFloor = Mathf.Abs(throttle) > 0.05f ? FindClimbHeight(footprint, vehicle, forward, floor) : floor;
+        state.Height = Mathf.Max(upperFloor, targetFloor) + state.RideHeight;
+    }
+
+    private float FindClimbHeight(Bounds footprint, ItemVehicle vehicle, Vector3 direction, float floor)
+    {
+        var origin = footprint.center;
+        float lookAhead = StairLookAhead;
+        if (vehicle.wheelFront && vehicle.wheelBack)
+        {
+            float front = Vector3.Dot(vehicle.wheelFront.position - origin, direction);
+            float back = Vector3.Dot(vehicle.wheelBack.position - origin, direction);
+            lookAhead += Mathf.Max(0f, Mathf.Max(front, back));
+        }
+        float previous = floor;
+        int rises = 0;
+        int raisedSamples = 0;
+        int samples = Mathf.CeilToInt(lookAhead / StairSampleSpacing);
+        for (int index = 1; index <= samples; index++)
+        {
+            var sample = origin + direction * (index * StairSampleSpacing);
+            sample.y = previous + MaximumStepRise + 0.02f;
+            var support = ProbeLanding(sample, MaximumStepRise + 0.1f, previous - 0.08f);
+            if (support.Surface != Landing.Ground)
+                break;
+            if (support.Height - floor >= MinimumStairRise)
+                raisedSamples++;
+            if (support.Height - previous >= MinimumStairRise)
+                rises++;
+            previous = Mathf.Max(previous, support.Height);
+        }
+        return raisedSamples >= 2 && (rises >= 2 || previous - floor <= SingleStepRise) ? previous : floor;
+    }
+
     private bool UpdateDrivingLift(Rigidbody body, Bounds footprint, ItemVehicle? vehicle, HoverState state,
-        int direction, bool pulled)
+        int direction, float grabLift)
     {
         float step = Time.fixedDeltaTime;
-        float target = direction > 0 ? LiftSpeed : direction < 0 || pulled || !DrivingLift.Value ? -LandingSpeed : 0f;
+        float target = direction > 0 ? LiftSpeed : direction < 0 ? -LandingSpeed : grabLift;
         float speed = Mathf.MoveTowards(state.VerticalSpeed, target, LiftAcceleration * step);
-        if (speed > 0f)
-        {
-            float remaining = state.LiftOrigin.GetValueOrDefault() + MaximumLift - body.position.y;
-            speed = Mathf.Min(speed, Mathf.Max(0f, remaining) / step);
-            if (speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f))
-                speed = 0f;
-        }
-        else if (direction <= 0)
+        if (speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f))
+            speed = 0f;
+        if (speed < 0f && target >= 0f)
+            speed = 0f;
+        if (speed <= 0f && target < 0f)
         {
             var center = new Vector3(footprint.center.x, footprint.min.y + LandingProbeLift, footprint.center.z);
             var projected = body.linearVelocity * step;
@@ -262,9 +327,9 @@ internal sealed class ItemUtilityRules
             if (!canLand)
                 speed = 0f;
             else if (HasTerrainInTravel(body, Vector3.down, 0.08f)
-                || ProbeLanding(center, LandingProbeLift + 0.04f) == Landing.Ground)
+                || ProbeLanding(center, LandingProbeLift + 0.04f).Surface == Landing.Ground)
             {
-                state.LiftOrigin = null;
+                state.ManualLift = false;
                 return false;
             }
         }
@@ -274,32 +339,37 @@ internal sealed class ItemUtilityRules
 
     private bool HasSafeLanding(Bounds footprint, Vector3 center, ItemVehicle? vehicle, float nearbyGround)
     {
-        if (ProbeLanding(center, nearbyGround: nearbyGround) != Landing.Ground)
+        if (ProbeLanding(center, float.PositiveInfinity, nearbyGround, allowLowerRoom: true).Surface != Landing.Ground)
             return false;
 
         if (vehicle && vehicle.wheelFront && vehicle.wheelBack)
         {
             var offset = center - new Vector3(footprint.center.x, footprint.min.y + LandingProbeLift, footprint.center.z);
             var front = ProbeLanding(vehicle.wheelFront.position + offset + Vector3.up * LandingProbeLift,
-                nearbyGround: nearbyGround);
+                float.PositiveInfinity, nearbyGround, allowLowerRoom: true);
             var back = ProbeLanding(vehicle.wheelBack.position + offset + Vector3.up * LandingProbeLift,
-                nearbyGround: nearbyGround);
-            if (front != Landing.Ground || back != Landing.Ground)
+                float.PositiveInfinity, nearbyGround, allowLowerRoom: true);
+            if (front.Surface != Landing.Ground || back.Surface != Landing.Ground)
                 return false;
         }
 
-        // Raycasts skip colliders that contain their origin.
+        return !TouchesPit(footprint, center);
+    }
+
+    // Raycasts skip a pit trigger if the vehicle is already inside it.
+    private bool TouchesPit(Bounds footprint, Vector3 center)
+    {
         var hullCenter = new Vector3(center.x, footprint.center.y - 0.03f, center.z);
         var midline = new Vector3(footprint.extents.x * 0.5f, footprint.extents.y, footprint.extents.z * 0.5f);
         int count = Physics.OverlapBoxNonAlloc(hullCenter, midline, landingOverlaps,
             Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Collide);
         if (count == landingOverlaps.Length)
-            return !Physics.OverlapBox(hullCenter, midline, Quaternion.identity,
+            return Physics.OverlapBox(hullCenter, midline, Quaternion.identity,
                 Physics.AllLayers, QueryTriggerInteraction.Collide).Any(IsPitTrigger);
         for (int index = 0; index < count; index++)
             if (IsPitTrigger(landingOverlaps[index]))
-                return false;
-        return true;
+                return true;
+        return false;
     }
 
     private static bool HasTerrainInTravel(Rigidbody body, Vector3 direction, float distance)
@@ -312,32 +382,58 @@ internal sealed class ItemUtilityRules
         return false;
     }
 
-    private bool IsOverGap(Bounds footprint, ItemVehicle? vehicle)
+    private bool TryGetVehicleFloor(Bounds footprint, ItemVehicle vehicle, Vector3 offset, float minimumFloor,
+        out float floor, out float upperFloor)
+    {
+        float probeHeight = footprint.min.y + LandingProbeLift;
+        var center = new Vector3(footprint.center.x, probeHeight, footprint.center.z) + offset;
+        if (!vehicle.wheelFront || !vehicle.wheelBack)
+        {
+            var middle = ProbeLanding(center, nearbyGround: minimumFloor);
+            floor = upperFloor = middle.Height;
+            return middle.Surface == Landing.Ground && !TouchesPit(footprint, center);
+        }
+
+        var front = vehicle.wheelFront.position + offset;
+        var back = vehicle.wheelBack.position + offset;
+        front.y = Mathf.Max(front.y + LandingProbeLift, probeHeight);
+        back.y = Mathf.Max(back.y + LandingProbeLift, probeHeight);
+        var frontFloor = ProbeWheelFloor(front, minimumFloor);
+        var backFloor = ProbeWheelFloor(back, minimumFloor);
+        floor = Mathf.Min(frontFloor.Height, backFloor.Height);
+        upperFloor = Mathf.Max(frontFloor.Height, backFloor.Height);
+        return frontFloor.Surface == Landing.Ground && backFloor.Surface == Landing.Ground && !TouchesPit(footprint, center);
+    }
+
+    private (Landing Surface, float Height) ProbeWheelFloor(Vector3 origin, float minimumFloor)
+    {
+        var floor = ProbeLanding(origin, nearbyGround: minimumFloor);
+        if (floor.Surface != Landing.Gap)
+            return floor;
+
+        // A wheel probe can start inside a stair riser. Look just above it, without crossing an overhang.
+        var raised = origin + Vector3.up * WheelStepProbeLift;
+        if (Physics.Linecast(origin, raised, 1 << TerrainLayer, QueryTriggerInteraction.Ignore))
+            return floor;
+        var step = ProbeLanding(raised, WheelStepProbeLift, minimumFloor);
+        return step.Surface == Landing.Ground ? step : floor;
+    }
+
+    private bool IsCartOverGap(Bounds footprint)
     {
         var center = new Vector3(footprint.center.x, footprint.min.y + LandingProbeLift, footprint.center.z);
-        var middle = ProbeLanding(center);
-        if (vehicle && vehicle.wheelFront && vehicle.wheelBack)
-        {
-            var front = ProbeLanding(vehicle.wheelFront.position + Vector3.up * LandingProbeLift);
-            var back = ProbeLanding(vehicle.wheelBack.position + Vector3.up * LandingProbeLift);
-            if (front == Landing.Ground && back == Landing.Ground)
-                return false;
-            if (middle == Landing.Pit || front == Landing.Pit || back == Landing.Pit)
-                return true;
-            if (front == Landing.Ground || back == Landing.Ground)
-                return false;
-        }
+        var middle = ProbeLanding(center).Surface;
         if (middle != Landing.Gap)
             return middle == Landing.Pit;
 
         var side = Vector3.right * (footprint.extents.x * 0.6f);
         var end = Vector3.forward * (footprint.extents.z * 0.6f);
-        return ProbeLanding(center + side) != Landing.Ground && ProbeLanding(center - side) != Landing.Ground
-            && ProbeLanding(center + end) != Landing.Ground && ProbeLanding(center - end) != Landing.Ground;
+        return ProbeLanding(center + side).Surface != Landing.Ground && ProbeLanding(center - side).Surface != Landing.Ground
+            && ProbeLanding(center + end).Surface != Landing.Ground && ProbeLanding(center - end).Surface != Landing.Ground;
     }
 
-    private Landing ProbeLanding(Vector3 origin, float distance = LandingProbeDepth + LandingProbeLift,
-        float nearbyGround = float.NegativeInfinity)
+    private (Landing Surface, float Height) ProbeLanding(Vector3 origin, float distance = LandingProbeDepth + LandingProbeLift,
+        float nearbyGround = float.NegativeInfinity, bool allowLowerRoom = false)
     {
         var hits = landingHits;
         int count = Physics.RaycastNonAlloc(origin, Vector3.down, hits, distance, Physics.AllLayers, QueryTriggerInteraction.Collide);
@@ -368,10 +464,12 @@ internal sealed class ItemUtilityRules
         if (floorDistance < pitDistance)
         {
             var floor = origin + Vector3.down * floorDistance;
-            return floor.y >= nearbyGround || SemiFunc.GetRoomVolumeAtPosition(floor + Vector3.up * 0.5f, out _, out _)
-                ? Landing.Ground : Landing.Gap;
+            if (floor.y >= nearbyGround || (allowLowerRoom
+                && SemiFunc.GetRoomVolumeAtPosition(floor + Vector3.up * 0.5f, out _, out _)))
+                return (Landing.Ground, floor.y);
+            return (Landing.Gap, floor.y);
         }
-        return float.IsPositiveInfinity(pitDistance) ? Landing.Gap : Landing.Pit;
+        return (float.IsPositiveInfinity(pitDistance) ? Landing.Gap : Landing.Pit, float.NaN);
     }
 
     internal static bool IsPitTrigger(Collider collider) => collider && collider.isTrigger
@@ -383,6 +481,29 @@ internal sealed class ItemUtilityRules
 
     internal static void ForgetHover(Rigidbody body) => Instance?.hoverStates.Remove(body);
 
+    private static float GrabLift(PhysGrabObject obj, bool allowLowering = false)
+    {
+        float lift = 0f;
+        if (obj.playerGrabbing is { } grabbers)
+            foreach (var grabber in grabbers)
+            {
+                if (!grabber || !grabber.grabbed || !grabber.physGrabPoint)
+                    continue;
+                float rise = grabber.physGrabPointPullerPosition.y - grabber.physGrabPoint.position.y;
+                if (allowLowering ? Mathf.Abs(rise) > Mathf.Abs(lift) : rise > lift)
+                    lift = rise;
+            }
+        return lift;
+    }
+
+    private static float GrabLiftSpeed(PhysGrabObject obj, bool allowLowering = false)
+    {
+        float lift = GrabLift(obj, allowLowering);
+        if (lift < -GrabLiftDeadZone)
+            return Mathf.Max((lift + GrabLiftDeadZone) * HoverHeightGain, -LandingSpeed);
+        return Mathf.Clamp((lift - GrabLiftDeadZone) * HoverHeightGain, 0f, LiftSpeed);
+    }
+
     private void ApplyCartHover(Rigidbody body, PhysGrabObject cart, Transform handle, PhysGrabber? handleGrabber)
     {
         if (!cart || !body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
@@ -393,20 +514,13 @@ internal sealed class ItemUtilityRules
             state.Height = Mathf.Max(state.Height, body.position.y);
 
         // Vanilla steering suppresses grab forces at the handle. Use the same aim target as a normal grab.
-        float lift = 0f;
-        if (handleGrabber && handleGrabber.grabbed && handle)
-            lift = handleGrabber.physGrabPointPullerPosition.y - handle.position.y;
-        else if (cart.playerGrabbing is { } grabbers)
-            foreach (var grabber in grabbers)
-                if (grabber && grabber.grabbed && grabber.physGrabPoint)
-                    lift = Mathf.Max(lift, grabber.physGrabPointPullerPosition.y - grabber.physGrabPoint.position.y);
-
-        const float liftDeadZone = 0.05f;
-        bool lifting = lift > liftDeadZone;
+        float lift = handleGrabber && handleGrabber.grabbed && handle
+            ? handleGrabber.physGrabPointPullerPosition.y - handle.position.y : GrabLift(cart);
+        bool lifting = lift > GrabLiftDeadZone;
         float error = state.Height - body.position.y;
         float targetSpeed = lifting
-            ? Mathf.Min((lift - liftDeadZone) * CartHoverHeightGain, LiftSpeed)
-            : Mathf.Clamp(error * CartHoverHeightGain, -CartHoverReturnSpeed, CartHoverReturnSpeed);
+            ? Mathf.Min((lift - GrabLiftDeadZone) * HoverHeightGain, LiftSpeed)
+            : Mathf.Clamp(error * HoverHeightGain, -HoverReturnSpeed, HoverReturnSpeed);
         float speed = Mathf.MoveTowards(state.VerticalSpeed, targetSpeed, LiftAcceleration * step);
         if (speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f))
             speed = 0f;
@@ -420,33 +534,34 @@ internal sealed class ItemUtilityRules
         body.linearVelocity = new Vector3(velocity.x, gravityStep + state.VerticalSpeed, velocity.z);
     }
 
-    private void ApplyHover(Rigidbody body)
+    private void ApplyVehicleHover(Rigidbody body, PhysGrabObject obj)
     {
         if (!body || body.isKinematic || !hoverStates.TryGetValue(body, out var state) || !state.Suspended)
             return;
 
-        var position = body.position;
-        if (!state.LiftOrigin.HasValue && position.y < state.Height)
-            body.position = new Vector3(position.x, state.Height, position.z);
-
-        // Apply forces after the native step has queued its suspension and driving forces.
         float step = Time.fixedDeltaTime;
-        var queuedForce = body.GetAccumulatedForce(step);
-        bool manual = state.LiftOrigin.HasValue;
-        float verticalForce = manual ? queuedForce.y : Mathf.Min(0f, queuedForce.y);
-        body.AddForce(-Vector3.up * verticalForce, ForceMode.Force);
+        if (!state.ManualLift)
+        {
+            if (!state.DrivingHover)
+                state.Height = Mathf.Max(state.Height, body.position.y);
+            float target = obj && !ItemVehicle.GetSeatedDriverForPhysObject(obj) ? GrabLiftSpeed(obj) : 0f;
+            float error = (state.Height - body.position.y) * HoverHeightGain;
+            float correction = Mathf.Clamp(error, state.DrivingHover && state.HasWheelSupport ? -LandingSpeed : 0f,
+                state.DrivingHover ? LiftSpeed : HoverReturnSpeed);
+            float speed = Mathf.MoveTowards(state.VerticalSpeed, target > 0f ? target : correction, LiftAcceleration * step);
+            state.VerticalSpeed = speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f) ? 0f : speed;
+        }
+
+        // Leave collision resolution to Unity and cancel the native suspension forces only while hovering.
+        float gravity = body.useGravity ? Physics.gravity.y * body.mass : 0f;
+        body.AddForce(Vector3.down * (body.GetAccumulatedForce(step).y + gravity), ForceMode.Force);
         var velocity = body.linearVelocity;
-        float gravityStep = body.useGravity ? -Physics.gravity.y * step : 0f;
-        float speed = manual ? state.VerticalSpeed : Mathf.Max(0f, velocity.y);
-        body.linearVelocity = new Vector3(velocity.x, gravityStep + speed, velocity.z);
-        // Let a stair impulse raise and tilt the front of the vehicle.
-        if (!manual && (velocity.y > 0.05f || queuedForce.y > 0f))
-            return;
+        body.linearVelocity = new Vector3(velocity.x, state.VerticalSpeed, velocity.z);
 
         var queuedTorque = body.GetAccumulatedTorque(step);
         body.AddTorque(new Vector3(-queuedTorque.x, 0f, -queuedTorque.z), ForceMode.Force);
-        body.angularVelocity = Vector3.up * body.angularVelocity.y;
-        body.rotation = Quaternion.Euler(0f, body.rotation.eulerAngles.y, 0f);
+        var leveling = Vector3.Cross(body.rotation * Vector3.up, Vector3.up) * HoverLevelSpeed;
+        body.angularVelocity = leveling + Vector3.up * body.angularVelocity.y;
     }
 
     private static bool UnlimitedBattery(ItemBattery battery, ItemAttributes attributes)
@@ -588,7 +703,8 @@ internal sealed class ItemUtilityRules
     [HarmonyPatch(typeof(ItemVehicle), "FixedUpdate")]
     private static class VehicleHover
     {
-        private static void Prefix(ItemVehicle __instance, PhysGrabObject ___physGrabObject, bool ___isFullyDestroyed)
+        private static void Prefix(ItemVehicle __instance, PhysGrabObject ___physGrabObject, bool ___isFullyDestroyed,
+            float ___inputY)
         {
             if (HostRules is { } rules)
             {
@@ -599,14 +715,14 @@ internal sealed class ItemUtilityRules
                     return;
                 }
 
-                rules.UpdateHoverState(___physGrabObject, __instance.rb, rules.HoverVehicles.Value, __instance);
+                rules.UpdateHoverState(___physGrabObject, __instance.rb, rules.HoverVehicles.Value, __instance, ___inputY);
             }
         }
 
-        private static void Postfix(ItemVehicle __instance, bool ___isFullyDestroyed)
+        private static void Postfix(ItemVehicle __instance, PhysGrabObject ___physGrabObject, bool ___isFullyDestroyed)
         {
             if (!___isFullyDestroyed)
-                HostRules?.ApplyHover(__instance.rb);
+                HostRules?.ApplyVehicleHover(__instance.rb, ___physGrabObject);
         }
     }
 
@@ -640,6 +756,18 @@ internal sealed class ItemUtilityRules
     [HarmonyPatch(typeof(PhysGrabObjectComponentInsideBoxChecker), "Update")]
     private static class CargoRange
     {
+        private const float MovingScanInterval = 0.04f;
+        private const float GroundClearance = 0.55f;
+
+        private static ItemValuableBox? CargoFor(PhysGrabObjectComponentInsideBoxChecker checker)
+        {
+            var cargo = checker.GetComponentInParent<ItemValuableBox>();
+            if (cargo && cargo.boxChecker == checker)
+                return cargo;
+            var vehicle = checker.GetComponentInParent<ItemVehicle>();
+            return vehicle ? vehicle.GetComponentsInChildren<ItemValuableBox>().FirstOrDefault(box => box.boxChecker == checker) : null;
+        }
+
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> source)
         {
             var original = AccessTools.Method(typeof(Physics), nameof(Physics.OverlapBox),
@@ -653,19 +781,57 @@ internal sealed class ItemUtilityRules
             instructions[index].opcode = OpCodes.Ldarg_0;
             instructions[index].operand = null;
             instructions.Insert(index + 1, new CodeInstruction(OpCodes.Call, scan));
+
+            var interval = AccessTools.Field(typeof(PhysGrabObjectComponentInsideBoxChecker.LayerMasks), "checkInterval");
+            index = instructions.FindIndex(instruction => instruction.LoadsField(interval));
+            if (index < 0)
+                throw new InvalidOperationException("Could not find the native cargo scan interval.");
+            instructions.InsertRange(index + 1, new[]
+            {
+                new CodeInstruction(OpCodes.Ldarg_0),
+                new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(CargoRange), nameof(ScanInterval)))
+            });
             return instructions;
         }
+
+        private static float ScanInterval(float original, PhysGrabObjectComponentInsideBoxChecker checker) =>
+            HostRules != null && CargoFor(checker) ? Mathf.Min(original, MovingScanInterval) : original;
 
         private static Collider[] Scan(Vector3 center, Vector3 extents, Quaternion rotation, int mask,
             PhysGrabObjectComponentInsideBoxChecker checker)
         {
-            int multiplier = HostRules?.CargoRangeMultiplier.Value ?? 1;
-            if (multiplier > 1 && checker.GetComponentInParent<ItemValuableBox>() is { } cargo && cargo.boxChecker == checker)
+            if (HostRules is { } rules && CargoFor(checker) is { } cargo)
             {
+                int multiplier = rules.CargoRangeMultiplier.Value;
                 extents.x *= multiplier;
                 extents.z *= multiplier;
+                if (cargo.GetComponentInParent<ItemVehicle>() is { } vehicle && vehicle.rb)
+                {
+                    var up = rotation * Vector3.up;
+                    float floor = Vector3.Dot(vehicle.rb.worldCenterOfMass, up);
+                    if (vehicle.wheelFront)
+                        floor = Mathf.Min(floor, Vector3.Dot(vehicle.wheelFront.position, up));
+                    if (vehicle.wheelBack)
+                        floor = Mathf.Min(floor, Vector3.Dot(vehicle.wheelBack.position, up));
+                    // Extend only the bottom of the intake so it reaches ground-level cargo.
+                    float depth = Mathf.Max(0f, Vector3.Dot(center, up) - floor + GroundClearance - extents.y);
+                    center -= up * (depth * 0.5f);
+                    extents.y += depth * 0.5f;
+                }
             }
             return Physics.OverlapBox(center, extents, rotation, mask);
+        }
+
+        [HarmonyPatch(typeof(PhysGrabObjectComponentInsideBoxChecker), "MatchesValuableTypeFilter")]
+        internal static class SizeFilter
+        {
+            private static bool Prefix(PhysGrabObjectComponentInsideBoxChecker __instance, PhysGrabObject __0, ref bool __result)
+            {
+                if (HostRules?.LimitSize.Value != false || !CargoFor(__instance))
+                    return true;
+                __result = __0.TryGetComponent<ValuableObject>(out _);
+                return false;
+            }
         }
     }
 
@@ -698,6 +864,77 @@ internal sealed class ItemUtilityRules
         {
             if (__state is { } original)
                 (__instance.valueLimit, __instance.typeLimit) = original;
+        }
+    }
+
+    [HarmonyPatch(typeof(ItemValuableBox), "OnObjectsFound")]
+    private static class CargoIntake
+    {
+        private static readonly Action<ItemValuableBox, PhysGrabObject> StartAbsorb =
+            AccessTools.MethodDelegate<Action<ItemValuableBox, PhysGrabObject>>(
+                AccessTools.DeclaredMethod(typeof(ItemValuableBox), "StartAbsorb"));
+        private static readonly Action<ItemValuableBox, ItemValuableBox.State> SetState =
+            AccessTools.MethodDelegate<Action<ItemValuableBox, ItemValuableBox.State>>(
+                AccessTools.DeclaredMethod(typeof(ItemValuableBox), "StateSet"));
+        private static readonly System.Reflection.FieldInfo ActiveAbsorptions =
+            AccessTools.Field(typeof(ItemValuableBox), "activeAbsorptions");
+        private static readonly System.Reflection.FieldInfo PendingValue =
+            AccessTools.Field(AccessTools.Inner(typeof(ItemValuableBox), "AbsorbingValuable"), "valueToAdd");
+        private static readonly AccessTools.FieldRef<ValuableObject, float> CargoValue =
+            AccessTools.FieldRefAccess<ValuableObject, float>("dollarValueCurrent");
+        private static readonly AccessTools.FieldRef<RoomVolumeCheck, bool> InExtraction =
+            AccessTools.FieldRefAccess<RoomVolumeCheck, bool>("inExtractionPoint");
+        private static readonly AccessTools.FieldRef<ValuableObject, bool> CommittedToExtraction =
+            AccessTools.FieldRefAccess<ValuableObject, bool>("committedToExtraction");
+
+        private static void Postfix(ItemValuableBox __instance, List<PhysGrabObject> ___validObjectsInBox,
+            HashSet<PhysGrabObject> ___claimedValuables, bool ___inExtractionPoint, RoomVolumeCheck ___roomVolumeCheck,
+            float ___currentValue)
+        {
+            if (HostRules is not { } rules || ___validObjectsInBox.Count == 0
+                || ___inExtractionPoint || (___roomVolumeCheck && InExtraction(___roomVolumeCheck))
+                || __instance.currentState is not (ItemValuableBox.State.Idle or ItemValuableBox.State.Open
+                    or ItemValuableBox.State.Absorbing or ItemValuableBox.State.Close))
+                return;
+
+            float remaining = rules.UseOriginalCargoValueLimit.Value
+                ? __instance.valueLimit - ___currentValue : float.PositiveInfinity;
+            if (rules.UseOriginalCargoValueLimit.Value && ActiveAbsorptions.GetValue(__instance) is System.Collections.IList pending)
+                foreach (var absorption in pending)
+                    remaining -= (float)PendingValue.GetValue(absorption);
+
+            bool started = false;
+            for (int index = ___validObjectsInBox.Count - 1; index >= 0; index--)
+            {
+                var item = ___validObjectsInBox[index];
+                if (!item || item.dead || SceneItems.IsHeld(item) || !item.TryGetComponent<ValuableObject>(out var valuable)
+                    || CommittedToExtraction(valuable))
+                    continue;
+                float value = CargoValue(valuable);
+                if (value > remaining || !___claimedValuables.Add(item))
+                    continue;
+                remaining -= value;
+                StartAbsorb(__instance, item);
+                started = true;
+            }
+            ___validObjectsInBox.Clear();
+
+            if (started && __instance.currentState != ItemValuableBox.State.Open)
+                SetState(__instance, ItemValuableBox.State.Open);
+        }
+
+        [HarmonyPatch(typeof(ItemValuableBox), "StateOpen")]
+        internal static class KeepHatchOpen
+        {
+            private static void Prefix(ItemValuableBox __instance, out float __state)
+            {
+                __state = __instance.minimumOpenDuration;
+                if (HostRules != null && ActiveAbsorptions.GetValue(__instance) is System.Collections.IList { Count: > 0 })
+                    __instance.minimumOpenDuration = float.PositiveInfinity;
+            }
+
+            private static void Finalizer(ItemValuableBox __instance, float __state) =>
+                __instance.minimumOpenDuration = __state;
         }
     }
 
