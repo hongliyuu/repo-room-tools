@@ -13,18 +13,12 @@ namespace RoomTools.Game;
 internal static class EnemyControls
 {
     internal const int MaximumMultiplier = 5;
-    private const float MinimumMenuRespawnSeconds = 15f;
     private static readonly FieldInfo? CurrentHealth = AccessTools.Field(typeof(EnemyHealth), "healthCurrent");
     private static readonly FieldInfo? Dying = AccessTools.Field(typeof(EnemyHealth), "deadImpulse");
     private static readonly FieldInfo? Dead = AccessTools.Field(typeof(EnemyHealth), "dead");
     private static readonly MethodInfo? Death = AccessTools.DeclaredMethod(typeof(EnemyHealth), "Death", new[] { typeof(Vector3) });
     private static readonly ConditionalWeakTable<EnemyHealth, object> Protected = new();
-    private static readonly ConditionalWeakTable<EnemyParent, RespawnDelay> MenuKills = new();
-
-    private sealed class RespawnDelay
-    {
-        internal float Until;
-    }
+    private static readonly ConditionalWeakTable<EnemyParent, object> MenuKills = new();
 
     internal static ConfigEntry<int>? SpawnMultiplier { get; set; }
     internal static bool ProtectionAvailable { get; private set; }
@@ -65,23 +59,14 @@ internal static class EnemyControls
 
     internal static void ResetProtection() => Protected.Clear();
 
-    internal static void DelayRespawnAfterMenuKill(EnemyParent target) =>
-        MenuKills.GetOrCreateValue(target).Until = Time.time + MinimumMenuRespawnSeconds;
+    internal static void PreventRespawnAfterMenuKill(EnemyParent target) => MenuKills.GetOrCreateValue(target);
 
-    internal static void ResetRespawnDelays() => MenuKills.Clear();
+    internal static void ResetMenuKills() => MenuKills.Clear();
 
     [HarmonyPatch(typeof(EnemyParent), "Spawn")]
-    internal static class MenuRespawnDelay
+    internal static class MenuKillRespawn
     {
-        private static bool Prefix(EnemyParent __instance)
-        {
-            if (!MenuKills.TryGetValue(__instance, out var delay))
-                return true;
-            if (Time.time < delay.Until)
-                return false;
-            MenuKills.Remove(__instance);
-            return true;
-        }
+        private static bool Prefix(EnemyParent __instance) => !MenuKills.TryGetValue(__instance, out _);
     }
 
     internal static void UninstallProtection()

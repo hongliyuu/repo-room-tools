@@ -158,11 +158,11 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
         try
         {
-            harmony.PatchAll(typeof(EnemyControls.MenuRespawnDelay));
+            harmony.PatchAll(typeof(EnemyControls.MenuKillRespawn));
         }
         catch (System.Exception error)
         {
-            Logger.LogWarning($"Enemy respawn delay is unavailable: {error}");
+            Logger.LogWarning($"Enemy respawn protection after menu kills is unavailable: {error}");
         }
         manualExtraction = new ManualExtraction(Config, Logger);
         try
@@ -799,7 +799,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private void OnSceneChanged(Scene previous, Scene current)
     {
         EnemyControls.ResetProtection();
-        EnemyControls.ResetRespawnDelays();
+        EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
         playerAbilitiesPage.ResetConfirmation();
         cartCargoScaling.Reset();
@@ -828,7 +828,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         enemyHealthSync?.Dispose();
         EnemyControls.SpawnMultiplier = null;
         EnemyControls.UninstallProtection();
-        EnemyControls.ResetRespawnDelays();
+        EnemyControls.ResetMenuKills();
         if (PlayerBans.Instance == playerBans)
             PlayerBans.Instance = null;
         ShopStock.Percentage = null;

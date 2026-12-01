@@ -269,7 +269,7 @@ internal sealed class EnemiesPage : VisualElement
         {
             if (!EnemyControls.TryKill(health))
                 return false;
-            EnemyControls.DelayRespawnAfterMenuKill(target!);
+            EnemyControls.PreventRespawnAfterMenuKill(target!);
             return true;
         }
         catch (Exception error)
