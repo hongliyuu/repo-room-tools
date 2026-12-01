@@ -449,11 +449,43 @@ internal static class PlayerRoster
         return null;
     }
 
+    internal static (float? Distance, int? Ping) ReadDistanceAndPing(Player? player)
+    {
+        if (player == null)
+            return (0f, null);
+
+        if (player.IsLocal)
+        {
+            int ping = PhotonNetwork.GetPing();
+            return (0f, ping > 0 ? ping : null);
+        }
+
+        if (player.IsInactive || !GameDirector.instance)
+            return (null, null);
+
+        var avatar = FindAvatar(SemiFunc.PlayerGetAll(), player.ActorNumber);
+        var local = SemiFunc.PlayerAvatarLocal();
+        float? distance = null;
+        if (HasDistancePosition(avatar) && HasDistancePosition(local))
+        {
+            float meters = Vector3.Distance(local!.transform.position, avatar!.transform.position);
+            if (float.IsFinite(meters))
+                distance = meters;
+        }
+        return (distance, ReadPing(avatar));
+    }
+
+    private static bool HasDistancePosition(PlayerAvatar? avatar) =>
+        avatar && Spawned?.GetValue(avatar) is true && GetLife(avatar) == PlayerLife.Alive;
+
+    private static int? ReadPing(PlayerAvatar? avatar) =>
+        avatar && PlayerPing?.GetValue(avatar) is int ms && ms > 0 ? ms : null;
+
     private static PlayerSummary Summarize(int actor, PlayerAvatar? avatar, string name, bool isHost, bool inRound,
         string? accountId = null)
     {
         var life = GetLife(avatar);
-        int? ping = actor > 0 && avatar && PlayerPing?.GetValue(avatar) is int ms && ms > 0 ? ms : null;
+        int? ping = actor > 0 ? ReadPing(avatar) : null;
         var hp = RunManager.instance && !SemiFunc.RunIsLobbyMenu() ? TryReadHealth(avatar) : null;
         bool appearing = inRound && life == PlayerLife.Dead && IsDeathHeadAppearing(avatar!);
         bool canRevive = inRound && life == PlayerLife.Dead && !appearing;

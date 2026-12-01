@@ -17,8 +17,10 @@ internal sealed class LoadingPanel : VisualElement
     private const int DefaultRowHeight = 46;
     private const int MaxVisibleRows = 20;
     private const int MaxListHeight = 740;
-    private const int RoleWidth = 88;
-    private const int KickWidth = 68;
+    private const int RoleWidth = 66;
+    private const int DistanceWidth = 52;
+    private const int PingWidth = 54;
+    private const int KickWidth = 60;
     private const int RowInset = 14;
     private readonly UiText text;
     private readonly LoadingStatus loading;
@@ -48,7 +50,7 @@ internal sealed class LoadingPanel : VisualElement
         confirmation = new InlineConfirmation(text["cancel"]);
         style.position = Position.Absolute;
         style.top = style.right = 18;
-        style.width = 438;
+        style.width = 496;
         style.maxWidth = Length.Percent(92);
         style.backgroundColor = Surface;
         style.overflow = Overflow.Hidden;
@@ -96,6 +98,8 @@ internal sealed class LoadingPanel : VisualElement
         columns.Add(MakeColumn(text["guest"], 0));
         columns.Add(MakeColumn(text["loadRole"], RoleWidth));
         columns.Add(MakeColumn(text["labelsStatus"], 0));
+        columns.Add(MakeReadout(text["loadDistance"], DistanceWidth));
+        columns.Add(MakeReadout(text["loadPing"], PingWidth));
         var kickColumn = MakeColumn(text["loadKick"], KickWidth);
         kickColumn.style.marginRight = 0;
         kickColumn.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -248,6 +252,10 @@ internal sealed class LoadingPanel : VisualElement
         row.Time.style.color = delayed ? Danger : Muted;
         row.Time.style.display = waiting ? DisplayStyle.Flex : DisplayStyle.None;
 
+        var (distance, ping) = PlayerRoster.ReadDistanceAndPing(player);
+        row.Distance.text = distance is float meters ? text.Format("sceneItemDistance", Mathf.RoundToInt(meters)) : "—";
+        row.Ping.text = ping is int milliseconds ? text.Format("playerMilliseconds", milliseconds) : "—";
+
         bool pending = player != null && loading.IsKickPending(player);
         bool canKick = Interactive && !pending && player != null && PlayerRoster.CanKick(player)
             && (!displayedLoading || entry?.Ready == false);
@@ -321,6 +329,14 @@ internal sealed class LoadingPanel : VisualElement
         return label;
     }
 
+    private static Label MakeReadout(string caption, int width)
+    {
+        var label = MakeColumn(caption, width);
+        label.style.unityTextAlign = TextAnchor.MiddleLeft;
+        Truncate(label);
+        return label;
+    }
+
     private static void SizeColumn(VisualElement column, int width)
     {
         column.style.marginRight = 8;
@@ -356,6 +372,8 @@ internal sealed class LoadingPanel : VisualElement
         internal readonly Label Identity;
         internal readonly Label Stage;
         internal readonly Label Time;
+        internal readonly Label Distance;
+        internal readonly Label Ping;
         internal readonly Button Kick;
         internal Player? Player;
         internal LoadingStatus.Entry? Entry;
@@ -385,6 +403,11 @@ internal sealed class LoadingPanel : VisualElement
             Time.style.marginLeft = 5;
             status.Add(Time);
             Root.Add(status);
+
+            Distance = MakeReadout(string.Empty, DistanceWidth);
+            Ping = MakeReadout(string.Empty, PingWidth);
+            Root.Add(Distance);
+            Root.Add(Ping);
 
             Kick = MakeButton(panel.text["loadKick"], () => panel.AskKick(this), DangerBackground, Danger);
             SizeColumn(Kick, KickWidth);
