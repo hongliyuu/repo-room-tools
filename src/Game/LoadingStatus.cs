@@ -17,6 +17,8 @@ internal sealed class LoadingStatus
         AccessTools.Field(typeof(LevelGenerator), "EnemyReadyPlayerList");
     internal static readonly System.Reflection.FieldInfo? Spawn =
         AccessTools.Field(typeof(LevelGenerator), "SpawnedReadyPlayerList");
+    private static readonly System.Reflection.FieldInfo? SpawnImpulse =
+        AccessTools.Field(typeof(PlayerAvatar), "spawnImpulse");
 
     internal sealed class Entry
     {
@@ -43,8 +45,9 @@ internal sealed class LoadingStatus
     internal RoomActivity? Activity { private get; set; }
     internal List<Entry> Roster { get; } = new();
     internal int ReadyCount { get; private set; }
-    internal bool CanShow => Roster.Count > ReadyCount && generator && generator == ActiveGenerator()
-        && ReferenceEquals(observedRoom, RoomControls.HostRoom);
+    internal bool CanShow => Roster.Count > 0 && generator && generator == ActiveGenerator()
+        && ReferenceEquals(observedRoom, RoomControls.CurrentRoom)
+        && (RoomControls.HostRoom == null || Roster.Count > ReadyCount);
 
     private static LevelGenerator? ActiveGenerator()
     {
@@ -55,7 +58,8 @@ internal sealed class LoadingStatus
 
     internal void Refresh(float now)
     {
-        var room = RoomControls.HostRoom;
+        var room = RoomControls.CurrentRoom;
+        bool isHost = RoomControls.HostRoom != null;
         RefreshKicks(now);
         var current = ActiveGenerator();
         if (!ReferenceEquals(room, observedRoom))
@@ -72,7 +76,7 @@ internal sealed class LoadingStatus
                 if (ReferenceEquals(room.GetPlayer(pair.Key, false), entry.Player))
                     continue;
 
-                if (!entry.Ready && entry.KickStatus != "loadKickLeft")
+                if (isHost && !entry.Ready && entry.KickStatus != "loadKickLeft")
                     Activity?.Add("activityLoadInterrupted", entry.Player.NickName, PlayerBans.Account(entry.Player),
                         stage: entry.Stage, seconds: Mathf.FloorToInt(now - entry.Started));
                 departed.Add(pair.Key);
@@ -89,20 +93,23 @@ internal sealed class LoadingStatus
         }
         Roster.Clear();
         ReadyCount = 0;
-        if (room == null || !current || Spawn == null)
+        if (room == null || !current)
             return;
 
         var network = NetworkManager.instance;
-        var avatars = network ? AvatarsReady?.GetValue(network) as List<Player> : null;
+        var avatars = isHost && network ? AvatarsReady?.GetValue(network) as List<Player> : null;
         var modules = Modules?.GetValue(current) as List<Player>;
         var enemies = Enemies?.GetValue(current) as List<Player>;
-        var spawn = Spawn.GetValue(current) as List<Player>;
+        var spawn = isHost ? Spawn?.GetValue(current) as List<Player> : null;
+        var local = isHost ? null : SemiFunc.PlayerAvatarLocal();
+        // The local avatar clears this flag after sending its spawn acknowledgement to the host.
+        bool localSpawned = local && SpawnImpulse?.GetValue(local) is false;
         foreach (var player in room.Players.Values)
         {
             if (!players.TryGetValue(player.ActorNumber, out var entry))
                 players.Add(player.ActorNumber, entry = new Entry(player, now));
-            entry.Ready = spawn?.Contains(player) == true;
-            entry.Stage = entry.Ready ? "loadReady"
+            entry.Ready = spawn?.Contains(player) == true || (player.IsLocal && localSpawned);
+            entry.Stage = entry.Ready ? (isHost ? "loadReady" : "loadLocalReady")
                 : enemies?.Contains(player) == true ? "loadEnemies"
                 : modules?.Contains(player) == true ? "loadRooms"
                 : avatars?.Contains(player) == true ? "loadAvatar"
@@ -115,7 +122,7 @@ internal sealed class LoadingStatus
                 continue;
             }
 
-            if (!entry.ReportedDelay && entry.Seconds >= DelayedAfterSeconds)
+            if (isHost && !entry.ReportedDelay && entry.Seconds >= DelayedAfterSeconds)
             {
                 entry.ReportedDelay = true;
                 Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player),
@@ -149,7 +156,7 @@ internal sealed class LoadingStatus
     internal bool TryKick(Room room, Player player, Entry? entry, float now)
     {
         Refresh(now);
-        if (!ReferenceEquals(room, observedRoom) || IsKickPending(player)
+        if (!ReferenceEquals(room, RoomControls.HostRoom) || !ReferenceEquals(room, observedRoom) || IsKickPending(player)
             || CanShow != (entry != null)
             || (entry != null && (!Roster.Contains(entry) || !ReferenceEquals(entry.Player, player) || entry.Ready))
             || !PlayerRoster.TryKick(player))
