@@ -173,7 +173,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             Logger.LogWarning($"Enemy respawn protection after menu kills is unavailable: {error}");
         }
-        manualExtraction = new ManualExtraction(Config, Logger);
+        activity = new RoomActivity(Logger);
+        manualExtraction = new ManualExtraction(Config, Logger, activity);
         try
         {
             manualExtraction.Install(harmony);
@@ -193,7 +194,6 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             abilitiesHarmony.UnpatchSelf();
             Logger.LogWarning($"Player abilities are unavailable: {error}");
         }
-        activity = new RoomActivity(Logger);
         playerBans = new PlayerBans(Config, Logger, activity);
         PlayerBans.Install(harmony);
         PlayerMute.Install(harmony);
@@ -363,7 +363,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roomPage = new RoomPage(text, Logger, savesPage, lateJoining!, showRoomStatus.Value, SetRoomStatusDisplay,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled);
         roomPage.Tabs.Select(roomTab);
-        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage, shopDrawRules), manualExtraction, Notify);
+        roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage, shopDrawRules, activity),
+            manualExtraction, activity, Notify);
         roundPage.Tabs.Select(roundTab);
         upgradesPage = new UpgradesPage(text, teamUpgrades, Logger);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);

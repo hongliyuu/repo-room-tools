@@ -27,6 +27,7 @@ internal sealed class ManualExtraction
         "BlinkStart", new[] { typeof(CosmeticWorldObject.BlinkType), typeof(bool) });
     private static ManualExtraction? instance;
     private readonly ManualLogSource logger;
+    private readonly RoomActivity activity;
     private readonly HashSet<PhysGrabber> processedGrabs = new();
     private ExtractionPoint? point;
     private PhysGrabObject? button;
@@ -34,16 +35,17 @@ internal sealed class ManualExtraction
     private CosmeticWorldObject? box;
     private Vector3 buttonPosition;
     private Quaternion buttonRotation;
-    private bool confirmRequested;
+    private PlayerAvatar? confirmRequestedBy;
     private float nextPress;
     private float nextPlacement;
     private string? placementFailure;
 
     internal ConfigEntry<bool> Enabled { get; }
 
-    internal ManualExtraction(ConfigFile config, ManualLogSource logger)
+    internal ManualExtraction(ConfigFile config, ManualLogSource logger, RoomActivity activity)
     {
         this.logger = logger;
+        this.activity = activity;
         Enabled = config.Bind("Round", "ManualExtraction", true, "Confirm extraction by grabbing the button beside the active point.");
     }
 
@@ -124,7 +126,7 @@ internal sealed class ManualExtraction
         if (grabbers.Count == 0 || Time.time < nextPress)
             return;
 
-        bool pressed = false;
+        PlayerAvatar? pressedBy = null;
         foreach (var grabber in grabbers.ToArray())
         {
             if (!grabber)
@@ -132,7 +134,7 @@ internal sealed class ManualExtraction
             if (processedGrabs.Add(grabber) && grabber.playerAvatar
                 && PlayerRoster.GetLife(grabber.playerAvatar) == PlayerLife.Alive
                 && (grabber.playerAvatar.transform.position - buttonPosition).sqrMagnitude <= 25f)
-                pressed = true;
+                pressedBy ??= grabber.playerAvatar;
             if (buttonView)
                 grabber.OverrideGrabRelease(buttonView.ViewID, 0.16f);
             else
@@ -140,11 +142,17 @@ internal sealed class ManualExtraction
         }
 
         nextPress = Time.time + 0.35f;
-        if (!pressed || !RoundControls.CanPressExtraction(active))
+        if (!pressedBy || !RoundControls.CanPressExtraction(active))
             return;
-        if (!RoundControls.TryCancelExtraction(active) && RoundControls.IsAwaitingDelivery(active))
-            confirmRequested = true;
+        if (RoundControls.IsAwaitingDelivery(active))
+            confirmRequestedBy = pressedBy;
+        else
+            RecordPress("cancelExtraction", active, pressedBy, RoundControls.TryCancelExtraction(active));
     }
+
+    private void RecordPress(string action, ExtractionPoint target, PlayerAvatar actor, bool accepted) =>
+        activity.AddRoundAction(action, accepted, RunManager.instance ? RunManager.instance.levelCurrent : null,
+            "roomLevel", RoundControls.ExtractionNumber(target), actor);
 
     private string? CreateButton(ExtractionPoint active)
     {
@@ -364,7 +372,7 @@ internal sealed class ManualExtraction
         buttonView = null;
         box = null;
         processedGrabs.Clear();
-        confirmRequested = false;
+        confirmRequestedBy = null;
         nextPress = 0f;
     }
 
@@ -378,15 +386,25 @@ internal sealed class ManualExtraction
     [HarmonyPatch(typeof(ExtractionPoint), "HaulChecker")]
     private static class HaulCheck
     {
-        private static void Prefix(ExtractionPoint __instance, ref float ___successDelay)
+        private static void Prefix(ExtractionPoint __instance, ref float ___successDelay, out PlayerAvatar? __state)
         {
+            __state = null;
             if (instance is not { } manual || !manual.Enabled.Value || !manual.button || manual.button.dead
                 || manual.point != __instance || !RoundControls.CanPressExtraction(__instance))
                 return;
 
             // Keep the game's quota and event checks in charge of starting the countdown.
-            ___successDelay = manual.confirmRequested ? 0f : 1.5f;
-            manual.confirmRequested = false;
+            __state = manual.confirmRequestedBy;
+            ___successDelay = __state ? 0f : 1.5f;
+            manual.confirmRequestedBy = null;
+        }
+
+        private static void Postfix(ExtractionPoint __instance, ExtractionPoint.State ___stateSetTo,
+            ExtractionPoint.State ___currentState, PlayerAvatar? __state)
+        {
+            if (__state)
+                instance?.RecordPress("manualExtraction", __instance, __state,
+                    ___stateSetTo == ExtractionPoint.State.Success || ___currentState == ExtractionPoint.State.Success);
         }
     }
 

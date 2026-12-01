@@ -28,7 +28,7 @@ internal sealed class ActivityPage : VisualElement
         Add(card);
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
-        search.textEdition.placeholder = text["playerSearch"];
+        search.textEdition.placeholder = text["activitySearch"];
         card.Add(search);
         rows = MakeScrollView();
         card.Add(rows);
@@ -51,16 +51,23 @@ internal sealed class ActivityPage : VisualElement
         {
             var entry = activity.Entries[index];
             string operatorName = entry.Operator;
-            if (!entry.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            var (map, area, point) = entry.Target;
+            string target = map ? text.MapName(map) : area == null ? "" : text[area];
+            if (point > 0)
+                target = target.Length > 0 ? $"{target} · {text.Format("extractionPointNumber", point)}"
+                    : text.Format("extractionPointNumber", point);
+            string name = string.IsNullOrWhiteSpace(entry.Name)
+                ? text[target.Length > 0 ? "activityLocalPlayer" : "unnamed"] : entry.Name;
+            if (!name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 && !entry.Account.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && !operatorName.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                && !operatorName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                && !target.Contains(query, StringComparison.CurrentCultureIgnoreCase))
                 continue;
             var row = new VisualElement();
             row.style.flexShrink = 0;
             row.style.borderBottomWidth = 1;
             row.style.borderBottomColor = Divider;
             row.style.paddingTop = row.style.paddingBottom = 6;
-            string name = string.IsNullOrWhiteSpace(entry.Name) ? text["unnamed"] : entry.Name;
             var title = MakeLabel($"{entry.Time:HH:mm:ss}  ·  {text[entry.Action]}  ·  {name}", BodyText, Ink);
             title.style.whiteSpace = WhiteSpace.Normal;
             title.tooltip = entry.Account;
@@ -69,6 +76,8 @@ internal sealed class ActivityPage : VisualElement
                 : string.Empty;
             if (entry.Result.Length > 0)
                 result += (result.Length > 0 ? " · " : "") + text[entry.Result];
+            if (target.Length > 0)
+                result = target + (result.Length > 0 ? " · " + result : "");
             if (operatorName.Length > 0)
                 result = text.Format("activityOperator", operatorName) + (result.Length > 0 ? " · " + result : "");
             if (result.Length > 0)

@@ -38,6 +38,7 @@ internal sealed class ShopPage : ScrollView
     private readonly Label reloadPrompt;
     private readonly Label hint;
     private readonly ShopDrawRules drawRules;
+    private readonly RoomActivity activity;
     private readonly DropdownField drawCurrency;
     private readonly DropdownField drawToken;
     private readonly SliderInt drawCost;
@@ -46,12 +47,14 @@ internal sealed class ShopPage : ScrollView
     private Level? currentShop;
     private Level[] shops = Array.Empty<Level>();
 
-    internal ShopPage(UiText text, ManualLogSource logger, ConfigEntry<int> stockPercentage, ShopDrawRules drawRules)
+    internal ShopPage(UiText text, ManualLogSource logger, ConfigEntry<int> stockPercentage, ShopDrawRules drawRules,
+        RoomActivity activity)
     {
         this.text = text;
         this.logger = logger;
         this.stockPercentage = stockPercentage;
         this.drawRules = drawRules;
+        this.activity = activity;
         reloadConfirmation = new InlineConfirmation(text["cancel"]);
         StyleScrollView(this, page: true);
         var card = MakeCard();
@@ -334,17 +337,14 @@ internal sealed class ShopPage : ScrollView
 
     private void ReloadShop(Level origin, Level target)
     {
+        string action = target == origin ? "shopReload" : "shopSwitch";
+        bool accepted = false;
         try
         {
             if (RoundControls.CanReloadShop && RunManager.instance.levelCurrent == origin)
             {
                 stockPercentage.Value = stock.value * ShopStock.PercentPerMultiplier;
-                if (RoundControls.TryReloadShop(origin, target))
-                {
-                    logger.LogInfo($"Shop load requested for {target.name} with stock multiplier {FormatMultiplier(stock.value)}.");
-                    Refresh();
-                    return;
-                }
+                accepted = RoundControls.TryReloadShop(origin, target);
             }
         }
         catch (Exception error)
@@ -352,6 +352,13 @@ internal sealed class ShopPage : ScrollView
             logger.LogWarning($"Could not load the selected shop: {error}");
         }
 
+        activity.AddRoundAction(action, accepted, target, "roomShop");
+        if (accepted)
+        {
+            logger.LogInfo($"Shop load requested for {target.name} with stock multiplier {FormatMultiplier(stock.value)}.");
+            Refresh();
+            return;
+        }
         reloadPrompt.text = text["shopReloadRejected"];
         reloadPrompt.style.display = DisplayStyle.Flex;
     }

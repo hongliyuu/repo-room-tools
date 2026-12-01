@@ -19,6 +19,7 @@ internal sealed class RoundPage : VisualElement
     private readonly Label extractionProgress;
     private readonly Toggle manualExtractionToggle;
     private readonly ManualExtraction manualExtraction;
+    private readonly RoomActivity activity;
     private readonly Action<string, bool> notify;
     private readonly VisualElement extractionRows;
     private readonly Label currentMap;
@@ -38,12 +39,13 @@ internal sealed class RoundPage : VisualElement
     internal PageTabs Tabs { get; }
 
     internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop, ManualExtraction manualExtraction,
-        Action<string, bool> notify)
+        RoomActivity activity, Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
         this.shop = shop;
         this.manualExtraction = manualExtraction;
+        this.activity = activity;
         this.notify = notify;
         confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
@@ -88,10 +90,10 @@ internal sealed class RoundPage : VisualElement
         actions.Add(operations);
         var operationsPrompt = MakePrompt();
         actions.Add(operationsPrompt);
-        AddTransition("returnShop", "confirmReturnShop", "shopConfirmPrompt", () => RoundControls.CanGoToShop, RoundControls.TryGoToShop);
-        AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart);
-        AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip);
-        AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby);
+        AddTransition("returnShop", "confirmReturnShop", "shopConfirmPrompt", () => RoundControls.CanGoToShop, RoundControls.TryGoToShop, "roomShop");
+        AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart, "roomLevel");
+        AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip, "roomShop");
+        AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby, "roomLobby");
 
         var extraction = MakeCard();
         extractionScroll.Add(extraction);
@@ -131,10 +133,12 @@ internal sealed class RoundPage : VisualElement
         ResetConfirmation();
         RenderPoints();
 
-        void AddTransition(string caption, string confirmCaption, string prompt, Func<bool> available, Func<Level, bool> execute)
+        void AddTransition(string caption, string confirmCaption, string prompt, Func<bool> available,
+            Func<Level, bool> execute, string destination)
         {
             var button = MakeButton(text[caption], null, ButtonTone.Caution);
-            button.clicked += () => AskForTransition(button, text[confirmCaption], operationsPrompt, text[prompt], available, execute);
+            button.clicked += () => AskForTransition(button, text[confirmCaption], operationsPrompt, text[prompt],
+                available, execute, caption, destination);
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
             transitionButtons.Add((button, available));
@@ -226,7 +230,8 @@ internal sealed class RoundPage : VisualElement
         for (int index = 0; index < displayedPoints.Count; index++)
         {
             var (point, status, canFinish, canCancel) = displayedPoints[index];
-            string name = text.Format("extractionPointNumber", index + 1);
+            int number = index + 1;
+            string name = text.Format("extractionPointNumber", number);
             var row = MakeActionRow();
             row.style.justifyContent = Justify.SpaceBetween;
             row.style.paddingLeft = row.style.paddingRight = 10;
@@ -242,13 +247,13 @@ internal sealed class RoundPage : VisualElement
             if (status is "extractionAvailable" or "extractionLocked")
             {
                 action = MakeButton(text["openExtraction"], () =>
-                    Apply("activate extraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested"), Surface, Ink);
+                    ApplyExtraction("openExtraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested", number), Surface, Ink);
                 SetControlEnabled(action, status == "extractionAvailable" && canOpenPoints);
             }
             else if (canCancel || status is "extractionWarning" or "extractionSuccess")
             {
                 action = MakeButton(text["cancelExtraction"], () =>
-                    Apply("cancel extraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested"), Surface, Ink);
+                    ApplyExtraction("cancelExtraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested", number), Surface, Ink);
                 SetControlEnabled(action, canCancel);
             }
             else if (status == "extractionActive")
@@ -265,7 +270,7 @@ internal sealed class RoundPage : VisualElement
                     confirmation.Arm(finish, text["confirmFinishExtraction"], () =>
                     {
                         pendingExtraction = null;
-                        Apply("finish extraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested");
+                        ApplyExtraction("finishExtraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested", number);
                     }, hint, text.Format("finishExtractionPrompt", name), caution: true);
                 };
                 SetControlEnabled(finish, canFinish);
@@ -313,7 +318,7 @@ internal sealed class RoundPage : VisualElement
     }
 
     private void AskForTransition(Button button, string caption, Label hint, string prompt, Func<bool> available,
-        Func<Level, bool> execute)
+        Func<Level, bool> execute, string action, string destination, Level? selectedMap = null)
     {
         if (confirmation.TryConfirm(button))
             return;
@@ -326,7 +331,12 @@ internal sealed class RoundPage : VisualElement
         confirmation.Arm(button, caption, () =>
         {
             ResetConfirmation();
-            Apply("run transition", () => execute(origin), "roundTransitionRequested");
+            bool accepted = Apply(action, () => execute(origin), "roundTransitionRequested");
+            var map = selectedMap ?? (destination == "roomLevel" ? origin : null);
+            if (accepted && destination == "roomShop" && RunManager.instance)
+                map = RunManager.instance.levelCurrent;
+            activity.AddRoundAction(action, accepted, map, destination);
+            Refresh();
         }, hint, prompt, caution: true);
     }
 
@@ -336,16 +346,25 @@ internal sealed class RoundPage : VisualElement
             return;
         var target = selectableMaps[mapPicker.index];
         AskForTransition(changeMap, text["confirmMapChange"], hint, text.Format("mapChangePrompt", MapName(target)),
-            () => RoundControls.CanChooseMap, origin => RoundControls.TryChangeMap(origin, target));
+            () => RoundControls.CanChooseMap, origin => RoundControls.TryChangeMap(origin, target), "changeMap", "roomLevel", target);
     }
 
     private string MapName(Level level) => text.MapName(level);
 
-    private void Apply(string operation, Func<bool> action, string success)
+    private void ApplyExtraction(string operation, Func<bool> action, string success, int number)
     {
+        var map = RunManager.instance ? RunManager.instance.levelCurrent : null;
+        bool accepted = Apply(operation, action, success);
+        activity.AddRoundAction(operation, accepted, map, "roomLevel", number);
+        Refresh();
+    }
+
+    private bool Apply(string operation, Func<bool> action, string success)
+    {
+        bool applied = false;
         try
         {
-            bool applied = action();
+            applied = action();
             feedback.text = text[applied ? success : "roundActionUnavailable"];
             logger.LogInfo($"Round action={operation}, accepted={applied}.");
         }
@@ -355,6 +374,6 @@ internal sealed class RoundPage : VisualElement
             logger.LogError($"Round action={operation} failed: {error}");
         }
         feedback.style.display = DisplayStyle.Flex;
-        Refresh();
+        return applied;
     }
 }

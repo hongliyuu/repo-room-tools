@@ -190,6 +190,18 @@ internal static class RoundControls
         }
     }
 
+    internal static int ExtractionNumber(ExtractionPoint target)
+    {
+        int number = 0;
+        foreach (var point in CurrentLevelExtractionPoints(RoundDirector.instance))
+        {
+            number++;
+            if (point == target)
+                return number;
+        }
+        return 0;
+    }
+
     private static string ReadExtractionStatus(ExtractionPoint point, bool canActivate)
     {
         return State?.GetValue(point) switch
