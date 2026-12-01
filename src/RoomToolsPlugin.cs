@@ -35,6 +35,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private Harmony? lateJoinLevelHarmony;
     private Harmony? teamUpgradeHarmony;
     private Harmony? abilitiesHarmony;
+    private Harmony? thirdPersonHarmony;
     private RoomToolsWindow? window;
     private ConfigEntry<KeyboardShortcut> toggleShortcut = null!;
     private ConfigEntry<KeyboardShortcut> rosterShortcut = null!;
@@ -52,6 +53,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PlayersPage playersPage = null!;
     private PageTabs playerTabs = null!;
     private PlayerAbilities playerAbilities = null!;
+    private ThirdPersonCamera thirdPerson = null!;
     private PlayerAbilitiesPage playerAbilitiesPage = null!;
     private BansPage bansPage = null!;
     private ActivityPage activityPage = null!;
@@ -294,6 +296,17 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             Logger.LogWarning($"Restarting the current level after a wipe is unavailable: {error}");
         }
+        thirdPerson = new ThirdPersonCamera(Config);
+        thirdPersonHarmony = new Harmony($"{PluginId}.thirdperson");
+        try
+        {
+            thirdPerson.Install(thirdPersonHarmony);
+        }
+        catch (System.Exception error)
+        {
+            thirdPersonHarmony.UnpatchSelf();
+            Logger.LogWarning($"Third-person camera is unavailable: {error}");
+        }
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, Config);
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
         NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && shortcutCapture.IsCapturing;
@@ -398,11 +411,13 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["labelsScan"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: true)));
         labelTabs.Select(labelTab);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
+        var appearancePage = new AppearancePage(text, thirdPerson, shortcutCapture);
         roomStatusOverlay = new RoomStatusOverlay(text);
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playerTabs), (text["carryTitle"], carryPage), (text["round"], roundPage),
             (text["spawnEnemies"], enemyTabs), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["upgrades"], upgradesPage), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
+            (text["upgrades"], upgradesPage), (text["appearancePage"], appearancePage), (text["labelsPage"], labelTabs),
+            (text["activity"], activityPage),
             (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
@@ -433,6 +448,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (room != activeRoom)
         {
             activeRoom = room;
+            thirdPerson.Reset();
             reviveRules.Reset();
             playerAbilitiesPage.ResetConfirmation();
             checkpointCheckedFor = null;
@@ -523,6 +539,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
+        if (acceptsGameplayInput && thirdPerson.Available && ShortcutPressed(thirdPerson.Shortcut.Value)
+            && PlayerRoster.GetLife(SemiFunc.PlayerAvatarLocal()) == PlayerLife.Alive)
+            thirdPerson.Enabled.Value = !thirdPerson.Enabled.Value;
         bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
             && ShortcutPressed(labelSettings.ScanShortcut.Value);
         enemyHealthSync.Refresh(window.IsOpen && enemiesPage.panel != null || gameplay &&
@@ -866,6 +885,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         EnemyControls.ResetProtection();
         EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
+        thirdPerson.Reset();
         playerAbilitiesPage.ResetConfirmation();
         cartCargoScaling.Reset();
         reviveRules.Reset();
@@ -889,6 +909,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         microphoneMusicMode?.Dispose();
         playerAbilities?.Dispose();
+        thirdPerson?.Uninstall();
+        thirdPersonHarmony?.UnpatchSelf();
         abilitiesHarmony?.UnpatchSelf();
         cartCargoScaling?.Reset();
         roomAdmins?.Dispose();
