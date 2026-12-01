@@ -17,6 +17,7 @@ namespace RoomTools.Game;
 internal sealed class ManualExtraction
 {
     private const string ButtonMarker = "hongliyuu.roomtools.extractionButton";
+    private const float PanelDepthScale = 0.15f;
     private sealed class ShopButtonPosition
     {
         internal Vector3 Position;
@@ -68,7 +69,8 @@ internal sealed class ManualExtraction
 
     internal static bool IsButton(Component item) => (instance?.button is { } active && active
         && item.gameObject == active.gameObject) || (item.TryGetComponent<PhotonView>(out var view)
-        && view.InstantiationData is { Length: 1 } data && data[0] is string marker && marker == ButtonMarker);
+        && view.InstantiationData is { } data
+        && (data.Length == 1 && ButtonMarker.Equals(data[0]) || data.Length == 4 && ButtonMarker.Equals(data[3])));
 
     internal void Refresh()
     {
@@ -167,24 +169,27 @@ internal sealed class ManualExtraction
         if (prefab == null)
             return "the common cosmetic box prefab is unavailable";
 
-        string? placement = FindButtonPosition(active, prefab.Prefab, out buttonPosition, out buttonRotation);
+        string? placement = FindButtonPosition(active, prefab.Prefab, out buttonPosition, out buttonRotation, out var panelScale);
         if (placement != null)
             return placement;
 
         if (online && RoomControls.HostRoom == null)
             return "the room host changed";
 
+        // PhysGrabObject.Awake reads the first three spawn values as the local scale on every client.
         var spawned = online ? PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, buttonPosition, buttonRotation,
-                0, new object[] { ButtonMarker })
+                0, new object[] { panelScale.x, panelScale.y, panelScale.z, ButtonMarker })
             : Object.Instantiate(prefab.Prefab, buttonPosition, buttonRotation);
         if (!spawned)
             return $"could not instantiate {prefab.PrefabName}";
+        if (!online)
+            spawned.transform.localScale = panelScale;
         button = spawned.GetComponent<PhysGrabObject>();
         box = spawned.GetComponent<CosmeticWorldObject>();
         buttonView = online ? spawned.GetComponent<PhotonView>() : null;
         if (button && box && (!online || (buttonView && buttonView.ViewID != 0)))
         {
-            logger.LogInfo($"Manual extraction button placed using {prefab.PrefabName} at {buttonPosition:F2}, yaw={buttonRotation.eulerAngles.y:F0}.");
+            logger.LogInfo($"Manual extraction button placed using {prefab.PrefabName} at {buttonPosition:F2}, yaw={buttonRotation.eulerAngles.y:F0}, scale={spawned.transform.localScale:F2}.");
             FlashBox(box);
             return null;
         }
@@ -206,10 +211,12 @@ internal sealed class ManualExtraction
             Blink?.Invoke(target, new object[] { effect, true });
     }
 
-    private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, out Vector3 position, out Quaternion rotation)
+    private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, out Vector3 position,
+        out Quaternion rotation, out Vector3 panelScale)
     {
         position = default;
         rotation = Quaternion.identity;
+        panelScale = prefab.transform.localScale;
         int terrain = LayerMask.GetMask("Default");
         int roomLayer = LayerMask.GetMask("RoomVolume");
         Physics.SyncTransforms();
@@ -238,14 +245,25 @@ internal sealed class ManualExtraction
         localFace.y = 0f;
         if (health && health.buttonTransform)
         {
-            var buttonOffset = prefab.transform.InverseTransformDirection(health.buttonTransform.position - prefab.transform.position)
+            var buttonOffset = Vector3.Scale(prefab.transform.InverseTransformPoint(health.buttonTransform.position), panelScale)
                 - localBounds.center;
             buttonOffset.y = 0f;
             if (buttonOffset.sqrMagnitude > 0.001f)
                 localFace = buttonOffset;
         }
-        var faceRotation = localFace.sqrMagnitude > 0.001f
-            ? Quaternion.Inverse(Quaternion.LookRotation(localFace)) : Quaternion.identity;
+        if (localFace.sqrMagnitude < 0.001f)
+            localFace = Vector3.forward;
+        if (Mathf.Abs(localFace.x) > Mathf.Abs(localFace.z))
+        {
+            panelScale.x *= PanelDepthScale;
+            localFace = Vector3.right * Mathf.Sign(localFace.x);
+        }
+        else
+        {
+            panelScale.z *= PanelDepthScale;
+            localFace = Vector3.forward * Mathf.Sign(localFace.z);
+        }
+        var faceRotation = Quaternion.Inverse(Quaternion.LookRotation(localFace));
         var entranceRotation = Quaternion.LookRotation(front);
         var approaches = new List<(Vector3 Direction, Quaternion Rotation, Bounds Bounds, float HalfDepth)>();
         foreach (float yaw in new[] { 0f, -22.5f, 22.5f, -45f, 45f })
@@ -253,8 +271,8 @@ internal sealed class ManualExtraction
             var turn = Quaternion.Euler(0f, yaw, 0f);
             var relativeRotation = turn * faceRotation;
             var facingRotation = entranceRotation * relativeRotation;
-            if (SceneSpawning.FindBounds(prefab, facingRotation) is { } footprint
-                && SceneSpawning.FindBounds(prefab, relativeRotation) is { } alignedFootprint)
+            if (SceneSpawning.FindBounds(prefab, facingRotation, panelScale) is { } footprint
+                && SceneSpawning.FindBounds(prefab, relativeRotation, panelScale) is { } alignedFootprint)
                 approaches.Add((turn * front, facingRotation, footprint, alignedFootprint.extents.z));
         }
         int floors = 0;

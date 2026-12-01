@@ -282,10 +282,11 @@ internal static class SceneSpawning
             && Mathf.Abs(offset.y) < size.y + clearance && Mathf.Abs(offset.z) < size.z + clearance;
     }
 
-    internal static Bounds? FindBounds(GameObject asset, Quaternion rotation)
+    internal static Bounds? FindBounds(GameObject asset, Quaternion rotation, Vector3? localScale = null)
     {
         Bounds? combined = null;
         var root = asset.transform;
+        var scale = localScale ?? root.localScale;
         foreach (var collider in asset.GetComponentsInChildren<Collider>())
         {
             if (!collider.enabled || collider.isTrigger)
@@ -311,7 +312,7 @@ internal static class SceneSpawning
                         var corner = new Vector3(x == 0 ? bounds.min.x : bounds.max.x, y == 0 ? bounds.min.y : bounds.max.y,
                             z == 0 ? bounds.min.z : bounds.max.z);
                         var local = root.InverseTransformPoint(collider.transform.TransformPoint(corner));
-                        var point = rotation * Vector3.Scale(local, root.localScale);
+                        var point = rotation * Vector3.Scale(local, scale);
                         var grown = combined ?? new Bounds(point, Vector3.zero);
                         grown.Encapsulate(point);
                         combined = grown;
