@@ -109,6 +109,9 @@ internal sealed class ShopPage : ScrollView
             multiplier.text = FormatMultiplier(change.newValue);
             ResetConfirmation();
         });
+        stock.schedule.Execute(() => SetSliderReadout(stock, multiplier,
+            RoomStateSync.Read(stockPercentage) is int percent ? ShopStock.ToMultiplier(percent) : null,
+            FormatMultiplier)).Every(500);
 
         var shopActions = AddActions("shopMap", 320);
         shopPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 192);
@@ -222,25 +225,26 @@ internal sealed class ShopPage : ScrollView
     private void RefreshDrawRules()
     {
         bool canConfigure = drawRules.CanConfigure;
-        bool free = drawRules.UnlimitedForLocal;
-        unlimitedDraws.SetValueWithoutNotify(free);
+        var roomFree = RoomStateSync.Read(drawRules.Unlimited);
+        var payment = RoomStateSync.Read(drawRules.Payment);
+        var cost = RoomStateSync.Read(drawRules.Cost);
+        var token = RoomStateSync.Read(drawRules.Token);
+        bool free = roomFree ?? drawRules.UnlimitedForLocal;
+        SetCheckboxValue(unlimitedDraws, roomFree ?? (free ? true : (bool?)null));
         SetControlEnabled(unlimitedDraws, canConfigure);
-        if (!canConfigure)
-        {
-            drawCurrency.SetValueWithoutNotify(text["shopDrawTokens"]);
-            drawCost.SetValueWithoutNotify(1);
-        }
-        else
-        {
-            drawCurrency.SetValueWithoutNotify(drawCurrency.choices[(int)drawRules.Payment.Value]);
-            drawCost.SetValueWithoutNotify(drawRules.Cost.Value);
-        }
-        var token = canConfigure ? drawRules.Token.Value : ShopDrawRules.TokenType.Latest;
-        drawToken.SetValueWithoutNotify(ShopDrawRules.TokenName(text, token));
+        drawCurrency.SetValueWithoutNotify(payment is { } currency && (uint)currency < drawCurrency.choices.Count
+            ? drawCurrency.choices[(int)currency] : "—");
+        drawToken.SetValueWithoutNotify(token is { } rarity ? ShopDrawRules.TokenName(text, rarity) : "—");
+        if (cost is int amount)
+            drawCost.SetValueWithoutNotify(amount);
+        drawCost.style.opacity = cost.HasValue ? 1f : 0f;
         SetControlEnabled(drawCurrency, canConfigure && !free);
         SetControlEnabled(drawToken, canConfigure && !free && drawRules.Payment.Value == ShopDrawRules.Currency.Tokens);
         SetControlEnabled(drawCost, canConfigure && !free);
-        drawPrice.text = drawRules.Price(text);
+        drawPrice.text = free ? text["shopDrawFree"]
+            : cost is not int price || payment == null ? "—"
+            : payment == ShopDrawRules.Currency.Tokens ? text.Format("shopDrawTokenCost", price)
+            : text.Format("shopBalanceAmount", price);
     }
 
     private Level? SelectedShop => shopPicker.index >= 0 && shopPicker.index < shops.Length

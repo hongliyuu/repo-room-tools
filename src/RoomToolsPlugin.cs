@@ -84,6 +84,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
     private readonly LoadingStatus loadingStatus = new();
+    private RoomStateSync roomStateSync = null!;
     private bool saveProtectionInstalled;
     private LevelGenerator? checkpointCheckedFor;
     private LateJoining? lateJoining;
@@ -293,6 +294,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         {
             Logger.LogWarning($"Restarting the current level after a wipe is unavailable: {error}");
         }
+        roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, Config);
         BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
         NativeMenu.IsCapturingShortcut = () => window?.IsOpen == true && shortcutCapture.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
@@ -375,7 +377,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         roundPage = new RoundPage(text, Logger, new ShopPage(text, Logger, shopStockPercentage, shopDrawRules, activity),
             manualExtraction, activity, Notify);
         roundPage.Tabs.Select(roundTab);
-        upgradesPage = new UpgradesPage(text, teamUpgrades, Logger, activity);
+        upgradesPage = new UpgradesPage(text, teamUpgrades, roomStateSync, Logger, activity);
         sceneItemsPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, orbRules: enemyOrbRules);
         sceneVehiclesPage = new SceneItemsPage(text, sceneItemProtection, Config, Logger, Notify, vehiclesOnly: true);
         itemSpawnPage = new SpawnPage(text, itemSpawnKind, Logger, Notify);
@@ -456,7 +458,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             string language = UiText.ResolveLanguage(languagePreference.Value);
             if (language != currentLanguage)
                 BuildWindow(language);
-            loadingStatus.Refresh(now);
+            roomStateSync.Refresh(now);
+            loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();
             roomAdmins.Refresh();
             shopDrawRules.RefreshRoom();
@@ -889,6 +892,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         abilitiesHarmony?.UnpatchSelf();
         cartCargoScaling?.Reset();
         roomAdmins?.Dispose();
+        roomStateSync?.Dispose();
         if (RoomInventory.Instance == roomInventory)
             RoomInventory.Instance = null;
         enemyHealthSync?.Dispose();

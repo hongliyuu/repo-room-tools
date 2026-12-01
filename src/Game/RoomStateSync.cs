@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
+using ExitGames.Client.Photon;
+using Photon.Pun;
+using Photon.Realtime;
+using RoomTools.Features.Players;
+using UnityEngine;
+
+namespace RoomTools.Game;
+
+internal sealed class RoomStateSync : IDisposable
+{
+    private const byte EventCode = 176;
+    private const string Protocol = "hongliyuu.roomtools.roomState.1";
+    private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
+    {
+        "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
+        "Items", "ChargingStation", "Vehicles", "CartShrink",
+    };
+    private static readonly ConfigDefinition[] CarryRules =
+    {
+        new("C.Timers", "Interact Hold Duration (s)"),
+        new("D.Rules", "Max Carry Count"),
+        new("D.Rules", "Carry Height"),
+        new("D.Rules", "Carry Position"),
+    };
+    internal static RoomStateSync? Instance { get; private set; }
+    private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
+    private readonly TeamUpgrades upgrades;
+    private readonly LoadingStatus loading;
+    private readonly Dictionary<string, ConfigEntryBase> settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, float> nextReply = new();
+    private Room? room;
+    private int host;
+    private LevelGenerator? level;
+    private int view;
+    private int sequence = Guid.NewGuid().GetHashCode();
+    private int request;
+    private float nextRequest;
+    private float retryAfter;
+    private float rulesExpire;
+    private float progressExpires;
+    private int[]? upgradeRules;
+    private Dictionary<string, object>? hostSettings;
+    private bool legacyRequest;
+    private bool carryRulesRegistered;
+    private Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? progress;
+
+    internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config)
+    {
+        this.upgrades = upgrades;
+        this.loading = loading;
+        foreach (var entry in config)
+            if (SharedSections.Contains(entry.Key.Section) && IsSharedValueType(entry.Value.SettingType))
+                settings.Add(Key(entry.Key), entry.Value);
+        Instance = this;
+        client.EventReceived += Receive;
+    }
+
+    private bool InObservedRoom => room != null && room == RoomControls.CurrentRoom && host == room.MasterClientId;
+
+    internal int[]? UpgradeRules => InObservedRoom && Time.unscaledTime < rulesExpire ? upgradeRules : null;
+
+    internal static bool IsGuest => RoomControls.CurrentRoom != null && RoomControls.HostRoom == null;
+    internal static bool HasHostSettings => Instance is { InObservedRoom: true, hostSettings: not null } sync
+        && Time.unscaledTime < sync.rulesExpire;
+
+    internal static T? Read<T>(ConfigEntry<T> entry) where T : struct =>
+        Read((ConfigEntryBase)entry) is T value ? value : null;
+
+    internal static object? Read(ConfigEntryBase entry)
+    {
+        if (!IsGuest)
+            return entry.BoxedValue;
+        return HasHostSettings && Instance!.hostSettings!.TryGetValue(Key(entry.Definition), out var value) ? value : null;
+    }
+
+    private static string Key(ConfigDefinition definition) => definition.Section + "/" + definition.Key;
+
+    private static bool IsSharedValueType(Type type) =>
+        type == typeof(bool) || type == typeof(int) || type == typeof(float) || type.IsEnum;
+
+    internal IReadOnlyDictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? Loading =>
+        InObservedRoom && level && ReferenceEquals(level, LoadingStatus.ActiveGenerator()) && Time.unscaledTime < progressExpires
+            ? progress : null;
+
+    internal void Refresh(float now)
+    {
+        TrackContext();
+        if (room == null || room == RoomControls.HostRoom || host <= 0 || now < nextRequest
+            || (request != 0 && now < retryAfter))
+            return;
+
+        int id = unchecked(++sequence);
+        if (id == 0)
+            id = ++sequence;
+        bool fallback = request != 0 && !legacyRequest;
+        if (Send(host, fallback ? new object[] { Protocol, id, view } : new object[] { Protocol, id, view, true }))
+        {
+            request = id;
+            legacyRequest = fallback;
+            retryAfter = now + 2f;
+        }
+        nextRequest = now + (view == 0 ? 2f : 0.45f);
+    }
+
+    private void Receive(EventData data)
+    {
+        if (data.Code != EventCode || data.CustomData is not object[] { Length: 3 or 4 or 5 or 6 } message
+            || message[0] is not string protocol || protocol != Protocol
+            || message[1] is not int id || id == 0 || message[2] is not int requestedView || requestedView < 0)
+            return;
+
+        TrackContext();
+        if (room == null || room.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false })
+            return;
+
+        float now = Time.unscaledTime;
+        if (room == RoomControls.HostRoom)
+        {
+            if ((message.Length != 3 && (message.Length != 4 || message[3] is not true))
+                || nextReply.GetValueOrDefault(data.Sender) > now)
+                return;
+            nextReply[data.Sender] = now + 0.35f;
+            var rules = TeamUpgrades.Instance == upgrades ? new int[TeamUpgrades.Attributes.Length + 1] : Array.Empty<int>();
+            if (rules.Length > 0)
+            {
+                rules[0] = upgrades.Shared ? 1 : 0;
+                for (int i = 1; i < rules.Length; i++)
+                    rules[i] = upgrades.GetRule(i - 1).Limit;
+            }
+            var rows = requestedView != 0 && requestedView == view && level
+                ? loading.ReadHostProgress(level) : Array.Empty<int>();
+            Send(data.Sender, message.Length == 4 ? new object[] { Protocol, id, requestedView, rules, rows, ReadSettings() }
+                : new object[] { Protocol, id, requestedView, rules, rows });
+            return;
+        }
+
+        if (data.Sender != host || id != request || requestedView != view || message.Length < 5
+            || message[3] is not int[] receivedRules || message[4] is not int[] receivedRows)
+            return;
+
+        request = 0;
+        hostSettings = message.Length == 6 && message[5] is Hashtable values ? ValidateSettings(values) : null;
+        upgradeRules = ValidRules(receivedRules) ? receivedRules : null;
+        rulesExpire = now + 4.5f;
+        progress = view != 0 ? ReadProgress(room, receivedRows) : null;
+        progressExpires = now + 2.5f;
+    }
+
+    private Hashtable ReadSettings()
+    {
+        RegisterCarryRules();
+        var values = new Hashtable();
+        foreach (var (key, entry) in settings)
+            values[key] = entry.SettingType.IsEnum ? entry.BoxedValue.ToString() : entry.BoxedValue;
+        return values;
+    }
+
+    private Dictionary<string, object> ValidateSettings(Hashtable values)
+    {
+        RegisterCarryRules();
+        var valid = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var (key, entry) in settings)
+        {
+            if (!values.TryGetValue(key, out var received) || received == null)
+                continue;
+            var type = entry.SettingType;
+            if (type.IsEnum && received is string name && name.Length <= 64
+                && Enum.TryParse(type, name, out var parsed))
+                received = parsed;
+            if (received.GetType() == type && (!type.IsEnum || Enum.IsDefined(type, received))
+                && (received is not float real || float.IsFinite(real))
+                && entry.Description.AcceptableValues?.IsValid(received) != false)
+                valid.Add(key, received);
+        }
+        return valid;
+    }
+
+    private void RegisterCarryRules()
+    {
+        if (carryRulesRegistered || !Chainloader.PluginInfos.TryGetValue(TeammateCarryPage.CarryFriendId, out var plugin)
+            || !plugin.Instance)
+            return;
+        foreach (var definition in CarryRules)
+        {
+            if (plugin.Instance.Config.ContainsKey(definition))
+            {
+                var entry = plugin.Instance.Config[definition];
+                if (IsSharedValueType(entry.SettingType))
+                    settings.Add(Key(definition), entry);
+            }
+        }
+        carryRulesRegistered = true;
+    }
+
+    private static bool ValidRules(int[] values)
+    {
+        if (values.Length != TeamUpgrades.Attributes.Length + 1 || values[0] is not (0 or 1))
+            return false;
+        for (int i = 1; i < values.Length; i++)
+            if (values[i] < 0 || values[i] > TeamUpgrades.Attributes[i - 1].Maximum)
+                return false;
+        return true;
+    }
+
+    private static Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? ReadProgress(Room room, int[] values)
+    {
+        if (values.Length == 0 || values.Length % 3 != 0 || values.Length / 3 > room.PlayerCount)
+            return null;
+        var rows = new Dictionary<int, (LoadingStatus.Stage, int)>(values.Length / 3);
+        for (int i = 0; i < values.Length; i += 3)
+        {
+            int actor = values[i];
+            int phase = values[i + 1];
+            int seconds = values[i + 2];
+            if (room.GetPlayer(actor, false) == null || phase is < 0 or > (int)LoadingStatus.Stage.Ready || seconds < 0
+                || !rows.TryAdd(actor, ((LoadingStatus.Stage)phase, seconds)))
+                return null;
+        }
+        return rows;
+    }
+
+    private void TrackContext()
+    {
+        var current = RoomControls.CurrentRoom;
+        int currentHost = current?.MasterClientId ?? 0;
+        if (room != current || host != currentHost)
+        {
+            room = current;
+            host = currentHost;
+            upgradeRules = null;
+            hostSettings = null;
+            progress = null;
+            nextReply.Clear();
+            request = 0;
+            nextRequest = 0;
+        }
+
+        var currentLevel = LoadingStatus.ActiveGenerator();
+        int currentView = currentLevel && currentLevel.PhotonView ? Math.Max(0, currentLevel.PhotonView.ViewID) : 0;
+        if (!ReferenceEquals(level, currentLevel) || view != currentView)
+        {
+            level = currentLevel;
+            view = currentView;
+            progress = null;
+            request = 0;
+            nextRequest = 0;
+        }
+    }
+
+    private static bool Send(int actor, object[] message) => PhotonNetwork.RaiseEvent(EventCode, message,
+        new RaiseEventOptions { TargetActors = new[] { actor } }, SendOptions.SendReliable);
+
+    public void Dispose()
+    {
+        client.EventReceived -= Receive;
+        if (Instance == this)
+            Instance = null;
+    }
+}

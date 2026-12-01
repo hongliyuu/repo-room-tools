@@ -7,6 +7,9 @@ namespace RoomTools.Game;
 
 internal sealed class LoadingStatus
 {
+    internal enum Stage { Pending, Avatar, Rooms, Enemies, Ready, LocalReady }
+    private static readonly string[] StageKeys =
+        { "loadPending", "loadAvatar", "loadRooms", "loadEnemies", "loadReady", "loadLocalReady" };
     internal const int DelayedAfterSeconds = 20;
     private const float KickTimeout = 5f;
     internal static readonly System.Reflection.FieldInfo? AvatarsReady =
@@ -24,9 +27,10 @@ internal sealed class LoadingStatus
     {
         internal Player Player { get; }
         internal float Started { get; }
-        internal string Stage = "loadPending";
+        internal Stage Phase;
+        internal string StageKey => StageKeys[(int)Phase];
         internal int Seconds;
-        internal bool Ready;
+        internal bool Ready => Phase is Stage.Ready or Stage.LocalReady;
         internal bool ReportedDelay;
         internal string KickStatus = "";
 
@@ -42,21 +46,23 @@ internal sealed class LoadingStatus
     private readonly List<(Room Room, Player Target, Entry? Loading, float Sent, string Stage, int Wait)> kicks = new();
     private Room? observedRoom;
     private LevelGenerator? generator;
+    private bool rosterIsHost;
     internal RoomActivity? Activity { private get; set; }
     internal List<Entry> Roster { get; } = new();
     internal int ReadyCount { get; private set; }
+    internal bool HasHostProgress { get; private set; }
     internal bool CanShow => Roster.Count > 0 && generator && generator == ActiveGenerator()
         && ReferenceEquals(observedRoom, RoomControls.CurrentRoom)
         && (RoomControls.HostRoom == null || Roster.Count > ReadyCount);
 
-    private static LevelGenerator? ActiveGenerator()
+    internal static LevelGenerator? ActiveGenerator()
     {
         var level = LevelGenerator.Instance;
         return level && !level.Generated && RunManager.instance && !SemiFunc.MenuLevel() && GameDirector.instance
             && GameDirector.instance.currentState == GameDirector.gameState.Load ? level : null;
     }
 
-    internal void Refresh(float now)
+    internal void Refresh(float now, IReadOnlyDictionary<int, (Stage Phase, int Seconds)>? hostProgress = null)
     {
         var room = RoomControls.CurrentRoom;
         bool isHost = RoomControls.HostRoom != null;
@@ -78,7 +84,7 @@ internal sealed class LoadingStatus
 
                 if (isHost && !entry.Ready && entry.KickStatus != "loadKickLeft")
                     Activity?.Add("activityLoadInterrupted", entry.Player.NickName, PlayerBans.Account(entry.Player),
-                        stage: entry.Stage, seconds: Mathf.FloorToInt(now - entry.Started));
+                        stage: entry.StageKey, seconds: Mathf.FloorToInt(now - entry.Started));
                 departed.Add(pair.Key);
             }
             foreach (int actor in departed)
@@ -93,9 +99,11 @@ internal sealed class LoadingStatus
         }
         Roster.Clear();
         ReadyCount = 0;
+        HasHostProgress = false;
         if (room == null || !current)
             return;
 
+        rosterIsHost = isHost;
         var network = NetworkManager.instance;
         var avatars = isHost && network ? AvatarsReady?.GetValue(network) as List<Player> : null;
         var modules = Modules?.GetValue(current) as List<Player>;
@@ -108,12 +116,12 @@ internal sealed class LoadingStatus
         {
             if (!players.TryGetValue(player.ActorNumber, out var entry))
                 players.Add(player.ActorNumber, entry = new Entry(player, now));
-            entry.Ready = spawn?.Contains(player) == true || (player.IsLocal && localSpawned);
-            entry.Stage = entry.Ready ? (isHost ? "loadReady" : "loadLocalReady")
-                : enemies?.Contains(player) == true ? "loadEnemies"
-                : modules?.Contains(player) == true ? "loadRooms"
-                : avatars?.Contains(player) == true ? "loadAvatar"
-                : "loadPending";
+            entry.Phase = spawn?.Contains(player) == true ? Stage.Ready
+                : player.IsLocal && localSpawned ? Stage.LocalReady
+                : enemies?.Contains(player) == true ? Stage.Enemies
+                : modules?.Contains(player) == true ? Stage.Rooms
+                : avatars?.Contains(player) == true ? Stage.Avatar
+                : Stage.Pending;
             entry.Seconds = Mathf.FloorToInt(now - entry.Started);
             Roster.Add(entry);
             if (entry.Ready)
@@ -126,10 +134,38 @@ internal sealed class LoadingStatus
             {
                 entry.ReportedDelay = true;
                 Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player),
-                    stage: entry.Stage, seconds: entry.Seconds);
+                    stage: entry.StageKey, seconds: entry.Seconds);
+            }
+        }
+
+        if (!isHost && hostProgress != null && Roster.TrueForAll(entry => hostProgress.ContainsKey(entry.Player.ActorNumber)))
+        {
+            HasHostProgress = true;
+            ReadyCount = 0;
+            foreach (var entry in Roster)
+            {
+                (entry.Phase, entry.Seconds) = hostProgress[entry.Player.ActorNumber];
+                if (entry.Ready)
+                    ReadyCount++;
             }
         }
         Roster.Sort(ComparePlayers);
+    }
+
+    internal int[] ReadHostProgress(LevelGenerator level)
+    {
+        if (!rosterIsHost || !ReferenceEquals(observedRoom, RoomControls.HostRoom)
+            || !ReferenceEquals(level, generator) || Roster.Count == 0)
+            return System.Array.Empty<int>();
+        var values = new int[Roster.Count * 3];
+        for (int i = 0; i < Roster.Count; i++)
+        {
+            var entry = Roster[i];
+            values[i * 3] = entry.Player.ActorNumber;
+            values[i * 3 + 1] = (int)entry.Phase;
+            values[i * 3 + 2] = entry.Seconds;
+        }
+        return values;
     }
 
     private static int ComparePlayers(Entry first, Entry second)
@@ -162,7 +198,7 @@ internal sealed class LoadingStatus
             || !PlayerRoster.TryKick(player))
             return false;
 
-        kicks.Add((room, player, entry, now, entry?.Stage ?? "", entry?.Seconds ?? 0));
+        kicks.Add((room, player, entry, now, entry?.StageKey ?? "", entry?.Seconds ?? 0));
         return true;
     }
 
@@ -191,5 +227,7 @@ internal sealed class LoadingStatus
         players.Clear();
         Roster.Clear();
         ReadyCount = 0;
+        HasHostProgress = false;
+        rosterIsHost = false;
     }
 }

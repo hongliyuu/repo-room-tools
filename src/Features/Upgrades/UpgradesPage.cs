@@ -14,6 +14,7 @@ internal sealed class UpgradesPage : VisualElement
 {
     private readonly UiText text;
     private readonly TeamUpgrades upgrades;
+    private readonly RoomStateSync roomState;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
     private readonly Row[] rows;
@@ -24,6 +25,7 @@ internal sealed class UpgradesPage : VisualElement
     private readonly Button apply;
     private bool editable;
     private bool hasPlayers;
+    private bool rulesKnown;
     private bool sharingEdited;
 
     private sealed class Row
@@ -43,10 +45,11 @@ internal sealed class UpgradesPage : VisualElement
         internal int SelectedLimit => Limit.value == Limit.highValue ? 0 : Limit.value;
     }
 
-    internal UpgradesPage(UiText text, TeamUpgrades upgrades, ManualLogSource logger, RoomActivity activity)
+    internal UpgradesPage(UiText text, TeamUpgrades upgrades, RoomStateSync roomState, ManualLogSource logger, RoomActivity activity)
     {
         this.text = text;
         this.upgrades = upgrades;
+        this.roomState = roomState;
         this.logger = logger;
         this.activity = activity;
         style.flexGrow = 1;
@@ -166,11 +169,14 @@ internal sealed class UpgradesPage : VisualElement
         bool reset = editable != canEdit;
         editable = canEdit;
         hasPlayers = false;
-        bool showRules = RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+        bool localRules = RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+        var hostRules = localRules ? null : roomState.UpgradeRules;
+        rulesKnown = localRules || hostRules != null;
         if (reset)
             ClearDraft();
         if (!sharingEdited)
-            SetCheckboxValue(sharing, upgrades.Shared);
+            SetCheckboxValue(sharing, localRules ? upgrades.Shared : hostRules?[0] == 1);
+        sharing.showMixedValue = !rulesKnown;
 
         for (int i = 0; i < rows.Length; i++)
         {
@@ -178,16 +184,16 @@ internal sealed class UpgradesPage : VisualElement
             var range = upgrades.Read(i);
             hasPlayers |= range.Players > 0;
             row.Highest = range.High;
-            row.AppliedLimit = upgrades.GetRule(i).Limit;
+            row.AppliedLimit = localRules ? upgrades.GetRule(i).Limit : hostRules?[i + 1] ?? 0;
             row.Current.text = range.Players == 0 ? "—" : range.Low == range.High ? $"{range.High}" : $"{range.Low}–{range.High}";
             row.Current.tooltip = text.Format("upgradeCurrentLevel", row.Current.text);
             if (!row.LimitEdited)
-                row.Limit.SetValueWithoutNotify(showRules && row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
+                row.Limit.SetValueWithoutNotify(row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
         }
 
-        notice.text = TeamUpgrades.Instance == null ? text["upgradeUnavailable"]
+        notice.text = !localRules ? text[rulesKnown ? "upgradeHostOnly" : "upgradeHostPending"]
+            : TeamUpgrades.Instance == null ? text["upgradeUnavailable"]
             : !TeamUpgrades.InRun ? text["upgradeOutsideRun"]
-            : !showRules ? text["upgradeHostOnly"]
             : !editable || !hasPlayers ? text["upgradeWaiting"] : string.Empty;
         notice.style.display = notice.text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
         RefreshControls();
@@ -211,7 +217,7 @@ internal sealed class UpgradesPage : VisualElement
             row.Level.highValue = maximum;
             if (row.Level.value != target)
                 row.Level.SetValueWithoutNotify(target);
-            row.Cap.text = limit == 0 ? text["upgradeUnlimited"] : $"{limit}";
+            row.Cap.text = !rulesKnown ? "—" : limit == 0 ? text["upgradeUnlimited"] : $"{limit}";
             bool limitEdited = row.LimitEdited && limit != row.AppliedLimit;
             bool reducesLevel = row.DraftLevel.HasValue ? target < row.Highest
                 : limitEdited && limit > 0 && limit < row.Highest;

@@ -50,20 +50,21 @@ internal sealed class TeammateCarryPage : VisualElement
         AddHint(general, "carryEnableHint");
 
         var rules = Section("carryRules");
-        AddSlider(rules, "carryHold", 1, 50, () => RoundTenths(hold.Value, 1, 50),
+        var refreshHold = AddSlider(rules, "carryHold", 1, 50,
+            () => RoomStateSync.Read(hold) is float value ? RoundTenths(value, 1, 50) : null,
             value => hold.Value = value / 10f, value => Unit("carrySeconds", value / 10m));
-        AddSlider(rules, "carryCapacity", 1, 20, () => capacity.Value, value => capacity.Value = value,
+        var refreshCapacity = AddSlider(rules, "carryCapacity", 1, 20, () => RoomStateSync.Read(capacity), value => capacity.Value = value,
             value => value == 20 ? text["carryUnlimited"] : text.Format("carryPeople", value));
         var poseNames = Enum.GetNames(pose.SettingType);
-        int PoseIndex() => Array.IndexOf(poseNames, pose.BoxedValue.ToString());
-        var posePicker = MakeDropdown(poseNames.Select(PoseCaption).ToList(), Mathf.Max(0, PoseIndex()), 150);
+        var posePicker = MakeDropdown(poseNames.Select(PoseCaption).ToList(), 0, 150);
         MakeControlRow(rules, text["carryPose"]).Add(posePicker);
         posePicker.RegisterValueChangedCallback(_ =>
         {
             if (CanEditRules() && posePicker.index >= 0)
                 pose.BoxedValue = Enum.Parse(pose.SettingType, poseNames[posePicker.index]);
         });
-        AddSlider(rules, "carryHeight", 1, 200, () => RoundTenths(height.Value, 1, 200),
+        var refreshHeight = AddSlider(rules, "carryHeight", 1, 200,
+            () => RoomStateSync.Read(height) is float value ? RoundTenths(value, 1, 200) : null,
             value => height.Value = value / 10f, value => Unit("carryMeters", value / 10m));
         var ruleHint = AddHint(general, "carryHostSync");
 
@@ -87,7 +88,13 @@ internal sealed class TeammateCarryPage : VisualElement
             SetCheckboxValue(toggle, enabled.Value);
             SetControlEnabled(toggle, RoomControls.CurrentRoom == null);
             rules.SetEnabled(canEditRules);
-            ruleHint.text = text[canEditRules ? "carryHostSync" : "carryGuestConfig"];
+            posePicker.SetValueWithoutNotify(RoomStateSync.Read(pose) is { } currentPose
+                ? PoseCaption(currentPose.ToString()) : "—");
+            refreshHold();
+            refreshCapacity();
+            refreshHeight();
+            ruleHint.text = text[canEditRules ? "carryHostSync"
+                : RoomStateSync.Read(pose) == null ? "roomSettingsPending" : "midRunHostOnly"];
         }
 
         string PoseCaption(string name) => name switch
@@ -122,7 +129,7 @@ internal sealed class TeammateCarryPage : VisualElement
             return label;
         }
 
-        void AddSlider(VisualElement section, string key, int minimum, int maximum, Func<int> read, Action<int> write,
+        Action AddSlider(VisualElement section, string key, int minimum, int maximum, Func<int?> read, Action<int> write,
             Func<int, string> format)
         {
             var row = MakeControlRow(section, text[key], first: section.childCount == 1);
@@ -131,7 +138,7 @@ internal sealed class TeammateCarryPage : VisualElement
             controls.style.maxWidth = Length.Percent(100);
             controls.style.flexWrap = Wrap.NoWrap;
             row.Add(controls);
-            var slider = MakeNumberControl(string.Empty, read(), minimum, maximum, value =>
+            var slider = MakeNumberControl(string.Empty, read() ?? minimum, minimum, maximum, value =>
             {
                 if (CanEditRules() && value != read())
                     write(value);
@@ -146,6 +153,7 @@ internal sealed class TeammateCarryPage : VisualElement
             valueLabel.style.unityTextAlign = TextAnchor.MiddleRight;
             controls.Add(valueLabel);
             slider.RegisterValueChangedCallback(evt => valueLabel.text = format(evt.newValue));
+            return () => SetSliderReadout(slider, valueLabel, read(), format);
         }
     }
 

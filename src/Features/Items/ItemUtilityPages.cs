@@ -62,7 +62,11 @@ internal static class ItemUtilityPages
         rangeValue.style.marginLeft = 8;
         rangeControls.Add(rangeValue);
         range.RegisterValueChangedCallback(change => rangeValue.text = $"×{change.newValue}");
-        Watch(range, () => SetControlEnabled(range, rules.CanConfigure));
+        Watch(range, () =>
+        {
+            SetSliderReadout(range, rangeValue, RoomStateSync.Read(rules.CargoRangeMultiplier), amount => $"×{amount}");
+            SetControlEnabled(range, rules.CanConfigure);
+        });
         AddHint(cargo, text["itemCargoRangeHint"]);
         AddOption(cargo, text["itemCargoValueUnlimited"], rules.UseOriginalCargoValueLimit, rules, inverted: true);
         AddHint(cargo, text["itemCargoValueHint"]);
@@ -177,7 +181,11 @@ internal static class ItemUtilityPages
             slider.RegisterValueChangedCallback(change => value.text = FormatValue(change.newValue));
 
             string FormatValue(int amount) => seconds ? text.Format("labelsSeconds", amount) : $"{amount}%";
-            void RefreshSlider() => SetControlEnabled(slider, CartCargoScaling.CanConfigure && available());
+            void RefreshSlider()
+            {
+                SetSliderReadout(slider, value, RoomStateSync.Read(setting), FormatValue);
+                SetControlEnabled(slider, CartCargoScaling.CanConfigure && available());
+            }
             shrink.RegisterValueChangedCallback(_ => RefreshSlider());
             category.RegisterValueChangedCallback(_ => RefreshSlider());
             Watch(slider, RefreshSlider);
@@ -197,8 +205,7 @@ internal static class ItemUtilityPages
             parent.Add(toggle);
             Watch(toggle, () =>
             {
-                if (toggle.value != setting.Value)
-                    SetCheckboxValue(toggle, setting.Value);
+                SetCheckboxValue(toggle, RoomStateSync.Read(setting));
                 SetControlEnabled(toggle, CartCargoScaling.CanConfigure && available());
             });
             return toggle;
@@ -245,7 +252,12 @@ internal static class ItemUtilityPages
         enabled.RegisterValueChangedCallback(_ => RefreshHealing());
         Watch(healing, RefreshHealing);
 
-        void RefreshHealing() => SetControlEnabled(rate, rules.CanConfigure && rules.StationHealing.Value);
+        void RefreshHealing()
+        {
+            SetSliderReadout(rate, value, RoomStateSync.Read(rules.HealingPerSecond),
+                amount => text.Format("itemStationHealingValue", amount));
+            SetControlEnabled(rate, rules.CanConfigure && rules.StationHealing.Value);
+        }
     }
 
     private static void AddHint(VisualElement parent, string message)
@@ -273,9 +285,8 @@ internal static class ItemUtilityPages
 
         void SetCheckboxValueIfChanged()
         {
-            bool enabled = setting.Value != inverted;
-            if (checkbox.value != enabled)
-                SetCheckboxValue(checkbox, enabled);
+            var enabled = RoomStateSync.Read(setting);
+            SetCheckboxValue(checkbox, enabled.HasValue ? enabled.Value != inverted : (bool?)null);
             SetControlEnabled(checkbox, rules.CanConfigure);
         }
     }

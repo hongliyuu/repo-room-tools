@@ -146,19 +146,20 @@ internal sealed class LoadingPanel : VisualElement
         }
 
         title.text = text[loadingNow ? "loadingDiagnostics" : "loadRoomPlayers"];
-        track.style.display = loadingNow && host ? DisplayStyle.Flex : DisplayStyle.None;
+        bool confirmedProgress = host || loading.HasHostProgress;
+        track.style.display = loadingNow && confirmedProgress ? DisplayStyle.Flex : DisplayStyle.None;
 
         if (loadingNow)
         {
             int total = loading.Roster.Count;
             SetHeight(total);
-            count.text = host ? text.Format("loadProgress", loading.ReadyCount, total) : text.Format("loadObserved", total);
-            if (host)
+            count.text = confirmedProgress ? text.Format("loadProgress", loading.ReadyCount, total) : text.Format("loadObserved", total);
+            if (confirmedProgress)
                 fill.style.width = Length.Percent(100f * loading.ReadyCount / total);
             for (int index = 0; index < total; index++)
             {
                 var entry = loading.Roster[index];
-                UpdateRow(index, entry.Player, entry.Player.NickName, entry.Stage, entry.Ready ? null : entry.Seconds, entry);
+                UpdateRow(index, entry.Player, entry.Player.NickName, entry.StageKey, entry.Ready ? null : entry.Seconds, entry);
             }
         }
         else if (room != null)
@@ -245,7 +246,8 @@ internal sealed class LoadingPanel : VisualElement
         row.Identity.style.backgroundColor = host || local ? AccentBackground : WindowBackground;
 
         bool waiting = seconds.HasValue;
-        bool delayed = seconds >= LoadingStatus.DelayedAfterSeconds && (entry == null || RoomControls.HostRoom != null);
+        bool delayed = seconds >= LoadingStatus.DelayedAfterSeconds
+            && (entry == null || RoomControls.HostRoom != null || loading.HasHostProgress);
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
         row.Stage.tooltip = row.Stage.text;

@@ -47,6 +47,8 @@ RoomTools                                                      ×
 
 ## 房间
 
+房间共用设置以当前房主为准。中途加入、复活、提取点按钮、商店、刷怪、电量和充电站、物品保护和珠子、载具和购物车缩小，以及共享升级的设置值同步给装有 RoomTools 的客机查看。背负参数在双方均有 CarryFriend 时随房间设置显示。未收到房主数据的字段用 `—` 表示。语言、界面、快捷键、语音和个人显示使用各自的配置。
+
 ### 概况
 
 | 功能 | 放法和行为 |
@@ -132,7 +134,7 @@ RoomTools                                                      ×
 
 长按 E 背起或放下一名队友，长按 X 背起附近队友或全部放下，长按 R 主动上背。群体背负半径为 10 米。被背玩家以跳跃键（默认空格）脱离，需在本机启用 CarryFriend。按键和距离由 CarryFriend 提供，页面展示操作说明。 [CarryFriend 1.0.5](https://thunderstore.io/c/repo/p/Zichen/CarryFriend/v/1.0.5/)
 
-设置保存在 CarryFriend 的本机配置中。联机时房主可改长按时间、人数上限、姿势及高度，CarryFriend 将这四项同步给安装了 CarryFriend 的客机。客机面板只读展示本机保存的值。
+设置保存在 CarryFriend 的本机配置中。联机时房主可改长按时间、人数上限、姿势及高度，CarryFriend 将这四项同步给安装了 CarryFriend 的客机。双方均安装 RoomTools 和 CarryFriend 时，客机面板也会只读显示房主的这四个参数。
 
 ## 对局
 

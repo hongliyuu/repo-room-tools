@@ -210,8 +210,7 @@ internal sealed class RoundPage : VisualElement
     {
         string? blocked = manualExtraction.BlockReason;
         SetControlEnabled(manualExtractionToggle, blocked == null);
-        if (manualExtractionToggle.value != manualExtraction.Enabled.Value)
-            SetCheckboxValue(manualExtractionToggle, manualExtraction.Enabled.Value);
+        SetCheckboxValue(manualExtractionToggle, RoomStateSync.Read(manualExtraction.Enabled));
         manualExtractionToggle.tooltip = text[blocked ?? "manualExtractionHelp"];
     }
 

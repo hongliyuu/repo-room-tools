@@ -109,6 +109,8 @@ internal sealed class EnemiesPage : VisualElement
         valueLabel.style.unityTextAlign = TextAnchor.MiddleRight;
         controls.Add(valueLabel);
         multiplier.RegisterValueChangedCallback(change => valueLabel.text = $"×{change.newValue}");
+        multiplier.schedule.Execute(() =>
+            SetSliderReadout(multiplier, valueLabel, RoomStateSync.Read(spawnMultiplier), amount => $"×{amount}")).Every(500);
         var hint = MakeLabel(text["enemySpawnNextLevel"], SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
         settings.Add(hint);

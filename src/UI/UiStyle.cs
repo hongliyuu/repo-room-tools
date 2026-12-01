@@ -251,6 +251,7 @@ internal static class UiStyle
         if (toggle.Q<Label>("roomtools-checkmark") is { } tick)
         {
             tick.style.visibility = value ? Visibility.Visible : Visibility.Hidden;
+            tick.text = "✓";
             tick.parent.style.backgroundColor = value ? AccentBackground : Surface;
         }
     }
@@ -261,6 +262,24 @@ internal static class UiStyle
         element.style.overflow = Overflow.Hidden;
         element.style.whiteSpace = WhiteSpace.NoWrap;
         element.style.textOverflow = TextOverflow.Ellipsis;
+    }
+
+    internal static void SetCheckboxValue(Toggle toggle, bool? value)
+    {
+        SetCheckboxValue(toggle, value == true);
+        if (!value.HasValue && toggle.Q<Label>("roomtools-checkmark") is { } tick)
+        {
+            tick.text = "—";
+            tick.style.visibility = Visibility.Visible;
+        }
+    }
+
+    internal static void SetSliderReadout(SliderInt slider, Label label, int? value, Func<int, string> format)
+    {
+        if (value is int amount)
+            slider.SetValueWithoutNotify(amount);
+        slider.style.opacity = value.HasValue ? 1f : 0f;
+        label.text = value.HasValue ? format(slider.value) : "—";
     }
 
     internal static Button MakeButton(string caption, Action? action, ButtonTone tone = ButtonTone.Standard)

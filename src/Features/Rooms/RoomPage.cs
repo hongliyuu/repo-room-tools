@@ -172,7 +172,11 @@ internal sealed class RoomPage : VisualElement
         SetFeedback(capacityFeedback, string.Empty);
 
         roomNamePrefix = MakeCheckbox(text["midRunShowRoomNamePrefix"],
-            enabled => lateJoining.PrefixPublicRoomName.Value = enabled);
+            enabled =>
+            {
+                if (!RoomStateSync.IsGuest)
+                    lateJoining.PrefixPublicRoomName.Value = enabled;
+            });
         roomNamePrefix.tooltip = text["midRunRoomNamePrefixHint"];
         capacityCard.Add(roomNamePrefix);
 
@@ -335,18 +339,19 @@ internal sealed class RoomPage : VisualElement
     {
         bool canConfigure = LateJoining.IsSupported && LateJoining.CanConfigure(current);
         SetControlEnabled(lateJoiningToggle, canConfigure);
-        SetCheckboxValue(lateJoiningToggle, lateJoining.Enabled);
-        SetCheckboxValue(roomNamePrefix, lateJoining.PrefixPublicRoomName.Value);
+        SetCheckboxValue(lateJoiningToggle, lateJoining.DisplayEnabled);
+        SetCheckboxValue(roomNamePrefix, RoomStateSync.Read(lateJoining.PrefixPublicRoomName));
+        SetControlEnabled(roomNamePrefix, !RoomStateSync.IsGuest);
         foreach (var (stage, check) in stageChecks)
         {
             bool available = stage != LateJoining.Stage.Level || LateJoinLevel.IsSupported;
             SetControlEnabled(check, canConfigure && available);
             if (stage == LateJoining.Stage.Level)
                 check.tooltip = text[available ? "midRunLevelHint" : "midRunUnsupported"];
-            SetCheckboxValue(check, lateJoining.Allows(stage));
+            SetCheckboxValue(check, lateJoining.DisplayAllows(stage));
         }
         midRunNotice.text = text[(current == null ? null : lateJoining.ClosedReason(current)) ?? (current == null ? "noHostedRoom"
-            : current != RoomControls.HostRoom ? "midRunHostOnly"
+            : current != RoomControls.HostRoom ? (RoomStateSync.HasHostSettings ? "midRunHostOnly" : "roomSettingsPending")
             : !LateJoining.IsSupported ? "midRunUnsupported" : !canConfigure ? "roomSteamUnavailable" : "midRunRuleHint")];
     }
 

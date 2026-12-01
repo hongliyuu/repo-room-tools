@@ -163,8 +163,7 @@ internal sealed class SceneItemsPage : VisualElement
         {
             string? reason = blockReason();
             SetControlEnabled(checkbox, reason == null);
-            if (checkbox.value != setting.Value)
-                SetCheckboxValue(checkbox, setting.Value);
+            SetCheckboxValue(checkbox, RoomStateSync.Read(setting));
             checkbox.tooltip = reason == null ? string.Empty : text[reason];
         }
 

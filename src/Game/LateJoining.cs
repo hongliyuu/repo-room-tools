@@ -53,6 +53,7 @@ internal sealed class LateJoining
 
     internal static LateJoining? Instance { get; set; }
     internal bool Enabled => enabled.Value;
+    internal bool? DisplayEnabled => RoomStateSync.Read(enabled);
     internal ConfigEntry<bool> PrefixPublicRoomName { get; }
     internal RoomActivity? Activity { private get; set; }
     internal List<(Player Player, string Stage, int Seconds)> Progress { get; } = new();
@@ -84,6 +85,7 @@ internal sealed class LateJoining
         && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null;
 
     internal bool Allows(Stage stage) => allowedStages[stage].Value;
+    internal bool? DisplayAllows(Stage stage) => RoomStateSync.Read(allowedStages[stage]);
 
     private static Stage? GetStage(Level level)
     {

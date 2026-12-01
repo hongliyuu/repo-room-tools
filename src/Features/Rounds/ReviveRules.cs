@@ -68,7 +68,7 @@ internal sealed class ReviveRules
         triggers.Add(countdownCheck);
         var discoveryCheck = MakeCheckbox(text["reviveDiscovered"], value => SetTriggers(UsesCountdown, value));
         triggers.Add(discoveryCheck);
-        var delayControl = AddSlider("reviveDelay", delay, 0, 60, text["reviveSecondSuffix"]);
+        var (delayControl, delayValue) = AddSlider("reviveDelay", delay, 0, 60, text["reviveSecondSuffix"]);
         var locations = MakeControlRow(controls, text["reviveLocation"]);
         locations.style.flexDirection = FlexDirection.Column;
         locations.style.alignItems = Align.FlexStart;
@@ -82,7 +82,7 @@ internal sealed class ReviveRules
             AddLocation(RevivalLocation.Teammate, "reviveAtTeammate"),
             AddLocation(RevivalLocation.ExtractionPoint, "reviveAtExtraction"),
         };
-        var healthControl = AddSlider("reviveHealth", healthPercent, 1, 100, "%");
+        var (healthControl, healthValue) = AddSlider("reviveHealth", healthPercent, 1, 100, "%");
         var notice = MakeLabel(string.Empty, SmallText, Muted);
         notice.style.whiteSpace = WhiteSpace.Normal;
         controls.Add(notice);
@@ -123,7 +123,7 @@ internal sealed class ReviveRules
             };
         }
 
-        SliderInt AddSlider(string caption, ConfigEntry<int> setting, int minimum, int maximum, string suffix)
+        (SliderInt, Label) AddSlider(string caption, ConfigEntry<int> setting, int minimum, int maximum, string suffix)
         {
             var row = MakeControlRow(controls, text[caption]);
             var group = MakeActionRow();
@@ -149,27 +149,31 @@ internal sealed class ReviveRules
             label.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
             group.Add(label);
             slider.RegisterValueChangedCallback(evt => label.text = $"{evt.newValue}{suffix}");
-            return slider;
+            return (slider, label);
         }
 
         void Refresh()
         {
             bool allowed = CanConfigure();
             bool editable = allowed && Automatic;
-            SetCheckboxValue(toggle, Automatic);
+            var displayedMode = RoomStateSync.Read(mode);
+            SetCheckboxValue(toggle, RoomStateSync.Read(autoRevive));
             SetControlEnabled(toggle, allowed);
-            SetCheckboxValue(countdownCheck, UsesCountdown);
-            SetCheckboxValue(discoveryCheck, UsesDiscovery);
+            SetCheckboxValue(countdownCheck, displayedMode.HasValue ? displayedMode is Mode.Countdown or Mode.Either : (bool?)null);
+            SetCheckboxValue(discoveryCheck, displayedMode.HasValue ? displayedMode is Mode.Discovered or Mode.Either : (bool?)null);
             SetControlEnabled(countdownCheck, editable);
             SetControlEnabled(discoveryCheck, editable);
             SetControlEnabled(delayControl, editable && UsesCountdown);
+            SetSliderReadout(delayControl, delayValue, RoomStateSync.Read(delay), amount => $"{amount}{text["reviveSecondSuffix"]}");
+            SetSliderReadout(healthControl, healthValue, RoomStateSync.Read(healthPercent), amount => $"{amount}%");
+            var displayedLocation = RoomStateSync.Read(location);
             foreach (var (position, button) in locationButtons)
             {
-                SetButtonSelected(button, position == Location, Surface, AccentBackground);
+                SetButtonSelected(button, position == displayedLocation, Surface, AccentBackground);
                 SetControlEnabled(button, editable);
             }
             SetControlEnabled(healthControl, editable);
-            notice.text = !allowed ? text["midRunHostOnly"]
+            notice.text = !allowed ? text[RoomStateSync.HasHostSettings ? "midRunHostOnly" : "roomSettingsPending"]
                 : editable && Trigger == Mode.None ? text["reviveNoTrigger"]
                 : editable && UsesDiscovery ? text["reviveDiscoveryHint"] : string.Empty;
             notice.style.display = notice.text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
