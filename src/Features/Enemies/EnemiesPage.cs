@@ -21,10 +21,12 @@ internal sealed class EnemiesPage : VisualElement
         internal readonly Label Distance = MakeLabel(string.Empty, BodyText, Muted);
         internal readonly Button Kill;
         internal readonly Button Protection;
+        internal readonly Button Freeze;
         internal EnemyParent? Target;
+        internal Enemy? TargetBody;
         internal EnemyHealth? TargetHealth;
 
-        internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect)
+        internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect, Action<EnemyRow> freeze)
         {
             StyleListRow(this);
             style.flexDirection = FlexDirection.Row;
@@ -46,9 +48,11 @@ internal sealed class EnemiesPage : VisualElement
             var actions = MakeActionRow();
             actions.style.flexWrap = Wrap.NoWrap;
             actions.style.flexShrink = 0;
-            actions.style.width = 160;
+            actions.style.width = 228;
+            Freeze = MakeButton(text["enemyFreeze"], () => freeze(this), Surface, Accent);
             Protection = MakeButton(text["sceneItemInvincible"], () => protect(this), Surface, Accent);
             Kill = MakeButton(text["enemyKill"], () => kill(this), ButtonTone.Destructive);
+            AddListActionSlot(actions, Freeze);
             AddListActionSlot(actions, Protection);
             AddListActionSlot(actions, Kill);
             Add(actions);
@@ -62,13 +66,14 @@ internal sealed class EnemiesPage : VisualElement
     private readonly SliderInt multiplier;
     private readonly TextField search;
     private readonly Button killAll;
+    private readonly Button freezeAll;
     private readonly Label count;
     private readonly ListView list;
     private readonly InlineConfirmation confirmation;
-    private readonly List<(EnemyParent Parent, EnemyHealth? Health, string Name, string Hp, int? Distance, bool CanKill,
-        bool CanProtect, bool Protected)> entries = new();
-    private readonly List<(EnemyParent Parent, EnemyHealth? Health, string Name, string Hp, int? Distance, bool CanKill,
-        bool CanProtect, bool Protected)> snapshot = new();
+    private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
+        bool CanKill, bool CanProtect, bool Protected, bool CanFreeze, bool Frozen)> entries = new();
+    private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
+        bool CanKill, bool CanProtect, bool Protected, bool CanFreeze, bool Frozen)> snapshot = new();
 
     internal EnemiesPage(UiText text, ConfigEntry<int> spawnMultiplier, EnemyHealthSync healthSync,
         ManualLogSource logger, Action<string, bool> notify)
@@ -131,6 +136,10 @@ internal sealed class EnemiesPage : VisualElement
         search.style.marginRight = 8;
         search.style.marginBottom = 4;
         toolbar.Add(search);
+        freezeAll = MakeButton(text["enemyFreezeAll"], ToggleFreezeAll, Surface, Accent);
+        freezeAll.style.marginBottom = 4;
+        freezeAll.tooltip = text["enemyFreezeAllHint"];
+        toolbar.Add(freezeAll);
         killAll = MakeButton(text["enemyKillAll"], null, ButtonTone.Destructive);
         killAll.style.marginBottom = 4;
         killAll.tooltip = text["enemyKillAllHint"];
@@ -150,7 +159,7 @@ internal sealed class EnemiesPage : VisualElement
             fixedItemHeight = 39,
             selectionType = SelectionType.None,
             makeItem = () => new EnemyRow(text, row => KillOne(row.Target, row.TargetHealth),
-                row => ToggleProtection(row.Target, row.TargetHealth)),
+                row => ToggleProtection(row.Target, row.TargetHealth), ToggleFreeze),
             bindItem = BindRow
         };
         list.style.flexGrow = 1;
@@ -188,9 +197,10 @@ internal sealed class EnemiesPage : VisualElement
                 var anchor = body.CenterTransform ? body.CenterTransform : body.transform;
                 int? distance = local ? Mathf.RoundToInt(Vector3.Distance(local.transform.position, anchor.position)) : null;
                 string hp = health && healthSync.Read(health) is { } value ? $"{value.Current}/{value.Max}" : "—";
-                snapshot.Add((parent, health, text.EnemyName(parent, parent.gameObject.name), hp, distance,
+                snapshot.Add((parent, body, health, text.EnemyName(parent, parent.gameObject.name), hp, distance,
                     canKill && EnemyControls.CanKill(health), canKill && EnemyControls.CanProtect(health),
-                    EnemyControls.IsProtected(health)));
+                    EnemyControls.IsProtected(health), canKill && EnemyControls.CanFreeze(parent, body, health),
+                    EnemyControls.IsFrozen(body)));
             }
         }
 
@@ -198,6 +208,11 @@ internal sealed class EnemiesPage : VisualElement
         if (!hasTargets)
             ResetConfirmation();
         SetControlEnabled(killAll, hasTargets);
+        bool canFreeze = snapshot.Any(entry => entry.CanFreeze);
+        bool allFrozen = canFreeze && !snapshot.Any(entry => entry.CanFreeze && !entry.Frozen);
+        freezeAll.text = text[allFrozen ? "enemyUnfreezeAll" : "enemyFreezeAll"];
+        SetButtonSelected(freezeAll, allFrozen, Surface, AccentBackground);
+        SetControlEnabled(freezeAll, canFreeze);
         Filter();
     }
 
@@ -224,11 +239,15 @@ internal sealed class EnemiesPage : VisualElement
         var row = (EnemyRow)element;
         var entry = entries[index];
         row.Target = entry.Parent;
+        row.TargetBody = entry.Body;
         row.TargetHealth = entry.Health;
         row.NameLabel.text = row.NameLabel.tooltip = entry.Name;
         row.Health.text = entry.Hp;
         row.Health.tooltip = text["labelsEnemyHealth"];
         row.Distance.text = entry.Distance is int distance ? text.Format("sceneItemDistance", distance) : "—";
+        row.Freeze.text = text[entry.Frozen ? "enemyUnfreeze" : "enemyFreeze"];
+        SetButtonSelected(row.Freeze, entry.Frozen, Surface, AccentBackground);
+        SetControlEnabled(row.Freeze, entry.CanFreeze);
         SetButtonSelected(row.Protection, entry.Protected, Surface, AccentBackground);
         SetControlEnabled(row.Protection, entry.CanProtect);
         row.Protection.tooltip = text[entry.Protected ? "enemyRemoveProtection" : "sceneItemInvincible"];
@@ -242,6 +261,28 @@ internal sealed class EnemiesPage : VisualElement
         bool changed = CanEditTarget(target) && EnemyControls.SetProtected(health, enable);
         string result = changed ? enable ? "enemyProtected" : "enemyProtectionRemoved" : "enemyProtectionUnavailable";
         notify(text[result], changed);
+        Refresh();
+    }
+
+    private void ToggleFreeze(EnemyRow row)
+    {
+        bool enable = !EnemyControls.IsFrozen(row.TargetBody);
+        bool changed = CanEditTarget(row.Target) && EnemyControls.SetFrozen(row.Target, row.TargetBody, row.TargetHealth, enable);
+        notify(changed ? text.Format(enable ? "enemiesFrozen" : "enemiesUnfrozen", 1) : text["enemyFreezeUnavailable"], changed);
+        Refresh();
+    }
+
+    private void ToggleFreezeAll()
+    {
+        Refresh();
+        bool enable = snapshot.Any(entry => entry.CanFreeze && !entry.Frozen);
+        int changed = 0;
+        foreach (var entry in snapshot)
+            if (entry.CanFreeze && entry.Frozen != enable
+                && EnemyControls.SetFrozen(entry.Parent, entry.Body, entry.Health, enable))
+                changed++;
+        notify(changed > 0 ? text.Format(enable ? "enemiesFrozen" : "enemiesUnfrozen", changed)
+            : text["enemyFreezeUnavailable"], changed > 0);
         Refresh();
     }
 

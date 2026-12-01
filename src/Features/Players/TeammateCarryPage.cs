@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using HarmonyLib;
 using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine;
@@ -41,13 +42,14 @@ internal sealed class TeammateCarryPage : VisualElement
         }
 
         var general = Section("carryLocalSettings");
+        bool carryInitialized = Harmony.HasAnyPatches(CarryFriendId);
         var toggle = MakeCheckbox(text["carryEnable"], value =>
         {
-            if (RoomControls.CurrentRoom == null)
+            if (value || RoomControls.CurrentRoom == null)
                 enabled.Value = value;
         });
         general.Add(toggle);
-        AddHint(general, "carryEnableHint");
+        var enableHint = AddHint(general, "carryEnableHint");
 
         var rules = Section("carryRules");
         var refreshHold = AddSlider(rules, "carryHold", 1, 50,
@@ -66,7 +68,7 @@ internal sealed class TeammateCarryPage : VisualElement
         var refreshHeight = AddSlider(rules, "carryHeight", 1, 200,
             () => RoomStateSync.Read(height) is float value ? RoundTenths(value, 1, 200) : null,
             value => height.Value = value / 10f, value => Unit("carryMeters", value / 10m));
-        var ruleHint = AddHint(general, "carryHostSync");
+        var ruleHint = AddHint(rules, "midRunHostOnly");
 
         var shortcuts = Section("settingsShortcuts");
         MakeControlRow(shortcuts, text["carrySingle"], first: true).Add(MakeLabel("E", BodyText, Ink));
@@ -80,21 +82,24 @@ internal sealed class TeammateCarryPage : VisualElement
         schedule.Execute(Refresh).Every(500);
         Refresh();
 
-        bool CanEditRules() => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+        bool CanEditRules() => !RoomStateSync.IsGuest;
 
         void Refresh()
         {
             bool canEditRules = CanEditRules();
             SetCheckboxValue(toggle, enabled.Value);
-            SetControlEnabled(toggle, RoomControls.CurrentRoom == null);
+            bool canToggle = !enabled.Value || RoomControls.CurrentRoom == null;
+            SetControlEnabled(toggle, canToggle);
+            enableHint.text = text[enabled.Value && !carryInitialized ? "carryRestartRequired"
+                : !canToggle ? "carryDisableInMenu" : "carryEnableHint"];
             rules.SetEnabled(canEditRules);
-            posePicker.SetValueWithoutNotify(RoomStateSync.Read(pose) is { } currentPose
-                ? PoseCaption(currentPose.ToString()) : "—");
+            var currentPose = RoomStateSync.Read(pose);
+            posePicker.SetValueWithoutNotify(currentPose != null ? PoseCaption(currentPose.ToString()) : "—");
             refreshHold();
             refreshCapacity();
             refreshHeight();
-            ruleHint.text = text[canEditRules ? "carryHostSync"
-                : RoomStateSync.Read(pose) == null ? "roomSettingsPending" : "midRunHostOnly"];
+            ruleHint.style.display = canEditRules ? DisplayStyle.None : DisplayStyle.Flex;
+            ruleHint.text = text[currentPose == null ? "roomSettingsPending" : "midRunHostOnly"];
         }
 
         string PoseCaption(string name) => name switch

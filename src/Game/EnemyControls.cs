@@ -19,6 +19,14 @@ internal static class EnemyControls
     private static readonly MethodInfo? Death = AccessTools.DeclaredMethod(typeof(EnemyHealth), "Death", new[] { typeof(Vector3) });
     private static readonly ConditionalWeakTable<EnemyHealth, object> Protected = new();
     private static readonly ConditionalWeakTable<EnemyParent, object> MenuKills = new();
+    private static readonly FieldInfo? Body = AccessTools.Field(typeof(EnemyParent), "Enemy");
+    private static readonly FieldInfo? StunState = AccessTools.Field(typeof(Enemy), "StateStunned");
+    private static readonly FieldInfo? Navigation = AccessTools.Field(typeof(Enemy), "NavMeshAgent");
+    private static readonly FieldInfo? NavigationStopTimer = AccessTools.Field(typeof(EnemyNavMeshAgent), "StopTimer");
+    private static readonly Dictionary<Enemy, (EnemyParent Parent, EnemyHealth? Health)> Frozen = new();
+    private const float FreezeDuration = 1.25f;
+    private static float nextFreezeRefresh;
+    private static bool freezeAvailable;
 
     internal static ConfigEntry<int>? SpawnMultiplier { get; set; }
     internal static bool ProtectionAvailable { get; private set; }
@@ -26,6 +34,88 @@ internal static class EnemyControls
     internal static bool CanConfigure => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
         && (!GameManager.Multiplayer() || PhotonNetwork.InRoom);
     internal static bool CanKillInLevel => CanConfigure && RoundControls.CanGoToShop;
+
+    internal static void InstallFreeze(Harmony harmony)
+    {
+        harmony.PatchAll(typeof(FrozenDamage));
+        harmony.PatchAll(typeof(ForgetOnDespawn));
+        freezeAvailable = Body != null && StunState != null && Navigation != null && NavigationStopTimer != null;
+    }
+
+    internal static bool CanFreeze(EnemyParent? parent, Enemy? enemy, EnemyHealth? health)
+        => freezeAvailable && parent && parent.isActiveAndEnabled && EnemyHealthSync.IsSpawned(parent)
+            && enemy && enemy.isActiveAndEnabled && !IsDyingOrDead(health)
+            && (!GameManager.Multiplayer() || enemy.photonView && enemy.photonView.ViewID > 0);
+
+    internal static bool IsFrozen(Enemy? enemy) => enemy && Frozen.ContainsKey(enemy);
+
+    internal static bool SetFrozen(EnemyParent? parent, Enemy? enemy, EnemyHealth? health, bool enabled)
+    {
+        if (!CanKillInLevel || !CanFreeze(parent, enemy, health))
+            return false;
+        if (!enabled)
+            return Frozen.Remove(enemy!);
+        HoldFrozen(parent!, enemy!);
+        Frozen[enemy!] = (parent!, health);
+        return true;
+    }
+
+    internal static void RefreshFreezes(float now)
+    {
+        if (Frozen.Count == 0)
+            return;
+        if (!CanKillInLevel)
+        {
+            ResetFreezes();
+            return;
+        }
+        if (now < nextFreezeRefresh)
+            return;
+        nextFreezeRefresh = now + 0.75f;
+        foreach (var entry in Frozen.ToArray())
+        {
+            var (parent, health) = entry.Value;
+            if (CanFreeze(parent, entry.Key, health))
+                HoldFrozen(parent, entry.Key);
+            else
+                Frozen.Remove(entry.Key);
+        }
+    }
+
+    internal static void ResetFreezes()
+    {
+        Frozen.Clear();
+        nextFreezeRefresh = 0f;
+    }
+
+    private static void HoldFrozen(EnemyParent parent, Enemy enemy)
+    {
+        // Use expiring game timers so a reload or host change cannot leave an enemy frozen.
+        if (enemy.FreezeTimer < FreezeDuration)
+            enemy.Freeze(FreezeDuration);
+        if (StunState!.GetValue(enemy) is EnemyStateStunned stunned && stunned)
+            stunned.Set(FreezeDuration);
+        if (Navigation!.GetValue(enemy) is EnemyNavMeshAgent navigation && navigation
+            && NavigationStopTimer!.GetValue(navigation) is float stop && stop < FreezeDuration)
+            navigation.Stop(FreezeDuration);
+        parent.SpawnedTimerPause(FreezeDuration);
+    }
+
+    [HarmonyPatch(typeof(HurtCollider), "CanHit")]
+    private static class FrozenDamage
+    {
+        private static bool Prefix(HurtCollider __instance) => !IsFrozen(__instance.enemyHost);
+    }
+
+    [HarmonyPatch(typeof(EnemyParent), nameof(EnemyParent.Despawn))]
+    private static class ForgetOnDespawn
+    {
+        private static void Prefix(EnemyParent __instance)
+        {
+            if (Frozen.Count > 0 && Body?.GetValue(__instance) is Enemy enemy && enemy)
+                Frozen.Remove(enemy);
+        }
+    }
 
     internal static bool IsDyingOrDead(EnemyHealth? health) => health
         && (Dying?.GetValue(health) is true || Dead?.GetValue(health) is true);

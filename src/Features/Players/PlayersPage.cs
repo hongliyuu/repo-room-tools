@@ -247,7 +247,7 @@ internal sealed class PlayersPage : VisualElement
                 string result = this.movePlayer(player, action);
                 notify(text[result], result == "playerMoveSent");
             });
-            button.tooltip = text["playerMoveRequiresHost"];
+            button.tooltip = text[action == PlayerRoster.Move.ToTruck ? "playerMoveTruckHint" : "playerMoveRequiresHost"];
             return (action, button);
         }
 

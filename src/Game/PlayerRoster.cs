@@ -15,6 +15,7 @@ internal static class PlayerRoster
     private static readonly FieldInfo? DeadSet = AccessTools.Field(typeof(PlayerAvatar), "deadSet");
     private static readonly FieldInfo? Disabled = AccessTools.Field(typeof(PlayerAvatar), "isDisabled");
     private static readonly FieldInfo? DeathHead = AccessTools.Field(typeof(PlayerAvatar), "playerDeathHead");
+    private static readonly FieldInfo? DeathHeadObject = AccessTools.Field(typeof(PlayerDeathHead), "physGrabObject");
     private static readonly FieldInfo? HeadSeen = AccessTools.Field(typeof(PlayerDeathHead), "serverSeen");
     private static readonly FieldInfo? HeadAppearance = AccessTools.Field(typeof(PlayerDeathHead), "triggeredTimer");
     private static readonly FieldInfo? PlayerPing = AccessTools.Field(typeof(PlayerAvatar), "playerPing");
@@ -28,6 +29,8 @@ internal static class PlayerRoster
     private static readonly FieldInfo? IsTumbling = AccessTools.Field(typeof(PlayerAvatar), "isTumbling");
     private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
     private static readonly FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
+    private static readonly MethodInfo? ClearVehicleSeat = AccessTools.DeclaredMethod(typeof(ItemVehicle), "ClearSeat",
+        new[] { typeof(int) });
     internal enum Move { ToPlayer, BringPlayer, ToTruck }
 
     internal sealed class TeamTruckLanding
@@ -136,8 +139,18 @@ internal static class PlayerRoster
 
     internal static bool CanReturnToTruck(PlayerSummary selected) =>
         TryGetMoveActors(selected, Move.ToTruck, out var mover, out _)
-        && (!SemiFunc.GetRoomVolumeAtPosition(mover.transform.position + Vector3.up * 0.5f, out var room, out _)
+        && (!SemiFunc.GetRoomVolumeAtPosition(TruckMovePosition(mover) + Vector3.up * 0.5f, out var room, out _)
             || !room || !room.Truck);
+
+    private static Vector3 TruckMovePosition(PlayerAvatar avatar)
+    {
+        var head = GetDeathHead(avatar);
+        if (DeadSet?.GetValue(avatar) is true && head)
+            return head!.transform.position;
+        if (IsTumbling?.GetValue(avatar) is true && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble)
+            return tumble.transform.position;
+        return avatar.transform.position;
+    }
 
     internal static bool CanMoveLocalPlayer => CanReposition(SemiFunc.PlayerAvatarLocal());
 
@@ -210,14 +223,20 @@ internal static class PlayerRoster
         var players = SemiFunc.PlayerGetAll();
         if (action == Move.ToTruck)
         {
+            PhysGrabObject? headObject = null;
+            if (DeadSet?.GetValue(mover) is true)
+            {
+                var head = GetDeathHead(mover);
+                headObject = head ? DeathHeadObject?.GetValue(head) as PhysGrabObject : null;
+                if (!headObject)
+                    return "playerActionUnavailable";
+            }
             var destinations = teamLanding ?? new TeamTruckLanding(anchor.position);
             foreach (var (candidate, volume) in destinations.Candidates)
             {
                 if (!volume || !TryLand(candidate, out var feet, volume))
                     continue;
-                MoveAvatar(mover, feet, rotation, moveTumble: false);
-                destinations.Reserved.Add(feet);
-                return "playerMoveSent";
+                return LandInTruck(feet);
             }
 
             foreach (var candidate in SceneSpawning.NearbyCandidates(anchor.position, rotation, 0.8f, 2.6f)
@@ -225,7 +244,27 @@ internal static class PlayerRoster
             {
                 if (!TryLand(candidate, out var feet))
                     continue;
-                MoveAvatar(mover, feet, rotation, moveTumble: false);
+                return LandInTruck(feet);
+            }
+
+            string LandInTruck(Vector3 feet)
+            {
+                if (headObject)
+                    headObject!.Teleport(feet + Vector3.up * 0.25f, rotation);
+                else
+                {
+                    var vehicle = ItemVehicle.GetVehicleForPlayer(mover);
+                    if (vehicle)
+                    {
+                        int seat = Array.FindIndex(vehicle.seats, entry => entry.seatedPlayer == mover);
+                        if (seat < 0 || ClearVehicleSeat == null)
+                            return "playerActionUnavailable";
+                        ClearVehicleSeat.Invoke(vehicle, new object[] { seat });
+                        if (mover.physGrabber && vehicle.TryGetComponent<PhotonView>(out var view) && view.ViewID > 0)
+                            mover.physGrabber.OverrideGrabRelease(view.ViewID, 0.5f);
+                    }
+                    MoveAvatar(mover, feet, rotation, moveTumble: IsTumbling?.GetValue(mover) is true);
+                }
                 destinations.Reserved.Add(feet);
                 return "playerMoveSent";
             }
@@ -295,7 +334,7 @@ internal static class PlayerRoster
             || !LevelGenerator.Instance || !LevelGenerator.Instance.Generated)
             return false;
         var target = ResolveAvatar(selected);
-        if (!CanReposition(target))
+        if (!target)
             return false;
         if (action == Move.ToTruck)
         {
@@ -307,7 +346,7 @@ internal static class PlayerRoster
             return true;
         }
         var local = SemiFunc.PlayerAvatarLocal();
-        if (local == target || !CanReposition(local))
+        if (local == target || !CanReposition(local) || !CanReposition(target))
             return false;
         mover = action == Move.ToPlayer ? local : target!;
         anchor = (action == Move.ToPlayer ? target! : local).transform;

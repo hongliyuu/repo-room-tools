@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection.Emit;
 using BepInEx.Configuration;
 using ExitGames.Client.Photon;
 using HarmonyLib;
@@ -25,9 +24,9 @@ internal sealed class ShopDrawRules
         UltraRare = (int)SemiFunc.Rarity.UltraRare
     }
 
-    internal const int MaximumCost = 100;
-    private const string PendingKey = "hongliyuu.roomtools.shopDraw.2";
-    private const string Protocol = "hongliyuu.roomtools.shopDraw.1";
+    internal const int MaximumQuantity = 100;
+    private const int TeamFundsPrice = 1;
+    private const string Protocol = "hongliyuu.roomtools.shopDraw.2";
     private const byte EventCode = 175;
     private const byte Policy = 1;
     private const byte Request = 2;
@@ -36,40 +35,33 @@ internal sealed class ShopDrawRules
     private const float RequestTimeout = 4f;
     private static readonly AccessTools.FieldRef<MetaManager, List<int>> Tokens =
         AccessTools.FieldRefAccess<MetaManager, List<int>>("cosmeticTokens");
+    private static readonly AccessTools.FieldRef<MetaManager, List<int>> Unlocks =
+        AccessTools.FieldRefAccess<MetaManager, List<int>>("cosmeticUnlocks");
     private static readonly AccessTools.FieldRef<CosmeticShopMachine, InfoTextTrigger> Trigger =
         AccessTools.FieldRefAccess<CosmeticShopMachine, InfoTextTrigger>("infoTextTrigger");
     private static readonly AccessTools.FieldRef<CosmeticShopMachine, CosmeticShopMachine.State> State =
         AccessTools.FieldRefAccess<CosmeticShopMachine, CosmeticShopMachine.State>("stateCurrent");
-    private static readonly AccessTools.FieldRef<CosmeticShopMachine, PlayerAvatar> InteractingPlayer =
-        AccessTools.FieldRefAccess<CosmeticShopMachine, PlayerAvatar>("interactingPlayer");
     private static readonly AccessTools.FieldRef<InfoTextTrigger, bool> TriggerActive =
         AccessTools.FieldRefAccess<InfoTextTrigger, bool>("active");
-    private static readonly Action<CosmeticShopMachine, PlayerAvatar, int> StartDraw =
-        AccessTools.MethodDelegate<Action<CosmeticShopMachine, PlayerAvatar, int>>(
-            AccessTools.DeclaredMethod(typeof(CosmeticShopMachine), "InteractSet"));
+    private static readonly Func<MetaManager, SemiFunc.Rarity, bool, List<int>> GetLockedCosmetics =
+        AccessTools.MethodDelegate<Func<MetaManager, SemiFunc.Rarity, bool, List<int>>>(
+            AccessTools.DeclaredMethod(typeof(MetaManager), "GetPossibleCosmetics"));
 
     private static ShopDrawRules? instance;
-    // The machine can finish the same draw after a Script Engine reload.
-    private static (CosmeticShopMachine Machine, PlayerAvatar Player, int Rarity, int TokenCost, int Funds, CosmeticAsset? Candidate)? Pending
-    {
-        get => AppDomain.CurrentDomain.GetData(PendingKey) is ValueTuple<CosmeticShopMachine, PlayerAvatar, int, int, int, CosmeticAsset> value
-            && value.Item1 ? value : null;
-        set => AppDomain.CurrentDomain.SetData(PendingKey, value);
-    }
-
     private readonly Func<UiText> getText;
     private readonly Action<string, bool> notify;
     private readonly Func<bool> acceptsInput;
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
-    private (Room Room, int Host, float Expires)? remotePolicy;
-    private (Room Room, int Host, CosmeticShopMachine Machine, CosmeticAsset Candidate, int Id, float Expires)? request;
+    private (Room Room, int Host, int Quantity, float Expires)? remotePolicy;
+    private (Room Room, int Host, CosmeticShopMachine Machine, int Id, float Expires)? request;
     private Room? publishedRoom;
-    private bool publishedUnlimited;
+    private int publishedQuantity;
     private float nextPublish;
-    private int nextRequest;
+    private int nextRequest = Guid.NewGuid().GetHashCode();
+
     internal ConfigEntry<Currency> Payment { get; }
     internal ConfigEntry<TokenType> Token { get; }
-    internal ConfigEntry<int> Cost { get; }
+    internal ConfigEntry<int> Quantity { get; }
     internal ConfigEntry<bool> Unlimited { get; }
 
     internal ShopDrawRules(ConfigFile config, Func<UiText> getText, Action<string, bool> notify, Func<bool> acceptsInput)
@@ -78,10 +70,10 @@ internal sealed class ShopDrawRules
         this.notify = notify;
         this.acceptsInput = acceptsInput;
         Payment = config.Bind("ShopDraw", "Currency", Currency.Tokens, "Currency for the host's cosmetic draws.");
-        Token = config.Bind("ShopDraw", "TokenType", TokenType.Latest, "Rarity of the cosmetic tokens to spend per draw.");
-        Cost = config.Bind("ShopDraw", "Cost", 1, new ConfigDescription("Tokens or thousands of team currency per draw.",
-            new AcceptableValueRange<int>(1, MaximumCost)));
-        Unlimited = config.Bind("ShopDraw", "Unlimited", false, "Allow free draws from the common cosmetic pool.");
+        Token = config.Bind("ShopDraw", "TokenType", TokenType.Latest, "Rarity of the cosmetic token to spend per interaction.");
+        Quantity = config.Bind("ShopDraw", "Quantity", 1, new ConfigDescription("Number of cosmetics awarded per interaction.",
+            new AcceptableValueRange<int>(1, MaximumQuantity)));
+        Unlimited = config.Bind("ShopDraw", "Unlimited", false, "Allow free draws at the cosmetic machine.");
     }
 
     internal void Install(Harmony harmony)
@@ -97,21 +89,19 @@ internal sealed class ShopDrawRules
         instance = null;
     }
 
-    internal bool CanConfigure => instance == this && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    internal bool CanConfigure => instance == this && !RoomStateSync.IsGuest;
 
-    internal bool UnlimitedForLocal => CanConfigure ? Unlimited.Value
-        : remotePolicy is { } policy && policy.Room == RoomControls.CurrentRoom
-            && policy.Room.MasterClientId == policy.Host && Time.unscaledTime < policy.Expires;
+    private int SharedFreeQuantity => remotePolicy is { } policy && policy.Room == RoomControls.CurrentRoom
+        && policy.Room.MasterClientId == policy.Host && Time.unscaledTime < policy.Expires ? policy.Quantity : 0;
 
-    private static ShopDrawRules? Active => instance is { } rules
-        && GameManager.instance && SemiFunc.RunIsShop() && MetaManager.instance
-        && (rules.UnlimitedForLocal || (SemiFunc.IsMasterClientOrSingleplayer()
-            && (rules.Payment.Value != Currency.Tokens || rules.Cost.Value != 1 || rules.Token.Value != TokenType.Latest)))
-        ? rules : null;
+    internal bool UnlimitedForLocal => CanConfigure ? Unlimited.Value : SharedFreeQuantity > 0;
 
-    internal string Price(UiText text) => UnlimitedForLocal ? text["shopDrawFree"]
-        : !CanConfigure ? text.Format("shopDrawTokenCost", 1)
-        : text.Format(Payment.Value == Currency.Tokens ? "shopDrawTokenCost" : "shopBalanceAmount", Cost.Value);
+    private static bool InShop => GameManager.instance && RunManager.instance && SemiFunc.RunIsShop()
+        && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main && MetaManager.instance;
+
+    private static ShopDrawRules? Active => instance is { } rules && InShop && (rules.UnlimitedForLocal
+        || (rules.CanConfigure && (rules.Payment.Value != Currency.Tokens
+            || rules.Quantity.Value != 1 || rules.Token.Value != TokenType.Latest))) ? rules : null;
 
     internal static string TokenName(UiText text, TokenType token) => text[token switch
     {
@@ -126,24 +116,32 @@ internal sealed class ShopDrawRules
     {
         if (instance != this)
             return;
+
         float now = Time.unscaledTime;
-        if (request is { } waiting && (now >= waiting.Expires || waiting.Room != RoomControls.CurrentRoom
-            || waiting.Host != waiting.Room.MasterClientId || !waiting.Machine))
-            request = null;
+        if (request is { } waiting)
+        {
+            if (waiting.Room != RoomControls.CurrentRoom || waiting.Host != waiting.Room.MasterClientId || !waiting.Machine)
+                request = null;
+            else if (now >= waiting.Expires)
+            {
+                request = null;
+                notify(getText()["shopDrawNotApproved"], false);
+            }
+        }
 
         var room = RoomControls.HostRoom;
-        bool enabled = Unlimited.Value;
         if (room == null)
         {
             publishedRoom = null;
             return;
         }
-        if (room == publishedRoom && enabled == publishedUnlimited && (!enabled || now < nextPublish))
+        int freeQuantity = Unlimited.Value ? Quantity.Value : 0;
+        if (room == publishedRoom && freeQuantity == publishedQuantity && (freeQuantity == 0 || now < nextPublish))
             return;
-        if (Send(new object[] { Protocol, Policy, enabled }, new RaiseEventOptions { Receivers = ReceiverGroup.Others }))
+        if (Send(new object[] { Protocol, Policy, freeQuantity }, new RaiseEventOptions { Receivers = ReceiverGroup.Others }))
         {
             publishedRoom = room;
-            publishedUnlimited = enabled;
+            publishedQuantity = freeQuantity;
             nextPublish = now + PolicyInterval;
         }
     }
@@ -159,73 +157,75 @@ internal sealed class ShopDrawRules
             || room.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false })
             return;
 
-        if (kind == Policy && message.Length == 3 && message[2] is bool enabled && data.Sender == room.MasterClientId)
+        if (kind == Policy && message.Length == 3 && data.Sender == room.MasterClientId
+            && message[2] is int quantity && quantity is >= 0 and <= MaximumQuantity)
         {
-            remotePolicy = enabled ? (room, data.Sender, Time.unscaledTime + PolicyInterval * 3f) : null;
+            remotePolicy = quantity > 0 ? (room, data.Sender, quantity, Time.unscaledTime + PolicyInterval * 3f) : null;
             return;
         }
-        if (message.Length != 4 || message[2] is not int viewId || viewId <= 0 || message[3] is not int id
-            || CosmeticShopMachine.instance is not { } machine || !machine
-            || !machine.TryGetComponent<PhotonView>(out var view) || view.ViewID != viewId)
+
+        var machine = CosmeticShopMachine.instance;
+        if (!InShop || !machine || !machine.TryGetComponent<PhotonView>(out var view)
+            || message.Length < 4 || message[2] is not int viewId || viewId <= 0 || view.ViewID != viewId
+            || message[3] is not int id)
             return;
 
-        if (kind == Request && room == RoomControls.HostRoom)
+        if (kind == Request && message.Length == 4 && room == RoomControls.HostRoom)
             AcceptFreeDraw(machine, data.Sender, viewId, id);
-        else if (kind == Approval && data.Sender == room.MasterClientId && SemiFunc.RunIsShop()
-            && SemiFunc.PlayerGetLocal() is { } player && player
-            && (State(machine) == CosmeticShopMachine.State.Idle
-                || (State(machine) == CosmeticShopMachine.State.Interact && InteractingPlayer(machine) == player)))
+        else if (kind == Approval && message.Length == 5 && data.Sender == room.MasterClientId
+            && message[4] is int approved && approved is >= 1 and <= MaximumQuantity
+            && request is { } waiting && waiting.Room == room && waiting.Host == data.Sender
+            && waiting.Machine == machine && waiting.Id == id && Time.unscaledTime < waiting.Expires)
         {
-            // Keep approved draws free even if the local request timed out or was reset by a reload.
-            var candidate = request is { } waiting && waiting.Id == id && waiting.Room == room
-                && waiting.Host == data.Sender && waiting.Machine == machine ? waiting.Candidate : null;
             request = null;
-            Pending = (machine, player, (int)SemiFunc.Rarity.Common, 0, 0, candidate);
+            if (PlayerController.instance && PlayerRoster.GetLife(SemiFunc.PlayerGetLocal()) == PlayerLife.Alive)
+                AwardDraw(approved, free: true);
         }
     }
 
     private void AcceptFreeDraw(CosmeticShopMachine machine, int actor, int viewId, int id)
     {
-        if (!Unlimited.Value || !RoundControls.CanSetShopCurrency || State(machine) != CosmeticShopMachine.State.Idle)
+        if (!Unlimited.Value || State(machine) != CosmeticShopMachine.State.Idle)
             return;
         var trigger = Trigger(machine);
         if (!trigger || trigger.maxDistance <= 0f)
             return;
-        float reach = trigger.maxDistance + 0.75f;
+        var collider = trigger.GetComponent<Collider>();
+        float reach = trigger.maxDistance + 1.5f;
         foreach (var player in SemiFunc.PlayerGetList())
         {
             if (!player || !player.photonView || player.photonView.OwnerActorNr != actor
-                || PlayerRoster.GetLife(player) != PlayerLife.Alive
-                || (player.transform.position - trigger.transform.position).sqrMagnitude > reach * reach)
+                || PlayerRoster.GetLife(player) != PlayerLife.Alive)
                 continue;
-            if (!Send(new object[] { Protocol, Approval, viewId, id }, new RaiseEventOptions { TargetActors = new[] { actor } }))
-                return;
-            BeginDraw(machine, player, (int)SemiFunc.Rarity.Common, 0, 0, null);
+            var position = player.transform.position;
+            var nearest = collider && collider.enabled ? collider.ClosestPoint(position) : trigger.transform.position;
+            if ((position - nearest).sqrMagnitude <= reach * reach)
+                Send(new object[] { Protocol, Approval, viewId, id, Quantity.Value },
+                    new RaiseEventOptions { TargetActors = new[] { actor } });
             return;
         }
     }
 
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "Interact")]
-    private static bool OverrideInteraction(CosmeticShopMachine __instance)
-    {
-        if (Active is not { } rules)
-            return true;
-        rules.TryStart(__instance);
-        return false;
-    }
-
-    [HarmonyPostfix]
     [HarmonyPatch(typeof(CosmeticShopMachine), "StateIdle")]
-    private static void InteractWithNoTokens(CosmeticShopMachine __instance, InfoTextTrigger ___infoTextTrigger,
-        ref float ___stateTimer)
+    private static bool TryCustomInteraction(CosmeticShopMachine __instance, ref float ___stateTimer, bool ___stateImpulse)
     {
-        if (Active is not { } rules || Tokens(MetaManager.instance).Count != 0 || ___stateTimer > 0f
-            || !___infoTextTrigger || !TriggerActive(___infoTextTrigger) || !rules.acceptsInput()
-            || !SemiFunc.InputDown(InputKey.Interact))
-            return;
+        if (Active is not { } rules || ___stateImpulse)
+            return true;
+
+        ___stateTimer -= Time.deltaTime;
+        var trigger = Trigger(__instance);
+        if (___stateTimer > 0f || !trigger || !TriggerActive(trigger) || !rules.acceptsInput()
+            || !SemiFunc.InputDown(InputKey.Interact) || !PlayerController.instance
+            || PlayerRoster.GetLife(SemiFunc.PlayerGetLocal()) != PlayerLife.Alive)
+            return false;
+
         ___stateTimer = 1f;
-        rules.TryStart(__instance);
+        if (RoomStateSync.IsGuest)
+            rules.RequestFreeDraw(__instance);
+        else
+            rules.AwardDraw(rules.Quantity.Value, rules.Unlimited.Value);
+        return false;
     }
 
     [HarmonyPrefix]
@@ -244,13 +244,16 @@ internal sealed class ShopDrawRules
         if (!TriggerActive(__instance) || !machine || Trigger(machine) != __instance
             || State(machine) != CosmeticShopMachine.State.Idle || Active is not { } rules)
             return;
+
         __state = (___infoTextLocalized, ___localizedAssetFetched);
         var text = rules.getText();
-        string price = rules.Price(text);
-        if (rules.CanConfigure && !rules.UnlimitedForLocal && rules.Payment.Value == Currency.Tokens
-            && rules.Token.Value != TokenType.Latest)
+        string price = rules.UnlimitedForLocal ? text["shopDrawFree"]
+            : rules.Payment.Value == Currency.TeamFunds ? text.Format("shopBalanceAmount", TeamFundsPrice)
+            : text.Format("shopDrawTokenCost", 1);
+        if (!rules.UnlimitedForLocal && rules.Payment.Value == Currency.Tokens && rules.Token.Value != TokenType.Latest)
             price = text.Format("shopDrawTypedPrice", price, TokenName(text, rules.Token.Value));
-        ___infoTextLocalized = text.Format("shopDrawPrompt", price);
+        int quantity = rules.CanConfigure ? rules.Quantity.Value : rules.SharedFreeQuantity;
+        ___infoTextLocalized = text.Format("shopDrawPrompt", price, quantity);
         ___localizedAssetFetched = true;
         ___inputDisplayReplaceTagsFetched = false;
     }
@@ -265,200 +268,79 @@ internal sealed class ShopDrawRules
                 (original.Text, original.Localized, false);
     }
 
-    private void TryStart(CosmeticShopMachine machine)
+    private void RequestFreeDraw(CosmeticShopMachine machine)
     {
-        var player = SemiFunc.PlayerGetLocal();
-        if (!acceptsInput() || PlayerRoster.GetLife(player) != PlayerLife.Alive
-            || State(machine) != CosmeticShopMachine.State.Idle)
+        if (request != null || RoomControls.CurrentRoom is not { } room
+            || !machine.TryGetComponent<PhotonView>(out var view) || view.ViewID <= 0)
             return;
-
-        if (RoomControls.CurrentRoom is { } room && room != RoomControls.HostRoom)
-        {
-            RequestFreeDraw(machine, room);
-            return;
-        }
-        if (!RoundControls.CanSetShopCurrency)
-            return;
-
-        var meta = MetaManager.instance;
-        var tokens = Tokens(meta);
-        bool payTokens = !Unlimited.Value && Payment.Value == Currency.Tokens;
-        int tokenCost = payTokens ? Cost.Value : 0;
-        int funds = !Unlimited.Value && Payment.Value == Currency.TeamFunds ? Cost.Value : 0;
-        int rarity = payTokens ? ResolveTokenRarity(Token.Value, tokens) : (int)SemiFunc.Rarity.Common;
-        if ((tokenCost > 0 && CountTokens(tokens, rarity) < tokenCost)
-            || (funds > 0 && funds > SemiFunc.StatGetRunCurrency()))
-        {
-            notify(getText()["shopDrawInsufficient"], false);
-            return;
-        }
-        var candidate = payTokens ? null : meta.CosmeticLockedGet(SemiFunc.Rarity.Common);
-        if (!payTokens && !candidate)
-        {
-            notify(getText()["shopDrawPoolEmpty"], false);
-            return;
-        }
-
-        BeginDraw(machine, player, rarity, tokenCost, funds, candidate);
-    }
-
-    private void RequestFreeDraw(CosmeticShopMachine machine, Room room)
-    {
-        if (!UnlimitedForLocal || !machine.TryGetComponent<PhotonView>(out var view) || view.ViewID <= 0)
-            return;
-        if (request is { } waiting && waiting.Machine == machine && waiting.Room == room
-            && waiting.Host == room.MasterClientId && Time.unscaledTime < waiting.Expires)
-            return;
-
-        var candidate = MetaManager.instance.CosmeticLockedGet(SemiFunc.Rarity.Common);
-        if (!candidate)
-        {
-            notify(getText()["shopDrawPoolEmpty"], false);
-            return;
-        }
         int id = unchecked(++nextRequest);
         int host = room.MasterClientId;
         if (Send(new object[] { Protocol, Request, view.ViewID, id }, new RaiseEventOptions { TargetActors = new[] { host } }))
-            request = (room, host, machine, candidate, id, Time.unscaledTime + RequestTimeout);
+            request = (room, host, machine, id, Time.unscaledTime + RequestTimeout);
     }
 
-    private static void BeginDraw(CosmeticShopMachine machine, PlayerAvatar player, int rarity, int tokenCost, int funds,
-        CosmeticAsset? candidate)
+    private void AwardDraw(int quantity, bool free)
     {
-        Pending = (machine, player, rarity, tokenCost, funds, candidate);
-        try
-        {
-            StartDraw(machine, player, rarity);
-        }
-        finally
-        {
-            if (State(machine) == CosmeticShopMachine.State.Idle)
-                Pending = null;
-        }
-    }
-
-    [HarmonyTranspiler]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "StateFetchReward")]
-    private static IEnumerable<CodeInstruction> KeepSelectedCandidate(IEnumerable<CodeInstruction> instructions)
-    {
-        var original = AccessTools.DeclaredMethod(typeof(MetaManager), nameof(MetaManager.CosmeticLockedGet));
-        var replacement = AccessTools.DeclaredMethod(typeof(ShopDrawRules), nameof(SelectCandidate));
-        foreach (var instruction in instructions)
-        {
-            if (!instruction.Calls(original))
-            {
-                yield return instruction;
-                continue;
-            }
-            var call = new CodeInstruction(OpCodes.Call, replacement);
-            instruction.opcode = OpCodes.Ldarg_0;
-            instruction.operand = null;
-            yield return instruction;
-            yield return call;
-        }
-    }
-
-    private static CosmeticAsset? SelectCandidate(MetaManager meta, SemiFunc.Rarity rarity, CosmeticShopMachine machine) =>
-        Pending is { } draw && draw.Machine == machine && draw.Candidate ? draw.Candidate : meta.CosmeticLockedGet(rarity);
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "RewardSet")]
-    private static bool SettleDraw(CosmeticShopMachine __instance, PlayerAvatar ___interactingPlayer,
-        CosmeticAsset ___interactingCosmeticAsset)
-    {
-        if (Pending is not { } draw || draw.Machine != __instance || draw.Player != ___interactingPlayer
-            || ___interactingPlayer != SemiFunc.PlayerGetLocal())
-            return true;
+        var text = getText();
         var meta = MetaManager.instance;
         var tokens = Tokens(meta);
-        var rules = instance;
-        bool cosmeticReward = State(__instance) == CosmeticShopMachine.State.RewardCosmeticIntro
-            && ___interactingCosmeticAsset && (int)___interactingCosmeticAsset.rarity == draw.Rarity;
-        if (draw.TokenCost == 0 && !cosmeticReward)
-            return false;
-        Pending = null;
-        if (CountTokens(tokens, draw.Rarity) < draw.TokenCost
-            || (draw.Funds > 0 && !TryDebitFunds(draw.Funds)))
+        bool payTokens = !free && Payment.Value == Currency.Tokens;
+        int tokenIndex = -1;
+        if (payTokens)
+            tokenIndex = Token.Value == TokenType.Latest ? tokens.Count - 1 : tokens.LastIndexOf((int)Token.Value);
+        if (payTokens && tokenIndex < 0)
         {
-            rules?.notify(rules.getText()["shopDrawInsufficient"], false);
-            return false;
+            notify(text["shopDrawInsufficient"], false);
+            return;
         }
 
-        for (int index = tokens.Count - 1, remaining = draw.TokenCost; index >= 0 && remaining > 0; index--)
+        bool workInProgress = GameManager.instance.IsWIPActive(DebugCommandHandler.WIPTypes.Cosmetic);
+        var rewards = new HashSet<int>();
+        if (payTokens)
+            AddRewards((SemiFunc.Rarity)tokens[tokenIndex]);
+        else
         {
-            if (tokens[index] != draw.Rarity)
-                continue;
-            tokens.RemoveAt(index);
-            remaining--;
+            for (int rarity = (int)SemiFunc.Rarity.Common; rarity <= (int)SemiFunc.Rarity.UltraRare && rewards.Count < quantity; rarity++)
+                AddRewards((SemiFunc.Rarity)rarity);
         }
-        // Unlock saves the metadata itself. Currency rewards still need to save the consumed tokens.
-        bool savedUnlock = cosmeticReward && meta.CosmeticUnlock(___interactingCosmeticAsset);
-        if (draw.TokenCost > 0 && !savedUnlock)
-            meta.Save();
-        if (CosmeticTokenUI.instance)
+        if (rewards.Count == 0)
+        {
+            notify(text["shopDrawPoolEmpty"], false);
+            return;
+        }
+
+        if (!free && !payTokens)
+        {
+            if (!RoundControls.CanSetShopCurrency)
+            {
+                notify(text["shopDrawBalanceUnavailable"], false);
+                return;
+            }
+            int balance = SemiFunc.StatGetRunCurrency();
+            if (balance < TeamFundsPrice || !RoundControls.TrySetShopCurrency(balance - TeamFundsPrice))
+            {
+                notify(text["shopDrawInsufficient"], false);
+                return;
+            }
+        }
+        if (payTokens)
+            tokens.RemoveAt(tokenIndex);
+
+        // CosmeticUnlock adds an asset index and saves. Save the batch once.
+        Unlocks(meta).AddRange(rewards);
+        meta.Save();
+        if (payTokens && CosmeticTokenUI.instance)
             CosmeticTokenUI.instance.Setup();
-        return false;
-    }
+        notify(text.Format("shopDrawAwarded", rewards.Count), true);
 
-    [HarmonyTranspiler]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "StateRewardCurrency")]
-    private static IEnumerable<CodeInstruction> GuardTokenCashback(IEnumerable<CodeInstruction> instructions)
-    {
-        var original = AccessTools.DeclaredMethod(typeof(SemiFunc), nameof(SemiFunc.StatSetRunCurrency));
-        var replacement = AccessTools.DeclaredMethod(typeof(ShopDrawRules), nameof(SetCurrencyReward));
-        return instructions.MethodReplacer(original, replacement);
-    }
-
-    private static int SetCurrencyReward(int balance)
-    {
-        var machine = CosmeticShopMachine.instance;
-        return machine && Pending is { TokenCost: 0 } draw && draw.Machine == machine
-            && draw.Player && draw.Player == InteractingPlayer(machine)
-            ? SemiFunc.StatGetRunCurrency() : SemiFunc.StatSetRunCurrency(balance);
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "RewardFetchClientRPC")]
-    private static bool CheckRemoteDrawOwner(CosmeticShopMachine __instance, ref int __0, PhotonMessageInfo __1)
-    {
-        if (RoomControls.HostRoom == null || Pending is not { TokenCost: 0, Funds: 0 } draw
-            || draw.Machine != __instance || !draw.Player || draw.Player != InteractingPlayer(__instance))
-            return true;
-        if (!draw.Player.photonView || __1.Sender != draw.Player.photonView.Owner)
-            return false;
-        var assets = MetaManager.instance ? MetaManager.instance.cosmeticAssets : null;
-        if (assets == null || __0 < 0 || __0 >= assets.Count || !assets[__0] || (int)assets[__0].rarity != draw.Rarity)
-            __0 = -1;
-        return true;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CosmeticShopMachine), "UpdateStateRPC")]
-    private static void ClearCompletedDraw(CosmeticShopMachine __instance)
-    {
-        if (State(__instance) == CosmeticShopMachine.State.Idle && Pending?.Machine == __instance)
-            Pending = null;
-    }
-
-    private static int CountTokens(List<int> tokens, int rarity)
-    {
-        int total = 0;
-        foreach (int token in tokens)
-            if (token == rarity)
-                total++;
-        return total;
-    }
-
-    private static int ResolveTokenRarity(TokenType selected, List<int> tokens)
-    {
-        if (selected != TokenType.Latest)
-            return (int)selected;
-        return tokens.Count > 0 ? tokens[tokens.Count - 1] : (int)SemiFunc.Rarity.Common;
-    }
-
-    private static bool TryDebitFunds(int cost)
-    {
-        int balance = SemiFunc.StatGetRunCurrency();
-        return balance >= cost && RoundControls.TrySetShopCurrency(balance - cost);
+        void AddRewards(SemiFunc.Rarity rarity)
+        {
+            var pool = GetLockedCosmetics(meta, rarity, workInProgress);
+            if (pool.Count == 0 && workInProgress)
+                pool = GetLockedCosmetics(meta, rarity, false);
+            pool.Shuffle();
+            for (int index = 0; index < pool.Count && rewards.Count < quantity; index++)
+                rewards.Add(pool[index]);
+        }
     }
 }

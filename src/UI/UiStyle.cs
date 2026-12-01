@@ -276,9 +276,13 @@ internal static class UiStyle
 
     internal static void SetSliderReadout(SliderInt slider, Label label, int? value, Func<int, string> format)
     {
+        if (slider.enabledInHierarchy
+            && slider.panel?.GetCapturingElement(PointerId.mousePointerId) is VisualElement captured
+            && slider.Contains(captured))
+            return;
+
         if (value is int amount)
             slider.SetValueWithoutNotify(amount);
-        slider.style.opacity = value.HasValue ? 1f : 0f;
         label.text = value.HasValue ? format(slider.value) : "—";
     }
 
@@ -502,7 +506,13 @@ internal static class UiStyle
         slider.RegisterValueChangedCallback(evt => UpdateLabel(evt.newValue));
         if (changed != null)
         {
-            slider.RegisterCallback<PointerUpEvent>(_ => changed(slider.value), TrickleDown.TrickleDown);
+            // Captured pointer-up events go directly to the drag container, bypassing the slider.
+            var dragContainer = slider.Q(className: BaseSlider<int>.dragContainerUssClassName)!;
+            dragContainer.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (evt.button == 0 && slider.enabledInHierarchy && dragContainer.HasPointerCapture(evt.pointerId))
+                    changed(slider.value);
+            }, TrickleDown.TrickleDown);
             slider.RegisterCallback<FocusOutEvent>(_ => changed(slider.value));
             slider.RegisterCallback<KeyUpEvent>(_ => changed(slider.value));
         }

@@ -16,17 +16,27 @@ internal static class LabelPages
         var controls = MakeCard();
         controls.style.flexShrink = 0;
         page.Add(controls);
-        AddCheckbox(controls, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
+        var header = MakeActionRow();
+        header.style.justifyContent = Justify.SpaceBetween;
+        controls.Add(header);
+        AddCheckbox(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
         {
             var hint = MakeLabel(string.Empty, SmallText, Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.style.display = DisplayStyle.None;
-            var shortcut = MakeControlRow(controls, text["labelsScanShortcut"]);
-            shortcut.Add(shortcutCapture.CreateButton(settings.ScanShortcut, hint, 104));
+            var options = MakeActionRow();
+            header.Add(options);
+            var shortcutRow = MakeActionRow();
+            shortcutRow.style.marginRight = 16;
+            options.Add(shortcutRow);
+            var shortcutLabel = MakeLabel(text["labelsScanShortcut"], BodyText, Ink);
+            shortcutLabel.style.marginRight = 8;
+            shortcutRow.Add(shortcutLabel);
+            shortcutRow.Add(shortcutCapture.CreateButton(settings.ScanShortcut, hint, 72));
+            options.Add(MakeLabel(text["labelsDuration"], BodyText, Ink));
+            AddSlider(options, text, settings.ScanDuration, 1, 15, "labelsSeconds", 132);
             controls.Add(hint);
-            var duration = MakeControlRow(controls, text["labelsDuration"]);
-            AddSlider(duration, text, settings.ScanDuration, 1, 15, "labelsSeconds");
         }
 
         var categories = MakeCard();

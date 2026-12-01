@@ -221,9 +221,9 @@ internal sealed class RoomToolsWindow : IDisposable
 
     internal void SetRoomStatus(string status) => roomStatus.text = status;
 
-    internal void Notify(string message, bool success)
+    internal void Notify(string message, bool success, bool duringGameplay = false)
     {
-        if (!IsOpen)
+        if (!IsOpen && !duringGameplay)
             return;
 
         notification.text = message;

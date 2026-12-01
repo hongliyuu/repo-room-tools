@@ -176,6 +176,14 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
         try
         {
+            EnemyControls.InstallFreeze(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Enemy freeze is unavailable: {error}");
+        }
+        try
+        {
             harmony.PatchAll(typeof(EnemyControls.MenuKillRespawn));
         }
         catch (System.Exception error)
@@ -266,7 +274,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Automatic save protection is unavailable: {error}");
         }
         shopDrawRules = new ShopDrawRules(Config, () => new UiText(currentLanguage),
-            (message, success) => window?.Notify(message, success),
+            (message, success) => window?.Notify(message, success, duringGameplay: true),
             () => window?.IsOpen == false && !NativeMenu.BlocksGameInput && SemiFunc.NoTextInputsActive());
         try
         {
@@ -448,6 +456,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (room != activeRoom)
         {
             activeRoom = room;
+            EnemyControls.ResetFreezes();
             thirdPerson.Reset();
             reviveRules.Reset();
             playerAbilitiesPage.ResetConfirmation();
@@ -465,6 +474,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
 
         float now = Time.unscaledTime;
+        EnemyControls.RefreshFreezes(now);
         bool refreshRoom = now >= nextRoomCheck;
         if (refreshRoom)
         {
@@ -883,6 +893,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     {
         itemUtility.LiftInput.Reset();
         EnemyControls.ResetProtection();
+        EnemyControls.ResetFreezes();
         EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
         thirdPerson.Reset();
@@ -920,6 +931,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         enemyHealthSync?.Dispose();
         EnemyControls.SpawnMultiplier = null;
         EnemyControls.UninstallProtection();
+        EnemyControls.ResetFreezes();
         EnemyControls.ResetMenuKills();
         if (PlayerBans.Instance == playerBans)
             PlayerBans.Instance = null;

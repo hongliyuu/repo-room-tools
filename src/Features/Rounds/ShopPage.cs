@@ -41,9 +41,9 @@ internal sealed class ShopPage : ScrollView
     private readonly RoomActivity activity;
     private readonly DropdownField drawCurrency;
     private readonly DropdownField drawToken;
-    private readonly SliderInt drawCost;
+    private readonly SliderInt drawQuantity;
     private readonly Toggle unlimitedDraws;
-    private readonly Label drawPrice;
+    private readonly Label drawQuantityValue;
     private Level? currentShop;
     private Level[] shops = Array.Empty<Level>();
 
@@ -148,25 +148,26 @@ internal sealed class ShopPage : ScrollView
             if (drawRules.CanConfigure && drawToken.index >= 0)
                 drawRules.Token.Value = TokenTypes[drawToken.index];
         });
-        var costRow = MakeActionRow();
-        costRow.style.width = 200;
-        costRow.style.maxWidth = Length.Percent(100);
-        costRow.style.flexWrap = Wrap.NoWrap;
-        MakeControlRow(drawCard, text["shopDrawCost"]).Add(costRow);
-        drawCost = MakeNumberControl(string.Empty, drawRules.Cost.Value, 1, ShopDrawRules.MaximumCost, value =>
+        var quantityRow = MakeActionRow();
+        quantityRow.style.width = 200;
+        quantityRow.style.maxWidth = Length.Percent(100);
+        quantityRow.style.flexWrap = Wrap.NoWrap;
+        MakeControlRow(drawCard, text["shopDrawQuantity"]).Add(quantityRow);
+        drawQuantity = MakeNumberControl(string.Empty, drawRules.Quantity.Value, 1, ShopDrawRules.MaximumQuantity, value =>
         {
             if (drawRules.CanConfigure)
-                drawRules.Cost.Value = value;
-            RefreshDrawRules();
+                drawRules.Quantity.Value = value;
         });
-        drawCost.style.flexGrow = 1;
-        drawCost.style.minWidth = 32;
-        drawCost.style.marginTop = 0;
-        drawCost.labelElement.style.display = DisplayStyle.None;
-        costRow.Add(drawCost);
-        drawPrice = MakeLabel(string.Empty, SmallText, Ink);
-        drawPrice.style.marginLeft = 8;
-        costRow.Add(drawPrice);
+        drawQuantity.style.flexGrow = 1;
+        drawQuantity.style.minWidth = 32;
+        drawQuantity.style.marginTop = 0;
+        drawQuantity.labelElement.style.display = DisplayStyle.None;
+        quantityRow.Add(drawQuantity);
+        drawQuantityValue = MakeLabel(string.Empty, SmallText, Ink);
+        drawQuantityValue.style.width = 45;
+        drawQuantityValue.style.unityTextAlign = TextAnchor.MiddleRight;
+        quantityRow.Add(drawQuantityValue);
+        drawQuantity.RegisterValueChangedCallback(change => drawQuantityValue.text = change.newValue.ToString());
         unlimitedDraws = MakeCheckbox(text["shopDrawUnlimited"], value =>
         {
             if (drawRules.CanConfigure)
@@ -227,7 +228,7 @@ internal sealed class ShopPage : ScrollView
         bool canConfigure = drawRules.CanConfigure;
         var roomFree = RoomStateSync.Read(drawRules.Unlimited);
         var payment = RoomStateSync.Read(drawRules.Payment);
-        var cost = RoomStateSync.Read(drawRules.Cost);
+        var quantity = RoomStateSync.Read(drawRules.Quantity);
         var token = RoomStateSync.Read(drawRules.Token);
         bool free = roomFree ?? drawRules.UnlimitedForLocal;
         SetCheckboxValue(unlimitedDraws, roomFree ?? (free ? true : (bool?)null));
@@ -235,16 +236,10 @@ internal sealed class ShopPage : ScrollView
         drawCurrency.SetValueWithoutNotify(payment is { } currency && (uint)currency < drawCurrency.choices.Count
             ? drawCurrency.choices[(int)currency] : "—");
         drawToken.SetValueWithoutNotify(token is { } rarity ? ShopDrawRules.TokenName(text, rarity) : "—");
-        if (cost is int amount)
-            drawCost.SetValueWithoutNotify(amount);
-        drawCost.style.opacity = cost.HasValue ? 1f : 0f;
         SetControlEnabled(drawCurrency, canConfigure && !free);
         SetControlEnabled(drawToken, canConfigure && !free && drawRules.Payment.Value == ShopDrawRules.Currency.Tokens);
-        SetControlEnabled(drawCost, canConfigure && !free);
-        drawPrice.text = free ? text["shopDrawFree"]
-            : cost is not int price || payment == null ? "—"
-            : payment == ShopDrawRules.Currency.Tokens ? text.Format("shopDrawTokenCost", price)
-            : text.Format("shopBalanceAmount", price);
+        SetControlEnabled(drawQuantity, canConfigure);
+        SetSliderReadout(drawQuantity, drawQuantityValue, quantity, amount => amount.ToString());
     }
 
     private Level? SelectedShop => shopPicker.index >= 0 && shopPicker.index < shops.Length
