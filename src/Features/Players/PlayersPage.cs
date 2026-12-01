@@ -56,7 +56,7 @@ internal sealed class PlayersPage : VisualElement
         Func<PlayerSummary, bool> healPlayer, Func<PlayerSummary, bool> kickPlayer,
         Func<PlayerSummary, (bool Changed, int Items, int Skipped)?> copyPlayerOutfit, PlayerBans bans,
         RoomActivity activity, RoomAdmins admins, Func<PlayerSummary, PlayerRoster.Move, string> movePlayer,
-        PlayerAbilities abilities, Action<string, bool> notify)
+        PlayerAbilities abilities, ShortcutCapture shortcutCapture, Action<string, bool> notify)
     {
         this.text = text;
         this.revivePlayer = revivePlayer;
@@ -108,7 +108,25 @@ internal sealed class PlayersPage : VisualElement
                 : "playerActionUnavailable"], changed);
             RefreshPersonalAbilities();
         });
-        controls.Add(flight);
+        var flightControls = MakeActionRow();
+        flightControls.style.flexWrap = Wrap.NoWrap;
+        flightControls.style.flexShrink = 0;
+        var flightHint = MakeLabel(string.Empty, SmallText, Muted);
+        flightHint.style.whiteSpace = WhiteSpace.Normal;
+        flightHint.style.display = DisplayStyle.None;
+        var flightKey = shortcutCapture.CreateButton(abilities.FlightShortcut, flightHint, 148,
+            captionKey: "playerFlightKeyButton");
+        flightKey.style.height = CheckboxHeight;
+        flightKey.style.marginLeft = 6;
+        flightControls.Add(flight);
+        flightControls.Add(flightKey);
+        controls.Add(flightControls);
+        var changeKeyHelp = MakeLabel(text["playerFlightKeyHelp"], SmallText, Muted);
+        changeKeyHelp.style.marginLeft = 8;
+        changeKeyHelp.style.whiteSpace = WhiteSpace.Normal;
+        changeKeyHelp.style.maxWidth = Length.Percent(100);
+        controls.Add(changeKeyHelp);
+        personal.Add(flightHint);
         Add(personal);
         RegisterCallback<AttachToPanelEvent>(_ => RefreshPersonalAbilities());
 
@@ -478,10 +496,7 @@ internal sealed class PlayersPage : VisualElement
         SetControlEnabled(invincible, abilities.CanConfigure);
         SetCheckboxValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
-        var key = abilities.FlightShortcut.Value;
-        flight.tooltip = text.Format("playerFlightKeyHint",
-            key.MainKey == UnityEngine.KeyCode.None ? text["notSet"] : key.Serialize()) + "\n"
-            + text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
+        flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
     }
 
     private void RescueSelected()

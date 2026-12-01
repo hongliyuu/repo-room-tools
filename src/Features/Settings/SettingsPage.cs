@@ -21,8 +21,7 @@ internal sealed class SettingsPage : VisualElement
     private readonly Label scaleHint;
     private int scalePointer = -1;
 
-    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ConfigEntry<KeyboardShortcut> scanShortcut,
-        ConfigEntry<KeyboardShortcut> flightShortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
+    internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
         ConfigEntry<int> interfaceScale, Action<int> applyScale)
     {
         this.text = text;
@@ -90,8 +89,6 @@ internal sealed class SettingsPage : VisualElement
         hint.style.whiteSpace = WhiteSpace.Normal;
         hint.style.display = DisplayStyle.None;
         AddShortcut("toggleShortcut", shortcut).name = "edit-shortcut";
-        AddShortcut("labelsScanShortcut", scanShortcut);
-        AddShortcut("playerFlightShortcut", flightShortcut);
         input.Add(hint);
         RegisterCallback<DetachFromPanelEvent>(evt =>
         {

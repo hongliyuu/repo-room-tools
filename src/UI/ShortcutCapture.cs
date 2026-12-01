@@ -21,14 +21,15 @@ internal sealed class ShortcutCapture
 
     internal bool IsCapturing => active.HasValue;
 
-    internal Button CreateButton(ConfigEntry<KeyboardShortcut> setting, Label hint, int width, bool eitherAlt = false)
+    internal Button CreateButton(ConfigEntry<KeyboardShortcut> setting, Label hint, int width,
+        bool eitherAlt = false, string? captionKey = null)
     {
         var button = MakeButton(string.Empty, null, Surface, Accent);
         button.style.width = width;
         button.style.maxWidth = Length.Percent(100);
         button.style.flexShrink = 0;
         Truncate(button);
-        var binding = new Binding(setting, button, hint, eitherAlt);
+        var binding = new Binding(setting, button, hint, eitherAlt, captionKey);
         bindings.Add(binding);
         RestoreCaption(binding);
         button.clicked += () =>
@@ -102,7 +103,8 @@ internal sealed class ShortcutCapture
 
     private void RestoreCaption(Binding binding)
     {
-        binding.Button.text = text.ShortcutCaption(binding.Setting.Value, binding.EitherAlt);
+        string key = text.ShortcutCaption(binding.Setting.Value, binding.EitherAlt);
+        binding.Button.text = binding.CaptionKey is { } caption ? text.Format(caption, key) : key;
         binding.Button.tooltip = binding.Button.text;
     }
 
@@ -120,13 +122,15 @@ internal sealed class ShortcutCapture
         internal readonly Button Button;
         internal readonly Label Hint;
         internal readonly bool EitherAlt;
+        internal readonly string? CaptionKey;
 
-        internal Binding(ConfigEntry<KeyboardShortcut> setting, Button button, Label hint, bool eitherAlt)
+        internal Binding(ConfigEntry<KeyboardShortcut> setting, Button button, Label hint, bool eitherAlt, string? captionKey)
         {
             Setting = setting;
             Button = button;
             Hint = hint;
             EitherAlt = eitherAlt;
+            CaptionKey = captionKey;
         }
     }
 }

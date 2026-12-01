@@ -1,5 +1,6 @@
 using BepInEx.Configuration;
 using RoomTools.Localization;
+using RoomTools.UI;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.UiStyle;
@@ -8,7 +9,7 @@ namespace RoomTools.Features.Display;
 
 internal static class LabelPages
 {
-    internal static ScrollView Build(UiText text, LabelSettings settings, bool scanning)
+    internal static ScrollView Build(UiText text, LabelSettings settings, ShortcutCapture shortcutCapture, bool scanning)
     {
         var mode = scanning ? settings.Scan : settings.Always;
         var page = MakeScrollView(page: true);
@@ -18,27 +19,15 @@ internal static class LabelPages
         AddCheckbox(controls, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
         {
+            var hint = MakeLabel(string.Empty, SmallText, Muted);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            hint.style.display = DisplayStyle.None;
+            var shortcut = MakeControlRow(controls, text["labelsScanShortcut"]);
+            shortcut.Add(shortcutCapture.CreateButton(settings.ScanShortcut, hint, 104));
+            controls.Add(hint);
             var duration = MakeControlRow(controls, text["labelsDuration"]);
             AddSlider(duration, text, settings.ScanDuration, 1, 15, "labelsSeconds");
-            var shortcut = MakeLabel(string.Empty, SmallText, Muted);
-            shortcut.style.whiteSpace = WhiteSpace.Normal;
-            controls.Add(shortcut);
-            shortcut.RegisterCallback<AttachToPanelEvent>(_ => shortcut.text = text.Format("labelsScanHint",
-                settings.ScanShortcut.Value.Serialize()));
         }
-
-        var fields = MakeCard();
-        fields.style.flexShrink = 0;
-        page.Add(fields);
-        fields.Add(MakeHeading(text["labelsExtraInfo"]));
-        var options = MakeActionRow();
-        fields.Add(options);
-        AddCheckbox(options, text["labelsDistance"], mode.Distance);
-        AddCheckbox(options, text["labelsHealth"], mode.Health);
-        AddCheckbox(options, text["labelsEnemyHealth"], mode.EnemyHealth).tooltip = text["labelsEnemyHealthHint"];
-        AddCheckbox(options, text["labelsStatus"], mode.Status);
-        AddCheckbox(options, text["labelsValue"], mode.Value);
-        AddCheckbox(options, text["itemBattery"], mode.Battery);
 
         var categories = MakeCard();
         categories.style.flexShrink = 0;
@@ -51,21 +40,39 @@ internal static class LabelPages
         AddCheckbox(filters, text["labelsHideCartItems"], mode.HideCartItems);
         var palette = new LabelColorPalette(text);
         for (int index = 0; index < mode.Categories.Length; index++)
-            AddCategory(categories, text, mode.Categories[index], palette, first: index == 0);
+            AddCategory(categories, text, mode.Categories[index], (LabelSettings.Kind)index, palette, first: index == 0);
         return page;
     }
 
     private static void AddCategory(VisualElement parent, UiText text, LabelSettings.Category category,
-        LabelColorPalette palette, bool first)
+        LabelSettings.Kind kind, LabelColorPalette palette, bool first)
     {
-        const int toggleWidth = 232;
-        const int rangeWidth = 156;
-        const int colorWidth = 204;
+        int categoryWidth = text.IsChinese ? 68 : 120;
+        int toggleWidth = categoryWidth + (text.IsChinese ? 87 : 106);
+        int distanceOptionWidth = text.IsChinese ? 84 : 108;
+        int extraOptionWidth = text.IsChinese ? 61 : 72;
+        int detailsWidth = distanceOptionWidth + 2 * extraOptionWidth;
+        const int rangeWidth = 140;
+        const int colorWidth = 194;
+        const int columnGap = 12;
+        int optionsWidth = toggleWidth + detailsWidth;
+        const int controlsWidth = rangeWidth + colorWidth;
         const int lineHeight = 36;
-        var row = MakeControlRow(parent, string.Empty, first);
-        row[0].RemoveFromHierarchy();
+        var group = new VisualElement();
+        group.style.flexShrink = 0;
+        group.style.borderTopWidth = first ? 0 : 1;
+        group.style.borderTopColor = Divider;
+        group.style.paddingTop = group.style.paddingBottom = 3;
+        parent.Add(group);
+        var layout = new VisualElement();
+        layout.style.flexShrink = 0;
+        group.Add(layout);
+        var row = MakeActionRow();
         row.style.alignContent = Align.FlexStart;
-        row.style.justifyContent = Justify.FlexStart;
+        row.style.width = optionsWidth;
+        row.style.maxWidth = Length.Percent(100);
+        row.style.flexShrink = 0;
+        layout.Add(row);
         var toggles = MakeActionRow();
         toggles.style.flexWrap = Wrap.NoWrap;
         toggles.style.width = toggleWidth;
@@ -74,35 +81,83 @@ internal static class LabelPages
         toggles.style.flexShrink = 0;
         row.Add(toggles);
         var enabled = AddCheckbox(toggles, text[category.Caption], category.Enabled);
-        enabled.style.width = 114;
+        enabled.style.width = categoryWidth;
+        enabled.style.marginRight = 0;
+        enabled.style.flexShrink = 0;
         enabled.style.minWidth = 0;
         var walls = AddCheckbox(toggles, text["labelsThroughWalls"], category.ThroughWalls);
         walls.style.minWidth = 0;
-        var range = AddSlider(row, text, category.Distance, 5, 150, "sceneItemDistance", rangeWidth);
-        range.style.height = lineHeight;
-        range.style.flexShrink = 0;
-        AddColorPicker(row, text, category, palette, colorWidth, lineHeight);
-        SetControlEnabled(walls, category.Enabled.Value);
-        SetControlEnabled(range, category.Enabled.Value);
-        enabled.RegisterValueChangedCallback(change =>
+        walls.style.marginRight = 0;
+        var details = MakeActionRow();
+        details.style.width = detailsWidth;
+        details.style.maxWidth = Length.Percent(100);
+        details.style.flexWrap = Wrap.NoWrap;
+        details.style.height = lineHeight;
+        details.style.flexShrink = 0;
+        row.Add(details);
+        foreach (var (field, setting) in category.Details)
         {
-            SetControlEnabled(walls, change.newValue);
-            SetControlEnabled(range, change.newValue);
-        });
+            string caption = field switch
+            {
+                LabelSettings.Detail.Health => "labelsHealth",
+                LabelSettings.Detail.Status => "labelsStatus",
+                LabelSettings.Detail.Value => "labelsValue",
+                LabelSettings.Detail.Battery => "itemBattery",
+                _ => "labelsDistance"
+            };
+            var option = AddCheckbox(details, text[caption], setting);
+            option.style.width = field == LabelSettings.Detail.Distance ? distanceOptionWidth : extraOptionWidth;
+            option.style.marginRight = 0;
+            option.style.paddingLeft = option.style.paddingRight = 0;
+            option.style.flexShrink = 0;
+            if (option.Q<Label>(className: Toggle.textUssClassName) is { } label)
+                label.style.whiteSpace = WhiteSpace.NoWrap;
+            if (kind == LabelSettings.Kind.Enemy && field == LabelSettings.Detail.Health)
+                option.tooltip = text["labelsEnemyHealthHint"];
+        }
 
-        // UI Toolkit can measure wrapped controls at a single line when the parent scrolls vertically.
-        row.RegisterCallback<GeometryChangedEvent>(change =>
+        var controls = MakeActionRow();
+        controls.style.flexWrap = Wrap.NoWrap;
+        controls.style.flexGrow = 1;
+        layout.Add(controls);
+        var range = AddSlider(controls, text, category.Distance, 5, 150, "sceneItemDistance", rangeWidth);
+        range.style.height = lineHeight;
+        range.style.flexGrow = 1;
+        AddColorPicker(controls, group, text, category, palette, colorWidth, lineHeight);
+        RefreshEnabled(enabled.value);
+        enabled.RegisterValueChangedCallback(change => RefreshEnabled(change.newValue));
+
+        void RefreshEnabled(bool value)
+        {
+            SetControlEnabled(walls, value);
+            SetControlEnabled(range, value);
+            SetControlEnabled(details, value);
+        }
+
+        layout.RegisterCallback<GeometryChangedEvent>(change =>
         {
             float width = change.newRect.width;
             if (width <= 0)
                 return;
-            int lines = width >= toggleWidth + rangeWidth + colorWidth ? 1
-                : width >= rangeWidth + colorWidth ? 2 : 3;
-            row.style.minHeight = 10 + (first ? 0 : 1) + lineHeight * lines;
+            bool inline = width >= optionsWidth + columnGap + controlsWidth;
+            layout.style.flexDirection = inline ? FlexDirection.Row : FlexDirection.Column;
+            layout.style.alignItems = inline ? Align.Center : Align.Stretch;
+            controls.style.marginLeft = inline ? columnGap : 0;
+            bool stackControls = width < controlsWidth;
+            controls.style.flexDirection = stackControls ? FlexDirection.Column : FlexDirection.Row;
+            controls.style.alignItems = stackControls ? Align.Stretch : Align.Center;
+            range.style.width = stackControls ? Length.Percent(100) : new Length(rangeWidth);
+            bool wrapDetails = width < detailsWidth;
+            details.style.flexWrap = wrapDetails ? Wrap.Wrap : Wrap.NoWrap;
+            details.style.height = wrapDetails ? lineHeight * 2 : lineHeight;
+
+            // UI Toolkit can measure wrapped controls at a single line when the parent scrolls vertically.
+            row.style.minHeight = (width >= optionsWidth ? 1 : wrapDetails ? 3 : 2) * lineHeight;
+            controls.style.minHeight = stackControls ? lineHeight * 2 : lineHeight;
         });
     }
 
-    private static void AddColorPicker(VisualElement parent, UiText text, LabelSettings.Category category,
+    private static void AddColorPicker(VisualElement parent, VisualElement group, UiText text, LabelSettings.Category category,
         LabelColorPalette palette, int width, int height)
     {
         var row = MakeActionRow();
@@ -111,7 +166,7 @@ internal static class LabelPages
         row.style.width = width;
         row.style.maxWidth = Length.Percent(100);
         row.style.height = height;
-        row.style.paddingLeft = 8;
+        row.style.paddingLeft = 12;
         parent.Add(row);
 
         var preview = MakeButton(string.Empty, null, Surface, Ink);
@@ -128,13 +183,15 @@ internal static class LabelPages
         field.tooltip = text["labelsColorHint"];
         row.Add(field);
         var reset = MakeButton(text["labelsColorReset"], null, Surface, Muted);
-        preview.clicked += () => palette.Toggle(parent, category, Refresh);
+        preview.clicked += () => palette.Toggle(group, category, Refresh);
         reset.clicked += () =>
         {
             category.TextColor.Value = (string)category.TextColor.DefaultValue;
             Refresh();
         };
         reset.style.marginLeft = 5;
+        reset.style.width = 60;
+        reset.style.paddingLeft = reset.style.paddingRight = 4;
         reset.tooltip = text["labelsColorResetHint"];
         row.Add(reset);
 

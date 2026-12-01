@@ -405,23 +405,26 @@ internal sealed class WorldLabels : VisualElement
     private string FormatInfo(Target target, float distance, bool always, bool scanning)
     {
         details.Clear();
-        var continuous = settings.Always;
-        var scan = settings.Scan;
-        if ((always && continuous.Status.Value || scanning && scan.Status.Value) && target.Status is { } status)
+        var continuous = settings.Always.Categories[(int)target.Kind];
+        var scan = settings.Scan.Categories[(int)target.Kind];
+        bool Shows(LabelSettings.Detail field) => always && continuous.Shows(field) || scanning && scan.Shows(field);
+
+        if (Shows(LabelSettings.Detail.Status) && target.Status is { } status)
             details.Add(status);
-        if ((always && continuous.Health.Value || scanning && scan.Health.Value) && target.Source is PlayerAvatar avatar
-            && PlayerRoster.TryReadHealth(avatar) is { } hp)
-            details.Add(text.Format("labelsHealthValue", hp.Current, hp.Max));
-        if ((always && continuous.EnemyHealth.Value || scanning && scan.EnemyHealth.Value)
-            && target.Health is { } enemyHealth && enemyHealthSync.Read(enemyHealth) is { } enemyHp)
-            details.Add(text.Format("labelsHealthValue", enemyHp.Current, enemyHp.Max));
-        if ((always && continuous.Value.Value || scanning && scan.Value.Value) && target.Source is PhysGrabObject obj
+        if (Shows(LabelSettings.Detail.Health))
+        {
+            if (target.Source is PlayerAvatar avatar && PlayerRoster.TryReadHealth(avatar) is { } hp)
+                details.Add(text.Format("labelsHealthValue", hp.Current, hp.Max));
+            else if (target.Health is { } enemyHealth && enemyHealthSync.Read(enemyHealth) is { } enemyHp)
+                details.Add(text.Format("labelsHealthValue", enemyHp.Current, enemyHp.Max));
+        }
+        if (Shows(LabelSettings.Detail.Value) && target.Source is PhysGrabObject obj
             && SceneItems.ReadValue(obj) is { } value)
             details.Add("$" + SemiFunc.DollarGetString(value));
-        if ((always && continuous.Battery.Value || scanning && scan.Battery.Value) && target.Source is PhysGrabObject item
+        if (Shows(LabelSettings.Detail.Battery) && target.Source is PhysGrabObject item
             && item.TryGetComponent<ItemBattery>(out var battery))
             details.Add(text.Format("labelsBatteryValue", Mathf.RoundToInt(battery.batteryLife)));
-        if (always && continuous.Distance.Value || scanning && scan.Distance.Value)
+        if (Shows(LabelSettings.Detail.Distance))
             details.Add(text.Format("sceneItemDistance", Mathf.RoundToInt(distance)));
         return string.Join(" · ", details);
     }

@@ -178,9 +178,10 @@ internal static class SceneSpawning
         float bottomOffset = Mathf.Abs((rotation * Vector3.right).y) * extents.x
             + Mathf.Abs((rotation * Vector3.up).y) * extents.y
             + Mathf.Abs((rotation * Vector3.forward).y) * extents.z;
+        float firstRadius = Mathf.Clamp(Mathf.Min(extents.x, extents.z) + 0.65f, 0.85f, 2f);
         var candidates = destination == Destination.Truck
             ? TruckCandidates(origin).Select(candidate => (candidate.Position, Volume: (Collider?)candidate.Volume))
-            : NearbyCandidates();
+            : NearbyCandidates(origin, facing, firstRadius, 6f).Select(candidate => (candidate, Volume: (Collider?)null));
         var floors = new List<(Vector3 Position, Collider? Volume)>();
         foreach (var (candidate, volume) in candidates)
         {
@@ -204,21 +205,6 @@ internal static class SceneSpawning
         }
         return positions;
 
-        IEnumerable<(Vector3 Position, Collider? Volume)> NearbyCandidates()
-        {
-            float firstRadius = Mathf.Clamp(Mathf.Min(extents.x, extents.z) + 0.65f, 0.85f, 2f);
-            for (float radius = firstRadius; radius <= 6f; radius += 0.45f)
-            {
-                int samples = Mathf.Clamp(Mathf.CeilToInt(2f * Mathf.PI * radius / 0.45f), 12, 72);
-                for (int index = 0; index < samples; index++)
-                {
-                    int step = (index + 1) / 2 * (index % 2 == 0 ? 1 : -1);
-                    var direction = facing * Quaternion.Euler(0f, step * (360f / samples), 0f) * Vector3.forward;
-                    yield return (origin + direction * radius, null);
-                }
-            }
-        }
-
         void TryAdd(Vector3 floor, Collider? truckVolume, float lift)
         {
             var center = floor + Vector3.up * (bottomOffset + 0.08f + lift);
@@ -231,6 +217,29 @@ internal static class SceneSpawning
             centers.Add(center);
             positions.Add(center - centerOffset);
         }
+    }
+
+    internal static IEnumerable<Vector3> NearbyCandidates(Vector3 origin, Quaternion facing, float firstRadius, float maxRadius)
+    {
+        for (float radius = firstRadius; radius <= maxRadius; radius += 0.45f)
+        {
+            int samples = Mathf.Clamp(Mathf.CeilToInt(2f * Mathf.PI * radius / 0.45f), 12, 72);
+            for (int index = 0; index < samples; index++)
+            {
+                int step = (index + 1) / 2 * (index % 2 == 0 ? 1 : -1);
+                var direction = facing * Quaternion.Euler(0f, step * (360f / samples), 0f) * Vector3.forward;
+                yield return origin + direction * radius;
+            }
+        }
+    }
+
+    internal static bool TryLandingFloor(Vector3 candidate, int terrain, float minimumSlope, out RaycastHit floor)
+    {
+        // Probe from below low ceilings first, then check for a higher step.
+        const QueryTriggerInteraction ignoreTriggers = QueryTriggerInteraction.Ignore;
+        return (Physics.Raycast(candidate + Vector3.up * 0.45f, Vector3.down, out floor, 1.7f, terrain, ignoreTriggers)
+                || Physics.Raycast(candidate + Vector3.up * 1.25f, Vector3.down, out floor, 0.8f, terrain, ignoreTriggers))
+            && floor.normal.y >= minimumSlope;
     }
 
     internal static IEnumerable<(Vector3 Position, Collider Volume)> TruckCandidates(Vector3 origin)

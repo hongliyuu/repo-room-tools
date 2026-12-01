@@ -28,9 +28,6 @@ internal static class PlayerRoster
     private static readonly FieldInfo? IsTumbling = AccessTools.Field(typeof(PlayerAvatar), "isTumbling");
     private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
     private static readonly FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
-    private static readonly Vector3[] StandingOffsets =
-        { Vector3.right, Vector3.left, Vector3.back, Vector3.forward };
-
     internal enum Move { ToPlayer, BringPlayer, ToTruck }
 
     internal sealed class TeamTruckLanding
@@ -181,21 +178,18 @@ internal static class PlayerRoster
 
         int terrain = LayerMask.GetMask("Default");
         var facing = Quaternion.LookRotation(-outward);
-        foreach (float distance in new[] { 1.25f, 0.65f, 2f, 3f })
+        Physics.SyncTransforms();
+        var players = SemiFunc.PlayerGetAll();
+        foreach (float distance in new[] { 1.25f, 0.65f, 2f, 3f, 4f })
         {
-            foreach (float offset in new[] { 0f, -0.8f, 0.8f, -1.6f, 1.6f })
+            foreach (float offset in new[] { 0f, -0.8f, 0.8f, -1.6f, 1.6f, -2.4f, 2.4f })
             {
                 var probe = ramp + outward * (frontEdge + distance) + right * offset;
-                if (!Physics.Raycast(probe + Vector3.up, Vector3.down, out var floor, 2.5f, terrain,
-                        QueryTriggerInteraction.Ignore) || floor.normal.y < 0.7f)
+                if (!SceneSpawning.TryLandingFloor(probe, terrain, 0.7f, out var floor))
                     continue;
 
                 var feet = floor.point + Vector3.up * 0.05f;
-                var lower = feet + Vector3.up * 0.35f;
-                var upper = feet + Vector3.up * 1.1f;
-                if (Physics.CheckCapsule(lower, upper, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                    || Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(ItemUtilityRules.IsPitTrigger))
+                if (!CanStandAt(mover, feet, players))
                     continue;
 
                 MoveAvatar(mover, feet, facing, moveTumble: false);
@@ -212,64 +206,85 @@ internal static class PlayerRoster
 
         var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
         int terrain = LayerMask.GetMask("Default");
+        Physics.SyncTransforms();
         var players = SemiFunc.PlayerGetAll();
-        if (teamLanding != null)
+        if (action == Move.ToTruck)
         {
-            foreach (var (candidate, volume) in teamLanding.Candidates)
+            var destinations = teamLanding ?? new TeamTruckLanding(anchor.position);
+            foreach (var (candidate, volume) in destinations.Candidates)
             {
                 if (!volume || !TryLand(candidate, out var feet, volume))
                     continue;
                 MoveAvatar(mover, feet, rotation, moveTumble: false);
-                teamLanding.Reserved.Add(feet);
+                destinations.Reserved.Add(feet);
                 return "playerMoveSent";
             }
-            return "playerMoveNoLanding";
+
+            foreach (var candidate in SceneSpawning.NearbyCandidates(anchor.position, rotation, 0.8f, 2.6f)
+                .Prepend(anchor.position))
+            {
+                if (!TryLand(candidate, out var feet))
+                    continue;
+                MoveAvatar(mover, feet, rotation, moveTumble: false);
+                destinations.Reserved.Add(feet);
+                return "playerMoveSent";
+            }
         }
-        if (action == Move.ToTruck && TryLand(anchor.position, out var truckCenter))
+        else
         {
-            MoveAvatar(mover, truckCenter, rotation, moveTumble: false);
-            return "playerMoveSent";
-        }
-        foreach (var offset in StandingOffsets)
-        {
-            if (!TryLand(anchor.position + rotation * offset * 1.25f, out var feet))
-                continue;
-            MoveAvatar(mover, feet, rotation, moveTumble: false);
-            return "playerMoveSent";
+            foreach (var candidate in SceneSpawning.NearbyCandidates(anchor.position, rotation, 0.85f, 3f))
+            {
+                if (!TryLand(candidate, out var feet))
+                    continue;
+                MoveAvatar(mover, feet, rotation, moveTumble: false);
+                return "playerMoveSent";
+            }
         }
         return "playerMoveNoLanding";
 
         bool TryLand(Vector3 candidate, out Vector3 feet, Collider? truckVolume = null)
         {
             feet = default;
-            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain,
-                    QueryTriggerInteraction.Ignore) || floor.normal.y < 0.7f
-                || !SceneItems.HasLandingSupport(floor.point, new Vector3(0.3f, 0f, 0.3f), terrain))
+            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
                 return false;
             var landing = floor.point + Vector3.up * 0.05f;
             var roomProbe = landing + Vector3.up * 0.5f;
             if (truckVolume != null)
             {
-                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f
-                    || teamLanding!.Reserved.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f))
+                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
                     return false;
             }
             else if (action == Move.ToTruck && (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _)
                          || !room || !room.Truck))
                 return false;
-            if (Physics.Linecast(anchor.position + Vector3.up, landing + Vector3.up, terrain, QueryTriggerInteraction.Ignore))
+            if (action != Move.ToTruck && Physics.Linecast(anchor.position + Vector3.up, landing + Vector3.up, terrain,
+                    QueryTriggerInteraction.Ignore))
                 return false;
-            var lower = landing + Vector3.up * 0.32f;
-            var upper = landing + Vector3.up * 1.1f;
-            if (Physics.CheckCapsule(lower, upper, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                || Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                    .Any(ItemUtilityRules.IsPitTrigger)
-                || players.Any(avatar => avatar != mover && GetLife(avatar) == PlayerLife.Alive
-                    && (avatar.transform.position - landing).sqrMagnitude < 0.75f * 0.75f))
+            if (teamLanding?.Reserved.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f) == true
+                || !CanStandAt(mover, landing, players))
                 return false;
             feet = landing;
             return true;
         }
+    }
+
+    private static bool CanStandAt(PlayerAvatar mover, Vector3 feet, IEnumerable<PlayerAvatar> players)
+    {
+        var lower = feet + Vector3.up * 0.32f;
+        var upper = feet + Vector3.up * 1.1f;
+        var controller = PlayerController.instance;
+        var localBody = controller && controller.playerAvatarScript == mover ? controller.rb : null;
+        int solidLayers = Physics.DefaultRaycastLayers;
+        foreach (var collider in Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide))
+        {
+            if (ItemUtilityRules.IsPitTrigger(collider)
+                || (!collider.isTrigger && (solidLayers & (1 << collider.gameObject.layer)) != 0
+                    && collider.GetComponentInParent<PlayerAvatar>() != mover
+                    && (!localBody || collider.attachedRigidbody != localBody)))
+                return false;
+        }
+        return !players.Any(avatar => avatar != mover && GetLife(avatar) == PlayerLife.Alive
+            && (avatar.transform.position - feet).sqrMagnitude < 0.75f * 0.75f);
     }
 
     private static bool TryGetMoveActors(PlayerSummary selected, Move action, out PlayerAvatar mover, out Transform anchor)

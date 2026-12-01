@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
@@ -7,10 +8,12 @@ namespace RoomTools.Features.Display;
 internal sealed class LabelSettings
 {
     internal enum Kind { Teammate, Equipment, Valuable, Enemy, Vehicle, Extraction, Truck }
+    internal enum Detail { Distance, Health, Status, Value, Battery }
 
     internal sealed class Category
     {
-        internal Category(ConfigFile config, string section, string key, string caption, string defaultColor)
+        internal Category(ConfigFile config, string section, string key, string caption, string defaultColor,
+            params (Detail Field, bool Enabled)[] fields)
         {
             Caption = caption;
             Enabled = config.Bind(section, key + "Enabled", true);
@@ -18,6 +21,8 @@ internal sealed class LabelSettings
                 new ConfigDescription("Maximum label distance in metres.", new AcceptableValueRange<int>(5, 150)));
             ThroughWalls = config.Bind(section, key + "ThroughWalls", true);
             TextColor = config.Bind(section, key + "Color", defaultColor, "Label color in #RRGGBB format.");
+            foreach (var (field, enabled) in fields)
+                details.Add(field, config.Bind(section, key + "Show" + field, enabled));
             TextColor.SettingChanged += (_, _) => RefreshTint();
             RefreshTint();
 
@@ -31,6 +36,9 @@ internal sealed class LabelSettings
         internal ConfigEntry<bool> ThroughWalls { get; }
         internal ConfigEntry<string> TextColor { get; }
         internal Color Tint { get; private set; }
+        private readonly Dictionary<Detail, ConfigEntry<bool>> details = new();
+        internal IReadOnlyDictionary<Detail, ConfigEntry<bool>> Details => details;
+        internal bool Shows(Detail field) => details.TryGetValue(field, out var setting) && setting.Value;
 
         internal static bool TryReadColor(string value, out Color color)
         {
@@ -44,12 +52,11 @@ internal sealed class LabelSettings
         internal Mode(ConfigFile config, string section)
         {
             Enabled = config.Bind(section, "Enabled", false);
-            Distance = config.Bind(section, "ShowDistance", false);
-            Health = config.Bind(section, "ShowPlayerHealth", false);
-            EnemyHealth = config.Bind(section, "ShowEnemyHealth", true);
-            Status = config.Bind(section, "ShowStatus", false);
-            Value = config.Bind(section, "ShowValuableAmount", false);
-            Battery = config.Bind(section, "ShowBattery", false);
+            var detailPreferencesMigrated = config.Bind(section, "CategoryDetailsMigrated", false,
+                "Tracks migration from mode-wide label details to per-category choices.");
+            var distance = (Detail.Distance, Previous("ShowDistance"));
+            var status = (Detail.Status, Previous("ShowStatus"));
+            var battery = (Detail.Battery, Previous("ShowBattery"));
             // Keep the existing key so saved preferences survive the expanded filter.
             HideTruckItems = config.Bind(section, "HideTruckWeapons", false,
                 "Hide item and vehicle labels inside the truck.");
@@ -57,28 +64,30 @@ internal sealed class LabelSettings
                 "Hide item labels inside handcarts.");
             Categories = new[]
             {
-                new Category(config, section, "Teammates", "labelsTeammates", "#8FE9AD"),
-                new Category(config, section, "Equipment", "sceneItemsEquipment", "#90C9FF"),
-                new Category(config, section, "Valuables", "sceneItemsValuables", "#FFD16B"),
-                new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D"),
-                new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6"),
-                new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF"),
-                new Category(config, section, "Truck", "roomTruck", "#F5EDC3")
+                new Category(config, section, "Teammates", "labelsTeammates", "#8FE9AD", distance,
+                    (Detail.Health, Previous("ShowPlayerHealth")), status),
+                new Category(config, section, "Equipment", "sceneItemsEquipment", "#90C9FF", distance, battery),
+                new Category(config, section, "Valuables", "sceneItemsValuables", "#FFD16B", distance,
+                    (Detail.Value, Previous("ShowValuableAmount"))),
+                new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D", distance,
+                    (Detail.Health, Previous("ShowEnemyHealth", defaultValue: true))),
+                new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6", distance, battery),
+                new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF", distance, status),
+                new Category(config, section, "Truck", "roomTruck", "#F5EDC3", distance)
             };
+            detailPreferencesMigrated.Value = true;
+
+            bool Previous(string key, bool defaultValue = false) => detailPreferencesMigrated.Value
+                ? defaultValue : config.Bind(section, key, defaultValue).Value;
         }
 
         internal ConfigEntry<bool> Enabled { get; }
-        internal ConfigEntry<bool> Distance { get; }
-        internal ConfigEntry<bool> Health { get; }
-        internal ConfigEntry<bool> EnemyHealth { get; }
-        internal ConfigEntry<bool> Status { get; }
-        internal ConfigEntry<bool> Value { get; }
-        internal ConfigEntry<bool> Battery { get; }
         internal ConfigEntry<bool> HideTruckItems { get; }
         internal ConfigEntry<bool> HideCartItems { get; }
         internal Category[] Categories { get; }
 
         internal bool Includes(Kind kind) => Enabled.Value && Categories[(int)kind].Enabled.Value;
+        internal bool Includes(Kind kind, Detail field) => Includes(kind) && Categories[(int)kind].Shows(field);
     }
 
     internal LabelSettings(ConfigFile config)

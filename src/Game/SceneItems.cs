@@ -298,56 +298,63 @@ internal static class SceneItems
         if (MoveBounds(obj) is not { } objectBounds)
             return "sceneItemNoSpace";
         bool movingVehicle = Classify(obj, out _) == Kind.Vehicle;
-        var footprint = objectBounds;
-        var movers = new List<PhysGrabObject> { obj };
+        var movers = new List<(PhysGrabObject Item, Bounds Bounds)> { (obj, objectBounds) };
         if (obj.TryGetComponent<PhysGrabCart>(out var cart))
         {
             foreach (var item in ObjectsIn(cart).Distinct())
             {
                 if (CartCargoBlockReason(item) != null || MoveBounds(item) is not { } bounds)
                     return "sceneVehicleCargoBlocked";
-                footprint.Encapsulate(bounds);
-                movers.Add(item);
+                movers.Add((item, bounds));
             }
         }
 
-        Vector3 facing = Quaternion.Euler(0, host.transform.eulerAngles.y, 0) * Vector3.forward;
+        var rotation = Quaternion.Euler(0, host.transform.eulerAngles.y, 0);
         Vector3 feet = host.transform.position;
-        Vector3 extents = footprint.extents;
         int terrain = LayerMask.GetMask("Default");
-        float start = 1.5f + Mathf.Max(extents.x, extents.z);
-        for (int step = 0; step < 3; step++)
+        var movingBodies = new HashSet<Rigidbody>(movers.Select(mover => mover.Item.rb));
+        float start = Mathf.Min(objectBounds.extents.x, objectBounds.extents.z) + 0.85f;
+        foreach (var candidate in SceneSpawning.NearbyCandidates(feet, rotation, start, start + 3.6f))
         {
-            Vector3 candidate = feet + facing * (start + step * 0.6f);
-            if (!Physics.Raycast(candidate + Vector3.up, Vector3.down, out var floor, 2f, terrain, QueryTriggerInteraction.Ignore)
-                || floor.normal.y < 0.8f)
+            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.8f, out var floor))
                 continue;
 
             Vector3 offset = floor.point + Vector3.up * 0.12f
                 - new Vector3(objectBounds.center.x, objectBounds.min.y, objectBounds.center.z);
-            Vector3 center = footprint.center + offset;
-            if (!SemiFunc.GetRoomVolumeAtPosition(floor.point + Vector3.up * 0.5f, out _, out _)
-                || Physics.Linecast(feet + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
-                || Physics.CheckBox(center, extents, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                || !HasLandingSupport(floor.point, objectBounds.extents, terrain)
-                || (movingVehicle && Physics.OverlapBox(center, extents, Quaternion.identity,
-                    Physics.AllLayers, QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger)))
+            if (Physics.Linecast(feet + Vector3.up, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
+                || (movingVehicle && !HasLandingSupport(floor.point, objectBounds.extents, terrain))
+                || movers.Any(mover => BlockedAt(mover.Bounds, offset)))
                 continue;
 
             // Capture every destination before moving the cart or any of its cargo.
-            var destinations = movers.Select(item => (Item: item, Position: item.transform.position + offset,
-                Rotation: item.transform.rotation)).ToArray();
-            foreach (var (item, position, rotation) in destinations)
+            var destinations = movers.Select(mover => (mover.Item, Position: mover.Item.transform.position + offset,
+                Rotation: mover.Item.transform.rotation)).ToArray();
+            foreach (var (item, position, facing) in destinations)
             {
                 item.rb.linearVelocity = Vector3.zero;
                 item.rb.angularVelocity = Vector3.zero;
                 SceneItemProtection.ProtectAfterMove(item);
-                item.Teleport(position, rotation);
+                item.Teleport(position, facing);
             }
             ItemUtilityRules.ForgetHover(obj.rb);
             return null;
         }
         return "sceneItemNoSpace";
+
+        bool BlockedAt(Bounds shape, Vector3 offset)
+        {
+            var center = shape.center + offset;
+            int solidLayers = Physics.DefaultRaycastLayers;
+            foreach (var collider in Physics.OverlapBox(center, shape.extents, Quaternion.identity,
+                Physics.AllLayers, QueryTriggerInteraction.Collide))
+            {
+                if (ItemUtilityRules.IsPitTrigger(collider)
+                    || (!collider.isTrigger && (solidLayers & (1 << collider.gameObject.layer)) != 0
+                        && !movingBodies.Contains(collider.attachedRigidbody)))
+                    return true;
+            }
+            return false;
+        }
     }
 
     internal static string PrefabName(PhysGrabObject obj)

@@ -331,10 +331,11 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window?.Dispose();
         currentLanguage = language;
         var text = new UiText(language);
+        shortcutCapture = new ShortcutCapture(text);
         playersPage = new PlayersPage(text, player => RevivePlayer(player, automatic: false),
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal),
             player => ApplyPlayerAction(player, "kick", PlayerRoster.TryKick),
-            CopyPlayerOutfit, playerBans, activity, roomAdmins, MovePlayer, playerAbilities, Notify);
+            CopyPlayerOutfit, playerBans, activity, roomAdmins, MovePlayer, playerAbilities, shortcutCapture, Notify);
         bansPage = new BansPage(text, playerBans, roomAdmins, Notify);
         playerAbilitiesPage = new PlayerAbilitiesPage(text, reviveRules, player => RevivePlayer(player, automatic: false),
             player => ApplyPlayerAction(player, "heal", PlayerRoster.TryHeal), ReturnTeamToTruck, Notify);
@@ -342,8 +343,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             (text["playerAbilities"], playerAbilitiesPage), (text["playersBans"], bansPage));
         playerTabs.Select(playerTab);
         activityPage = new ActivityPage(text, activity);
-        shortcutCapture = new ShortcutCapture(text);
-        settingsPage = new SettingsPage(text, toggleShortcut, labelSettings.ScanShortcut, playerAbilities.FlightShortcut, shortcutCapture,
+        settingsPage = new SettingsPage(text, toggleShortcut, shortcutCapture,
             languagePreference, interfaceScale,
             percent => window?.SetScale(percent));
         savesPage = new SavesPage(text, Logger, () => window?.Close(), saveProtectionInstalled);
@@ -370,8 +370,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         enemyTabs = new PageTabs(text["spawnEnemies"], (text["enemyList"], enemiesPage), (text["spawnMonsters"], enemySpawnPage));
         enemyTabs.Select(enemyTab);
         labelTabs = new PageTabs(text["labelsPage"],
-            (text["labelsAlways"], LabelPages.Build(text, labelSettings, scanning: false)),
-            (text["labelsScan"], LabelPages.Build(text, labelSettings, scanning: true)));
+            (text["labelsAlways"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: false)),
+            (text["labelsScan"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: true)));
         labelTabs.Select(labelTab);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         roomStatusOverlay = new RoomStatusOverlay(text);
@@ -500,8 +500,8 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
             && ShortcutPressed(labelSettings.ScanShortcut.Value);
         enemyHealthSync.Refresh(window.IsOpen && enemiesPage.panel != null || gameplay &&
-            (labelSettings.Always.Includes(LabelSettings.Kind.Enemy) && labelSettings.Always.EnemyHealth.Value
-             || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy) && labelSettings.Scan.EnemyHealth.Value));
+            (labelSettings.Always.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)
+             || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)));
         worldLabels.Refresh(gameplay, scanPressed);
         if (!window.IsOpen)
             return;
