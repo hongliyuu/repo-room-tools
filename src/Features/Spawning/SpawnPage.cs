@@ -86,8 +86,7 @@ internal sealed class SpawnPage : VisualElement
         };
         list.style.flexGrow = 1;
         list.style.minHeight = 0;
-        if (list.Q<ScrollView>() is { } scroll)
-            StyleScrollView(scroll);
+        StyleListView(list);
         directory.Add(list);
 
         var footer = MakeCard();

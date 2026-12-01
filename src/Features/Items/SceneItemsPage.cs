@@ -224,10 +224,7 @@ internal sealed class SceneItemsPage : VisualElement
         {
             string caption = repeated.ContainsKey(name) ? $"{name} ({++repeated[name]})" : name;
             var row = new VisualElement();
-            row.style.flexShrink = 0;
-            row.style.borderBottomWidth = 1;
-            row.style.borderBottomColor = Divider;
-            row.style.paddingTop = row.style.paddingBottom = 3;
+            StyleListRow(row);
             var line = MakeActionRow();
             line.style.flexWrap = Wrap.NoWrap;
             line.style.flexShrink = 0;
@@ -286,7 +283,7 @@ internal sealed class SceneItemsPage : VisualElement
             {
                 var button = MakeButton(text["sceneEquipmentDelete"], null, DangerBackground, Danger);
                 button.clicked += () => AskDelete(item.Object, button);
-                AddActionSlot(actions, button);
+                AddListActionSlot(actions, button);
                 delete = button;
             }
             else if (item.Category != SceneItems.Kind.Vehicle)
@@ -305,25 +302,11 @@ internal sealed class SceneItemsPage : VisualElement
     private Button AddAction(VisualElement line, string key, Action action)
     {
         var button = MakeButton(text[key], action, Surface, Accent);
-        AddActionSlot(line, button);
+        AddListActionSlot(line, button);
         return button;
     }
 
-    private static void AddEmptyAction(VisualElement line) => AddActionSlot(line, new VisualElement { pickingMode = PickingMode.Ignore });
-
-    private static void AddActionSlot(VisualElement line, VisualElement slot)
-    {
-        slot.style.flexBasis = 0;
-        slot.style.flexGrow = 1;
-        slot.style.minWidth = 0;
-        slot.style.marginLeft = 4;
-        if (slot is Button button)
-        {
-            button.style.paddingLeft = button.style.paddingRight = 4;
-            Truncate(button);
-        }
-        line.Add(slot);
-    }
+    private static void AddEmptyAction(VisualElement line) => AddListActionSlot(line, new VisualElement { pickingMode = PickingMode.Ignore });
 
     private void ArrangeRow(VisualElement line)
     {

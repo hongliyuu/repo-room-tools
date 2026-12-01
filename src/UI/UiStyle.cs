@@ -325,6 +325,28 @@ internal static class UiStyle
         control.style.opacity = enabled ? 1 : 0.5f;
     }
 
+    internal static void StyleListRow(VisualElement row)
+    {
+        row.style.flexShrink = 0;
+        row.style.borderBottomWidth = 1;
+        row.style.borderBottomColor = Divider;
+        row.style.paddingTop = row.style.paddingBottom = 3;
+    }
+
+    internal static void AddListActionSlot(VisualElement actions, VisualElement slot)
+    {
+        slot.style.flexBasis = 0;
+        slot.style.flexGrow = 1;
+        slot.style.minWidth = 0;
+        slot.style.marginLeft = 4;
+        if (slot is Button button)
+        {
+            button.style.paddingLeft = button.style.paddingRight = 4;
+            Truncate(button);
+        }
+        actions.Add(slot);
+    }
+
     internal static void Outline(VisualElement element)
     {
         var style = element.style;
@@ -370,6 +392,14 @@ internal static class UiStyle
         var scroll = new ScrollView(ScrollViewMode.Vertical);
         StyleScrollView(scroll);
         return scroll;
+    }
+
+    internal static void StyleListView(ListView list)
+    {
+        // Each page already reports its empty state through a localized status label.
+        list.makeNoneElement = () => new VisualElement { pickingMode = PickingMode.Ignore };
+        if (list.Q<ScrollView>() is { } scroll)
+            StyleScrollView(scroll);
     }
 
     internal static void StyleScrollView(ScrollView scroll)

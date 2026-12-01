@@ -4,6 +4,7 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using Photon.Realtime;
 using RoomTools.Features.Display;
+using RoomTools.Features.Enemies;
 using RoomTools.Features.Items;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
@@ -65,6 +66,10 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private PageTabs vehicleTabs = null!;
     private PageTabs spawnTabs = null!;
     private SpawnPage[] spawnPages = null!;
+    private PageTabs enemyTabs = null!;
+    private EnemiesPage enemiesPage = null!;
+    private SpawnPage enemySpawnPage = null!;
+    private ConfigEntry<int> enemySpawnMultiplier = null!;
     private LabelSettings labelSettings = null!;
     private EnemyHealthSync enemyHealthSync = null!;
     private PageTabs labelTabs = null!;
@@ -114,6 +119,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         showRoomStatus = Config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
         labelSettings = new LabelSettings(Config);
         enemyHealthSync = new EnemyHealthSync();
+        enemySpawnMultiplier = Config.Bind("Enemies", "SpawnMultiplier", 1, new ConfigDescription(
+            "Enemy count multiplier applied when generating the next level.",
+            new AcceptableValueRange<int>(1, EnemyControls.MaximumMultiplier)));
         shopStockPercentage = Config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
             "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
             new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));
@@ -132,6 +140,31 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             Logger.LogWarning($"Team upgrade patches are unavailable: {error}");
         }
         harmony = new Harmony(PluginId);
+        try
+        {
+            harmony.PatchAll(typeof(EnemyControls.SpawnCounts));
+            EnemyControls.SpawnMultiplier = enemySpawnMultiplier;
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Enemy spawn multiplier is unavailable: {error}");
+        }
+        try
+        {
+            EnemyControls.InstallProtection(harmony);
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Enemy invincibility is unavailable: {error}");
+        }
+        try
+        {
+            harmony.PatchAll(typeof(EnemyControls.MenuRespawnDelay));
+        }
+        catch (System.Exception error)
+        {
+            Logger.LogWarning($"Enemy respawn delay is unavailable: {error}");
+        }
         manualExtraction = new ManualExtraction(Config, Logger);
         try
         {
@@ -284,6 +317,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         int itemTab = itemTabs?.Selected ?? 0;
         int vehicleTab = vehicleTabs?.Selected ?? 0;
         int spawnTab = spawnTabs?.Selected ?? 0;
+        int enemyTab = enemyTabs?.Selected ?? 0;
         int labelTab = labelTabs?.Selected ?? 0;
         bool reopen = window?.IsOpen == true;
         window?.Close();
@@ -324,12 +358,15 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         spawnPages = new[]
         {
             new SpawnPage(text, SpawnCatalog.Kind.Equipment, Logger, Notify),
-            new SpawnPage(text, SpawnCatalog.Kind.Valuables, Logger, Notify),
-            new SpawnPage(text, SpawnCatalog.Kind.Enemies, Logger, Notify)
+            new SpawnPage(text, SpawnCatalog.Kind.Valuables, Logger, Notify)
         };
         spawnTabs = new PageTabs(text["spawn"], (text["sceneItemsEquipment"], spawnPages[0]),
-            (text["sceneItemsValuables"], spawnPages[1]), (text["spawnEnemies"], spawnPages[2]));
+            (text["sceneItemsValuables"], spawnPages[1]));
         spawnTabs.Select(spawnTab);
+        enemiesPage = new EnemiesPage(text, enemySpawnMultiplier, enemyHealthSync, Logger, Notify);
+        enemySpawnPage = new SpawnPage(text, SpawnCatalog.Kind.Enemies, Logger, Notify);
+        enemyTabs = new PageTabs(text["spawnEnemies"], (text["enemyList"], enemiesPage), (text["spawn"], enemySpawnPage));
+        enemyTabs.Select(enemyTab);
         labelTabs = new PageTabs(text["labelsPage"],
             (text["labelsAlways"], LabelPages.Build(text, labelSettings, scanning: false)),
             (text["labelsScan"], LabelPages.Build(text, labelSettings, scanning: true)));
@@ -340,7 +377,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window = new RoomToolsWindow(transform, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout, interfaceScale.Value,
             (text["room"], roomPage), (text["players"], playerTabs), (text["round"], roundPage),
             (text["upgrades"], upgradesPage), (text["items"], itemTabs), (text["vehicles"], vehicleTabs),
-            (text["spawn"], spawnTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
+            (text["spawn"], spawnTabs), (text["spawnEnemies"], enemyTabs), (text["labelsPage"], labelTabs), (text["activity"], activityPage),
             (text["settings"], settingsPage));
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(Logger, window.DiagnosticRoot);
@@ -421,8 +458,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
                     sceneItemsPage.Refresh();
                 if (sceneVehiclesPage.panel != null)
                     sceneVehiclesPage.Refresh();
-                if (spawnTabs.panel != null)
-                    spawnPages[spawnTabs.Selected].Refresh();
+                RefreshSpawnAndEnemyPages();
                 window.SetRoomStatus(roomPage.StatusText);
             }
         }
@@ -455,7 +491,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             playerAbilities.ToggleFlight();
         bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
             && ShortcutPressed(labelSettings.ScanShortcut.Value);
-        enemyHealthSync.Refresh(gameplay &&
+        enemyHealthSync.Refresh(window.IsOpen && enemiesPage.panel != null || gameplay &&
             (labelSettings.Always.Includes(LabelSettings.Kind.Enemy) && labelSettings.Always.EnemyHealth.Value
              || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy) && labelSettings.Scan.EnemyHealth.Value));
         worldLabels.Refresh(gameplay, scanPressed);
@@ -728,8 +764,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             sceneItemsPage.Refresh();
         if (sceneVehiclesPage.panel != null)
             sceneVehiclesPage.Refresh();
-        if (spawnTabs.panel != null)
-            spawnPages[spawnTabs.Selected].Refresh();
+        RefreshSpawnAndEnemyPages();
         upgradesPage.Refresh();
         wasCursorVisible = Cursor.visible;
         previousCursorLock = Cursor.lockState;
@@ -750,6 +785,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         savesPage.ResetConfirmation();
         sceneItemsPage.ResetConfirmation();
         sceneVehiclesPage.ResetConfirmation();
+        enemiesPage.ResetConfirmation();
         NativeMenu.OwnsGameplayInput = false;
         NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
         settingsPage.Refresh();
@@ -757,8 +793,20 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         nextRefresh = 0;
     }
 
+    private void RefreshSpawnAndEnemyPages()
+    {
+        if (spawnTabs.panel != null)
+            spawnPages[spawnTabs.Selected].Refresh();
+        if (enemiesPage.panel != null)
+            enemiesPage.Refresh();
+        if (enemySpawnPage.panel != null)
+            enemySpawnPage.Refresh();
+    }
+
     private void OnSceneChanged(Scene previous, Scene current)
     {
+        EnemyControls.ResetProtection();
+        EnemyControls.ResetRespawnDelays();
         playerAbilities.StopFlight();
         playerAbilitiesPage.ResetConfirmation();
         cartCargoScaling.Reset();
@@ -785,6 +833,9 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         if (RoomInventory.Instance == roomInventory)
             RoomInventory.Instance = null;
         enemyHealthSync?.Dispose();
+        EnemyControls.SpawnMultiplier = null;
+        EnemyControls.UninstallProtection();
+        EnemyControls.ResetRespawnDelays();
         if (PlayerBans.Instance == playerBans)
             PlayerBans.Instance = null;
         ShopStock.Percentage = null;

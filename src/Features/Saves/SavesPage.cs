@@ -84,9 +84,8 @@ internal sealed class SavesPage : VisualElement
         table.style.minHeight = 38;
         table.style.flexShrink = 1;
         frame.Add(table);
-        var scroll = table.Q<ScrollView>();
-        StyleScrollView(scroll);
-        scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(evt =>
+        StyleListView(table);
+        table.Q<ScrollView>().contentViewport.RegisterCallback<GeometryChangedEvent>(evt =>
         {
             if (evt.newRect.width > 0)
                 header.style.width = evt.newRect.width;

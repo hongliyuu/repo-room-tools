@@ -25,12 +25,8 @@ internal sealed class CartCargoScaling
     private const float CartOpeningHeight = 0.55f;
 
     private static readonly FieldInfo? GrabEnemy = AccessTools.Field(typeof(PhysGrabObject), "enemyRigidbody");
-    private static readonly FieldInfo? EnemyCurrentHealth = AccessTools.Field(typeof(EnemyHealth), "healthCurrent");
-    private static readonly FieldInfo? EnemyDying = AccessTools.Field(typeof(EnemyHealth), "deadImpulse");
-    private static readonly FieldInfo? EnemyDead = AccessTools.Field(typeof(EnemyHealth), "dead");
     private static readonly FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
     private static readonly FieldInfo? EnemyBody = AccessTools.Field(typeof(EnemyParent), "Enemy");
-    private static readonly MethodInfo? EnemyDeath = AccessTools.Method(typeof(EnemyHealth), "Death", new[] { typeof(Vector3) });
     private static readonly FieldInfo? PlayerCollider = AccessTools.Field(typeof(PlayerAvatar), "playerCollider");
     private static readonly FieldInfo? PlayerCrouching = AccessTools.Field(typeof(PlayerAvatar), "isCrouching");
     private static CartCargoScaling? instance;
@@ -110,8 +106,7 @@ internal sealed class CartCargoScaling
     private (string Caption, ConfigEntry<bool> Enabled, ConfigEntry<int> Percent) Equipment { get; }
     private (string Caption, ConfigEntry<bool> Enabled, ConfigEntry<int> Percent) CosmeticBoxes { get; }
     private (string Caption, ConfigEntry<bool> Enabled, ConfigEntry<int> Percent) DeathHeads { get; }
-    internal static bool CanCrush => GrabEnemy != null && EnemyCurrentHealth != null && EnemyDying != null && EnemyDead != null
-        && EnemySpawned != null && EnemyBody != null && EnemyDeath != null;
+    internal static bool CanCrush => GrabEnemy != null && EnemySpawned != null && EnemyBody != null && EnemyControls.KillAvailable;
 
     internal bool Available
     {
@@ -389,26 +384,10 @@ internal sealed class CartCargoScaling
 
     private void TryCrush(EnemyHealth? health, PhysGrabCart cart)
     {
-        if (!health || !health.isActiveAndEnabled || EnemyCurrentHealth!.GetValue(health) is not int current || current <= 0
-            || EnemyDying!.GetValue(health) is not false || EnemyDead!.GetValue(health) is not false
-            || (GameManager.Multiplayer() && (!health.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)))
-            return;
-
         try
         {
-            // Match the lethal hit path, including the original death RPC and loot.
-            EnemyCurrentHealth.SetValue(health, 0);
-            try
-            {
-                EnemyDeath!.Invoke(health, new object[] { Vector3.up });
-            }
-            catch
-            {
-                if (health && EnemyDying.GetValue(health) is false && EnemyDead.GetValue(health) is false)
-                    EnemyCurrentHealth.SetValue(health, current);
-                throw;
-            }
-            logger.LogInfo($"Cart crushed {health.name} in {cart.name}.");
+            if (EnemyControls.TryKill(health))
+                logger.LogInfo($"Cart crushed {health!.name} in {cart.name}.");
         }
         catch (Exception error)
         {
