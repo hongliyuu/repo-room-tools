@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using Photon.Realtime;
 using RoomTools.Features.Saves;
 using RoomTools.Localization;
 using UnityEngine;
@@ -15,11 +18,13 @@ internal static class PublicRoomSaves
         AccessTools.FieldRefAccess<MenuPage, MenuPage>("pageUnderThisPage");
     private static (MenuPage Page, string RoomName, UnityAction<string> Confirm, int PreviousMode)? picker;
     private static (string Slot, List<string> Backups)? pendingLoad;
+    private static (string Original, string Published)? pendingRoomName;
+    private static ConfigEntry<string>? lastRoomName;
     private static bool openingPublicRoomPrompt;
     private static ManualLogSource? logger;
     private static Func<UiText>? getText;
 
-    internal static void Install(Harmony harmony, ManualLogSource log, Func<UiText> text)
+    internal static void Install(Harmony harmony, ConfigFile config, ManualLogSource log, Func<UiText> text)
     {
         harmony.PatchAll(typeof(CreateRoom));
         harmony.PatchAll(typeof(RoomNamePrompt));
@@ -27,6 +32,9 @@ internal static class PublicRoomSaves
         harmony.PatchAll(typeof(NewGame));
         harmony.PatchAll(typeof(GoBack));
         harmony.PatchAll(typeof(LoadInsteadOfCreate));
+        harmony.PatchAll(typeof(RoomCreationResult));
+        lastRoomName = config.Bind("Room", "LastPublicRoomName", string.Empty,
+            "The original name entered for the last successfully created public room.");
         logger = log;
         getText = text;
     }
@@ -57,6 +65,8 @@ internal static class PublicRoomSaves
     internal static void Uninstall()
     {
         Close();
+        pendingRoomName = null;
+        lastRoomName = null;
         getText = null;
         logger = null;
     }
@@ -76,12 +86,15 @@ internal static class PublicRoomSaves
     [HarmonyPatch(typeof(MenuManager), nameof(MenuManager.PagePopUpTextInput))]
     private static class RoomNamePrompt
     {
-        private static void Prefix(MenuManager __instance, ref UnityAction<string> confirmEvent)
+        private static void Prefix(MenuManager __instance, ref string defaultText, ref UnityAction<string> confirmEvent)
         {
             if (!openingPublicRoomPrompt || confirmEvent == null
                 || NativeMenu.GetCurrentPage() is not { menuPageIndex: MenuPageIndex.ServerList } serverList)
                 return;
 
+            pendingRoomName = null;
+            if (lastRoomName?.Value is { Length: > 0 } remembered)
+                defaultText = remembered;
             var nativeConfirm = confirmEvent;
             confirmEvent = roomName =>
             {
@@ -101,10 +114,57 @@ internal static class PublicRoomSaves
 
             void ConfirmNamedRoom(string roomName)
             {
+                string published = roomName;
                 if (LateJoining.Instance?.PrefixPublicRoomName.Value == true && getText?.Invoke() is { } text)
-                    roomName = text.WithLateJoinPrefix(roomName);
-                nativeConfirm(roomName);
+                    published = text.WithLateJoinPrefix(roomName);
+                nativeConfirm(published);
+                pendingRoomName = (roomName, published);
             }
+        }
+    }
+
+    [HarmonyPatch]
+    private static class RoomCreationResult
+    {
+        private static readonly AccessTools.FieldRef<DataDirector, string> RequestedRoomName =
+            AccessTools.FieldRefAccess<DataDirector, string>("networkServerName");
+        private static readonly AccessTools.FieldRef<GameManager, bool> ConnectRandom =
+            AccessTools.FieldRefAccess<GameManager, bool>("connectRandom");
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnJoinedRoom))]
+        private static void RememberName()
+        {
+            var attempt = pendingRoomName;
+            pendingRoomName = null;
+            // OnJoinedRoom confirms the host entered, and the native request still holds the published name.
+            if (attempt is not { } name || lastRoomName is not { } setting
+                || RoomControls.HostRoom == null || !GameManager.instance || !ConnectRandom(GameManager.instance)
+                || !DataDirector.instance
+                || !string.Equals(RequestedRoomName(DataDirector.instance), name.Published, StringComparison.Ordinal))
+                return;
+
+            try
+            {
+                setting.Value = name.Original;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logger?.LogWarning($"Could not remember the public room name: {error.Message}");
+            }
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnCreateRoomFailed))]
+        private static void OnFailed() => pendingRoomName = null;
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.OnDisconnected))]
+        private static void OnDisconnected(DisconnectCause __0)
+        {
+            // The native create flow can disconnect from its previous session before connecting.
+            if (__0 != DisconnectCause.DisconnectByClientLogic)
+                pendingRoomName = null;
         }
     }
 

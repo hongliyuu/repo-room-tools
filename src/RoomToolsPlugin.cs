@@ -256,7 +256,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         publicRoomSavesHarmony = new Harmony($"{PluginId}.publicroomsaves");
         try
         {
-            PublicRoomSaves.Install(publicRoomSavesHarmony, Logger, () => new UiText(currentLanguage));
+            PublicRoomSaves.Install(publicRoomSavesHarmony, Config, Logger, () => new UiText(currentLanguage));
         }
         catch (System.Exception error)
         {
