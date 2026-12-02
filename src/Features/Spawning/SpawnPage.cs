@@ -62,24 +62,8 @@ internal sealed class SpawnPage : VisualElement
         toolbar.style.marginBottom = 6;
         directory.Add(toolbar);
 
-        var filters = MakeActionRow();
-        filters.style.flexWrap = Wrap.NoWrap;
-        filters.style.flexShrink = 0;
-        filters.style.width = 408;
-        filters.style.maxWidth = Length.Percent(100);
-        filters.style.marginBottom = 4;
-        toolbar.Add(filters);
-        search = MakeTextField(252, TextAnchor.MiddleLeft);
-        search.textEdition.placeholder = text["spawnSearch"];
-        search.tooltip = text["spawnSearch"];
-        search.style.flexShrink = 1;
-        search.style.marginRight = 8;
-        filters.Add(search);
-
-        category = MakeDropdown(new List<string> { text["spawnAll"] }, 0, 148);
-        category.tooltip = text["spawnCategory"];
-        category.style.flexShrink = 1;
-        filters.Add(category);
+        (search, category) = AddSearchAndCategory(toolbar, text["spawnSearch"], text["spawnCategory"],
+            new List<string> { text["spawnAll"] }, 0);
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.marginBottom = 5;
         Truncate(count);

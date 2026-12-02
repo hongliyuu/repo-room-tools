@@ -84,6 +84,30 @@ internal static class UiStyle
         return row;
     }
 
+    internal static (TextField Search, DropdownField Category) AddSearchAndCategory(
+        VisualElement toolbar, string searchHint, string categoryHint, List<string> choices, int index)
+    {
+        var filters = MakeActionRow();
+        filters.style.flexWrap = Wrap.NoWrap;
+        filters.style.flexShrink = 0;
+        filters.style.width = 408;
+        filters.style.maxWidth = Length.Percent(100);
+        filters.style.marginBottom = 4;
+        toolbar.Add(filters);
+
+        var search = MakeTextField(252, TextAnchor.MiddleLeft);
+        search.textEdition.placeholder = search.tooltip = searchHint;
+        search.style.flexShrink = 1;
+        search.style.marginRight = 8;
+        filters.Add(search);
+
+        var category = MakeDropdown(choices, index, 148);
+        category.tooltip = categoryHint;
+        category.style.flexShrink = 1;
+        filters.Add(category);
+        return (search, category);
+    }
+
     internal static DropdownField MakeDropdown(List<string> choices, int index, int width)
     {
         var field = new DropdownField(null, choices, index);
@@ -372,6 +396,34 @@ internal static class UiStyle
         row.style.paddingTop = row.style.paddingBottom = 3;
     }
 
+    internal const int ObjectListRowHeight = 39;
+
+    internal static void StyleObjectListRow(VisualElement row)
+    {
+        StyleListRow(row);
+        row.style.minHeight = ObjectListRowHeight;
+        row.style.paddingLeft = row.style.paddingRight = 8;
+    }
+
+    internal static void StyleObjectListName(TextElement name)
+    {
+        name.style.flexGrow = 1;
+        name.style.flexBasis = 0;
+        name.style.minWidth = 0;
+        Truncate(name);
+    }
+
+    internal static Label MakeObjectListMetric(int width)
+    {
+        var metric = MakeLabel(string.Empty, BodyText, Muted);
+        metric.style.width = width;
+        metric.style.flexShrink = 0;
+        metric.style.marginRight = 8;
+        metric.style.unityTextAlign = TextAnchor.MiddleRight;
+        Truncate(metric);
+        return metric;
+    }
+
     internal static void AddListActionSlot(VisualElement actions, VisualElement slot)
     {
         slot.style.flexBasis = 0;
@@ -380,6 +432,7 @@ internal static class UiStyle
         slot.style.marginLeft = 4;
         if (slot is Button button)
         {
+            button.style.marginTop = button.style.marginBottom = 0;
             button.style.paddingLeft = button.style.paddingRight = 4;
             Truncate(button);
         }

@@ -15,13 +15,22 @@ namespace RoomTools.Features.Items;
 
 internal sealed class SceneItemsPage : VisualElement
 {
+    private static readonly (SceneItems.Kind? Kind, string Caption)[] Categories =
+    {
+        (null, "spawnAll"),
+        (SceneItems.Kind.Equipment, "sceneItemsEquipment"),
+        (SceneItems.Kind.Valuable, "sceneItemsValuables"),
+        (SceneItems.Kind.Orb, "sceneItemsOrbs"),
+        (SceneItems.Kind.CosmeticBox, "sceneItemsCosmetics"),
+    };
+
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly SceneItemProtection protection;
     private readonly bool vehiclesOnly;
     private readonly Action<string, bool> notify;
     private readonly TextField search;
-    private readonly Toggle[] filters;
+    private readonly DropdownField? category;
     private readonly Label count;
     private readonly ScrollView rows;
     private readonly InlineConfirmation deleteConfirmation;
@@ -29,11 +38,11 @@ internal sealed class SceneItemsPage : VisualElement
     private readonly List<SceneItems.Entry> items = new();
     private readonly Dictionary<(Item Definition, string PrefabName), string> itemNames = new();
     private readonly List<(Toggle Checkbox, ConfigEntry<bool> Setting, Func<string?> BlockReason)> ruleChecks = new();
-    private readonly List<(SceneItems.Entry Item, VisualElement Row, Button Name, Label Distance, Label? Value,
+    private readonly List<(SceneItems.Entry Item, VisualElement Line, Label Distance, Label? Value,
         Button Move, Button? Extra, Button? Protect, Button? Delete)> itemRows = new();
     private HashSet<PhysGrabObject> cartContents = new();
-    private PhysGrabObject? selected;
     private bool compactRows = true;
+    private int ActionWidth => (vehiclesOnly ? 2 : 3) * (text.IsChinese ? 76 : 104);
 
     internal SceneItemsPage(UiText text, SceneItemProtection protection, ConfigFile config, ManualLogSource logger,
         Action<string, bool> notify, bool vehiclesOnly = false, EnemyOrbRules? orbRules = null)
@@ -80,35 +89,31 @@ internal sealed class SceneItemsPage : VisualElement
 
         var toolbar = MakeActionRow();
         toolbar.style.flexShrink = 0;
-        toolbar.style.marginBottom = 4;
+        toolbar.style.marginBottom = vehiclesOnly ? 4 : 6;
         inventory.Add(toolbar);
-        search = MakeTextField(230, TextAnchor.MiddleLeft);
-        string searchHint = text[vehiclesOnly ? "sceneVehicleSearch" : "sceneItemSearch"];
-        search.textEdition.placeholder = searchHint;
-        search.tooltip = searchHint;
-        search.style.flexShrink = 1;
-        search.style.minWidth = 130;
-        search.style.marginRight = 8;
-        search.style.marginBottom = 4;
-        toolbar.Add(search);
-        filters = vehiclesOnly ? Array.Empty<Toggle>() : new[]
+        if (vehiclesOnly)
         {
-            ("sceneItemsEquipment", "ShowEquipment"), ("sceneItemsValuables", "ShowValuables"),
-            ("sceneItemsOrbs", "ShowOrbs"), ("sceneItemsCosmetics", "ShowCosmeticBoxes")
+            search = MakeTextField(230, TextAnchor.MiddleLeft);
+            search.textEdition.placeholder = search.tooltip = text["sceneVehicleSearch"];
+            search.style.flexShrink = 1;
+            search.style.minWidth = 130;
+            search.style.marginRight = 8;
+            search.style.marginBottom = 4;
+            toolbar.Add(search);
         }
-            .Select(filter =>
+        else
+        {
+            var setting = config.Bind("SceneItemFilters", "Category", 0,
+                new ConfigDescription("Category shown in the scene item list.",
+                    new AcceptableValueRange<int>(0, Categories.Length - 1)));
+            (search, category) = AddSearchAndCategory(toolbar, text["sceneItemSearch"], text["spawnCategory"],
+                Categories.Select(entry => text[entry.Caption]).ToList(), setting.Value);
+            category.RegisterValueChangedCallback(_ =>
             {
-                var setting = config.Bind("SceneItemFilters", filter.Item2, true);
-                var toggle = MakeCheckbox(text[filter.Item1], enabled =>
-                {
-                    setting.Value = enabled;
-                    RenderRows();
-                });
-                toggle.style.marginRight = 12;
-                SetCheckboxValue(toggle, setting.Value);
-                toolbar.Add(toggle);
-                return toggle;
-            }).ToArray();
+                setting.Value = Math.Max(0, category.index);
+                RenderRows();
+            });
+        }
 
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.flexShrink = 0;
@@ -121,12 +126,13 @@ internal sealed class SceneItemsPage : VisualElement
         rows.contentContainer.style.paddingBottom = 4;
         rows.contentViewport.RegisterCallback<GeometryChangedEvent>(change =>
         {
-            bool compact = change.newRect.width < 530;
+            int metricsWidth = vehiclesOnly ? 58 : 138;
+            bool compact = change.newRect.width < 136 + metricsWidth + ActionWidth;
             if (compactRows == compact)
                 return;
             compactRows = compact;
             foreach (var entry in itemRows)
-                ArrangeRow(entry.Row[0]);
+                ArrangeRow(entry.Line);
         });
         inventory.Add(rows);
 
@@ -198,7 +204,6 @@ internal sealed class SceneItemsPage : VisualElement
         items.Clear();
         snapshot.Clear();
         itemNames.Clear();
-        selected = null;
         cartContents.Clear();
         RenderRows();
     }
@@ -208,7 +213,8 @@ internal sealed class SceneItemsPage : VisualElement
         ResetConfirmation();
         string query = search.value?.Trim() ?? string.Empty;
         var available = items.Where(item => item.Object && !cartContents.Contains(item.Object)).ToArray();
-        var visible = available.Where(item => vehiclesOnly || filters[(int)item.Category].value)
+        var kind = category is { index: > 0 } ? Categories[category.index].Kind : null;
+        var visible = available.Where(item => kind == null || item.Category == kind)
             .Select(item => (Item: item, Name: ItemName(item)))
             .Where(row => row.Name.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0
                 || row.Item.Object.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
@@ -223,43 +229,30 @@ internal sealed class SceneItemsPage : VisualElement
         {
             string caption = repeated.ContainsKey(name) ? $"{name} ({++repeated[name]})" : name;
             var row = new VisualElement();
-            StyleListRow(row);
+            StyleObjectListRow(row);
             var line = MakeActionRow();
             line.style.flexWrap = Wrap.NoWrap;
             line.style.flexShrink = 0;
-            line.style.alignItems = Align.Stretch;
             row.Add(line);
             var identity = MakeActionRow();
             identity.style.minWidth = 0;
             identity.style.flexShrink = 0;
             identity.style.flexWrap = Wrap.NoWrap;
             line.Add(identity);
-            var title = MakeButton(caption, () => Select(item.Object), Surface, Ink);
-            title.style.flexGrow = 1;
-            title.style.minWidth = 0;
-            title.style.unityTextAlign = TextAnchor.MiddleLeft;
-            title.style.marginRight = 6;
+            var title = MakeLabel(caption, BodyText, Ink);
             title.tooltip = caption;
-            Truncate(title);
+            StyleObjectListName(title);
             identity.Add(title);
-            var distance = MakeLabel(string.Empty, BodyText, Muted);
-            distance.style.width = 50;
-            distance.style.flexShrink = 0;
-            distance.style.marginRight = 8;
-            distance.style.unityTextAlign = TextAnchor.MiddleRight;
-            Truncate(distance);
-            identity.Add(distance);
+            var distance = MakeObjectListMetric(50);
+            distance.style.flexShrink = 1;
             Label? value = null;
             if (!vehiclesOnly)
             {
-                value = MakeLabel(string.Empty, BodyText, Muted);
-                value.style.width = 72;
-                value.style.flexShrink = 0;
-                value.style.marginRight = 8;
-                value.style.unityTextAlign = TextAnchor.MiddleRight;
-                Truncate(value);
+                value = MakeObjectListMetric(72);
+                value.style.flexShrink = 1;
                 identity.Add(value);
             }
+            identity.Add(distance);
             var actions = MakeActionRow();
             actions.style.flexShrink = 0;
             actions.style.flexWrap = Wrap.NoWrap;
@@ -289,18 +282,16 @@ internal sealed class SceneItemsPage : VisualElement
                 protect = AddAction(actions, "sceneItemInvincible", () => ToggleProtection(item.Object));
 
             ArrangeRow(line);
-            itemRows.Add((item, row, title, distance, value, move, extra, protect, delete));
+            itemRows.Add((item, line, distance, value, move, extra, protect, delete));
             rows.Add(row);
         }
-        if (!visible.Any(row => row.Item.Object == selected))
-            selected = null;
         UpdateCount(visible.Length, available.Length);
         RefreshRows();
     }
 
     private Button AddAction(VisualElement line, string key, Action action)
     {
-        var button = MakeButton(text[key], action);
+        var button = MakeButton(text[key], action, Surface, Accent);
         AddListActionSlot(line, button);
         return button;
     }
@@ -310,17 +301,14 @@ internal sealed class SceneItemsPage : VisualElement
     private void ArrangeRow(VisualElement line)
     {
         line.style.flexDirection = compactRows ? FlexDirection.Column : FlexDirection.Row;
+        line[0].style.width = compactRows ? Length.Percent(100) : StyleKeyword.Auto;
         line[0].style.flexGrow = compactRows ? 0 : 1;
         line[0].style.flexBasis = compactRows ? new StyleLength(StyleKeyword.Auto) : new StyleLength(0f);
-        line[1].style.width = compactRows ? Length.Percent(100) : new Length(vehiclesOnly ? 216 : 324);
+        line[0][0].style.minWidth = compactRows ? 64 : 0;
+        line[1].style.width = ActionWidth;
+        line[1].style.maxWidth = Length.Percent(100);
+        line[1].style.alignSelf = compactRows ? Align.FlexEnd : Align.Center;
         line[1].style.marginTop = compactRows ? 4 : 0;
-    }
-
-    private void Select(PhysGrabObject obj)
-    {
-        ResetConfirmation();
-        selected = obj;
-        RefreshRows();
     }
 
     private void RefreshRows()
@@ -332,12 +320,8 @@ internal sealed class SceneItemsPage : VisualElement
         var localPlayer = SemiFunc.PlayerAvatarLocal();
         Vector3? origin = localPlayer && PlayerRoster.GetLife(localPlayer) == PlayerLife.Alive
             ? localPlayer.transform.position : null;
-        foreach (var (item, row, title, distance, value, move, extra, protect, delete) in itemRows)
+        foreach (var (item, _, distance, value, move, extra, protect, delete) in itemRows)
         {
-            bool active = item.Object == selected;
-            row.style.backgroundColor = active ? AccentBackground : Surface;
-            SetButtonSelected(title, active, Surface, AccentBackground);
-            title.style.color = active ? Accent : Ink;
             var obj = item.Object;
             string range = origin is { } position && obj
                 ? text.Format("sceneItemDistance", Mathf.RoundToInt(Vector3.Distance(position, obj.transform.position)))
@@ -385,7 +369,6 @@ internal sealed class SceneItemsPage : VisualElement
     {
         if (deleteConfirmation.TryConfirm(button) || SceneItems.DeleteEquipmentBlockReason(obj) != null)
             return;
-        selected = obj;
         deleteConfirmation.Arm(button, text["sceneEquipmentConfirmDelete"],
             () => Run(obj, SceneItems.TryDeleteEquipment, "sceneEquipmentDeleted"), showCancel: false);
         RefreshRows();
@@ -401,7 +384,6 @@ internal sealed class SceneItemsPage : VisualElement
     private void Run(PhysGrabObject obj, Func<PhysGrabObject, string?> action, string success)
     {
         ResetConfirmation();
-        selected = obj;
         string? errorKey;
         try
         {

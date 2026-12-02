@@ -17,8 +17,8 @@ internal sealed class EnemiesPage : VisualElement
     private sealed class EnemyRow : VisualElement
     {
         internal readonly Label NameLabel = MakeLabel(string.Empty, BodyText, Ink);
-        internal readonly Label Health = MakeLabel(string.Empty, BodyText, Muted);
-        internal readonly Label Distance = MakeLabel(string.Empty, BodyText, Muted);
+        internal readonly Label Health = MakeObjectListMetric(72);
+        internal readonly Label Distance = MakeObjectListMetric(50);
         internal readonly Button Kill;
         internal readonly Button Protection;
         internal readonly Button Freeze;
@@ -28,20 +28,11 @@ internal sealed class EnemiesPage : VisualElement
 
         internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect, Action<EnemyRow> freeze)
         {
-            StyleListRow(this);
+            StyleObjectListRow(this);
             style.flexDirection = FlexDirection.Row;
             style.alignItems = Align.Center;
-            style.paddingLeft = style.paddingRight = 8;
-            style.height = 39;
-            NameLabel.style.flexGrow = 1;
-            NameLabel.style.flexBasis = 0;
-            NameLabel.style.minWidth = 0;
-            Truncate(NameLabel);
-            Health.style.width = 72;
-            Distance.style.width = 50;
-            Health.style.flexShrink = Distance.style.flexShrink = 0;
-            Health.style.marginRight = Distance.style.marginRight = 8;
-            Health.style.unityTextAlign = Distance.style.unityTextAlign = TextAnchor.MiddleRight;
+            style.height = ObjectListRowHeight;
+            StyleObjectListName(NameLabel);
             Add(NameLabel);
             Add(Health);
             Add(Distance);
@@ -156,7 +147,7 @@ internal sealed class EnemiesPage : VisualElement
         list = new ListView
         {
             itemsSource = entries,
-            fixedItemHeight = 39,
+            fixedItemHeight = ObjectListRowHeight,
             selectionType = SelectionType.None,
             makeItem = () => new EnemyRow(text, row => KillOne(row.Target, row.TargetHealth),
                 row => ToggleProtection(row.Target, row.TargetHealth), ToggleFreeze),
