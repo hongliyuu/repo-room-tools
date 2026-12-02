@@ -170,7 +170,7 @@ internal sealed class ManualExtraction
         if (prefab == null)
             return "the common cosmetic box prefab is unavailable";
 
-        // 狭窄入口先尝试缩小按钮，再向入口外侧寻找同样可站立、可抓取的位置。
+        // 常规位置找不到时，允许小一号的按钮贴墙，只检查玩家能否抓到正面。
         string? placement = FindButtonPosition(active, prefab.Prefab, compact: false, out buttonPosition, out buttonRotation, out var panelScale);
         if (placement != null)
             placement = FindButtonPosition(active, prefab.Prefab, compact: true, out buttonPosition, out buttonRotation, out panelScale);
@@ -215,6 +215,7 @@ internal sealed class ManualExtraction
             Blink?.Invoke(target, new object[] { effect, true });
     }
 
+    // 常规搜索给箱体留空，狭窄入口按按钮正面和玩家站位判断能否交互。
     private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, bool compact, out Vector3 position,
         out Quaternion rotation, out Vector3 panelScale)
     {
@@ -244,13 +245,14 @@ internal sealed class ManualExtraction
         if (SceneSpawning.FindBounds(prefab, Quaternion.identity, panelScale) is not { } localBounds)
             return $"{prefab.name} has no supported collider";
         var health = prefab.GetComponent<CosmeticWorldObject>().health;
+        Vector3? localButton = health && health.buttonTransform
+            ? prefab.transform.InverseTransformPoint(health.buttonTransform.position) : null;
         var localFace = health && health.forwardTransform
             ? prefab.transform.InverseTransformDirection(health.forwardTransform.forward) : Vector3.forward;
         localFace.y = 0f;
-        if (health && health.buttonTransform)
+        if (localButton is { } marker)
         {
-            var buttonOffset = Vector3.Scale(prefab.transform.InverseTransformPoint(health.buttonTransform.position), panelScale)
-                - localBounds.center;
+            var buttonOffset = Vector3.Scale(marker, panelScale) - localBounds.center;
             buttonOffset.y = 0f;
             if (buttonOffset.sqrMagnitude > 0.001f)
                 localFace = buttonOffset;
@@ -269,7 +271,7 @@ internal sealed class ManualExtraction
         }
         var faceRotation = Quaternion.Inverse(Quaternion.LookRotation(localFace));
         var entranceRotation = Quaternion.LookRotation(front);
-        var approaches = new List<(Vector3 Direction, Quaternion Rotation, Bounds Bounds, float HalfDepth)>();
+        var approaches = new List<(Vector3 Direction, Quaternion Rotation, Bounds Bounds, float HalfDepth, Vector3 ButtonOffset)>();
         foreach (float yaw in new[] { 0f, -22.5f, 22.5f, -45f, 45f })
         {
             var turn = Quaternion.Euler(0f, yaw, 0f);
@@ -277,7 +279,8 @@ internal sealed class ManualExtraction
             var facingRotation = entranceRotation * relativeRotation;
             if (SceneSpawning.FindBounds(prefab, facingRotation, panelScale) is { } footprint
                 && SceneSpawning.FindBounds(prefab, relativeRotation, panelScale) is { } alignedFootprint)
-                approaches.Add((turn * front, facingRotation, footprint, alignedFootprint.extents.z));
+                approaches.Add((turn * front, facingRotation, footprint, alignedFootprint.extents.z,
+                    localButton is { } button ? facingRotation * Vector3.Scale(button, panelScale) : footprint.center));
         }
         int floors = 0;
         float margin = Mathf.Max(localBounds.extents.x, localBounds.extents.z) + 0.18f;
@@ -288,28 +291,33 @@ internal sealed class ManualExtraction
                 if (Vector3.Dot(approach.Direction, left) * side < -0.05f)
                     continue;
 
-                // Candidates mark the front of the box, while the floor probe starts at its center.
-                var probe = frontEdge - front * (approach.HalfDepth + 0.02f);
+                // 底座贴墙时，从按钮前方取地面高度，避免射线从墙内开始。
+                var baseCenter = frontEdge - front * (approach.HalfDepth + 0.02f);
+                var probe = compact ? frontEdge + approach.Direction * 0.16f : baseCenter;
                 if (!Physics.Raycast(probe + Vector3.up, Vector3.down, out var floor, 2.5f, terrain,
                         QueryTriggerInteraction.Ignore) || floor.normal.y < 0.8f)
                     continue;
                 floors++;
                 var extents = approach.Bounds.extents;
-                if (!SceneItems.HasLandingSupport(floor.point, extents, terrain))
+                if (!compact && !SceneItems.HasLandingSupport(floor.point, extents, terrain))
                     continue;
 
-                var center = floor.point + Vector3.up * (extents.y + 0.08f);
+                var center = new Vector3(baseCenter.x, floor.point.y + extents.y + 0.08f, baseCenter.z);
                 var clearance = extents + new Vector3(0.12f, 0f, 0.12f);
-                if (Physics.CheckBox(center, clearance, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                if (!compact && (Physics.CheckBox(center, clearance, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                     || OverlapsExtraction(center, clearance)
                     || Physics.OverlapBox(center, clearance, Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(SceneItems.IsPitTrigger))
+                        .Any(SceneItems.IsPitTrigger)))
                     continue;
 
-                var standingProbe = floor.point + approach.Direction * (margin + 0.45f);
+                var spawnPosition = center - approach.Bounds.center;
+                var grabPoint = compact ? spawnPosition + approach.ButtonOffset : center;
+                var standingProbe = compact
+                    ? new Vector3(grabPoint.x, floor.point.y, grabPoint.z) + approach.Direction * 0.65f
+                    : floor.point + approach.Direction * (margin + 0.45f);
                 if (!Physics.Raycast(standingProbe + Vector3.up * 0.55f, Vector3.down, out var standingFloor, 1.1f,
                         terrain, QueryTriggerInteraction.Ignore) || standingFloor.normal.y < 0.8f
-                    || !SceneItems.HasLandingSupport(standingFloor.point, new Vector3(0.3f, 0f, 0.3f), terrain)
+                    || (!compact && !SceneItems.HasLandingSupport(standingFloor.point, new Vector3(0.3f, 0f, 0.3f), terrain))
                     || OverlapsExtraction(standingFloor.point + Vector3.up * 0.45f, new Vector3(0.32f, 0.4f, 0.32f)))
                     continue;
 
@@ -319,12 +327,12 @@ internal sealed class ManualExtraction
                 if (Physics.CheckCapsule(lower, upper, 0.32f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                     || Physics.OverlapCapsule(lower, upper, 0.32f, Physics.AllLayers, QueryTriggerInteraction.Collide)
                         .Any(SceneItems.IsPitTrigger)
-                    || Physics.Linecast(upper, center, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    || Physics.Linecast(upper, grabPoint, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                     continue;
 
-                position = center - approach.Bounds.center;
+                position = spawnPosition;
                 rotation = approach.Rotation;
-                logger.LogDebug($"Extraction button front edge is {Vector3.Dot(entrance - frontEdge, front) + 0.02f:F2} m behind the trigger edge.");
+                logger.LogDebug($"Extraction button front edge is {Vector3.Dot(entrance - frontEdge, front) + 0.02f:F2} m behind the trigger edge (compact={compact}).");
                 return null;
             }
         }
@@ -375,7 +383,7 @@ internal sealed class ManualExtraction
                             yield return (entrance + left * lateral - front * setback, side);
                     }
 
-                    foreach (float extraSide in new[] { 0f, 0.2f, 0.45f })
+                    foreach (float extraSide in compact ? new[] { 0f, -0.25f, 0.2f, 0.45f } : new[] { 0f, 0.2f, 0.45f })
                         yield return (corner + left * (side * extraSide), side);
                 }
             }
