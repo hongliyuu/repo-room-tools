@@ -1,7 +1,6 @@
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls.Fields;
-using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.SliderFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
@@ -26,43 +25,38 @@ internal sealed class AppearancePage : VisualElement
 
         var controls = MakeActionRow();
         controls.style.justifyContent = Justify.SpaceBetween;
+        controls.style.minHeight = ControlHeight + 4;
         card.Add(controls);
-        var toggle = MakeSwitch(text["thirdPerson"], enabled =>
+        var toggle = AddCompactSwitch(controls, text["thirdPerson"], view.Enabled.Value, enabled =>
         {
             if (view.Available)
                 view.Enabled.Value = enabled;
         });
-        controls.Add(toggle);
-        var shortcut = shortcutCapture.CreateFixedField(text["thirdPerson"], view.Shortcut);
-        controls.Add(shortcut);
+        toggle.tooltip = text[view.Available ? "thirdPersonHelp" : "thirdPersonUnavailable"];
+        var shortcutRow = MakeActionRow();
+        shortcutRow.style.flexWrap = Wrap.NoWrap;
+        shortcutRow.style.maxWidth = Length.Percent(100);
+        var shortcutCaption = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
+        shortcutCaption.style.marginRight = 8;
+        shortcutRow.Add(shortcutCaption);
+        var shortcut = shortcutCapture.CreateFixedField(text["thirdPersonShortcut"], view.Shortcut);
+        shortcutRow.Add(shortcut);
+        controls.Add(shortcutRow);
 
-        var row = MakeControlRow(card, text["thirdPersonDistance"]);
-        var distanceControls = MakeActionRow();
-        distanceControls.style.flexWrap = Wrap.NoWrap;
-        distanceControls.style.width = 212;
-        distanceControls.style.maxWidth = Length.Percent(100);
-        row.Add(distanceControls);
-        var slider = MakeNumberControl(string.Empty, view.Distance.Value, ThirdPersonCamera.MinimumDistance,
-            ThirdPersonCamera.MaximumDistance, value =>
+        string FormatDistance(int value) => text.Format("thirdPersonMeters", (value * 0.1f).ToString("0.0"));
+        var (slider, readout) = AddSliderRow(card, text["thirdPersonDistance"], view.Distance.Value,
+            ThirdPersonCamera.MinimumDistance, ThirdPersonCamera.MaximumDistance, FormatDistance, value =>
             {
                 if (view.Available)
                     view.Distance.Value = value;
             });
-        slider.style.flexGrow = 1;
-        slider.style.marginTop = 0;
-        slider.labelElement.style.display = DisplayStyle.None;
-        distanceControls.Add(slider);
-        string FormatDistance(int value) => text.Format("thirdPersonMeters", (value * 0.1f).ToString("0.0"));
-        var readout = MakeLabel(FormatDistance(slider.value), BodyText, Ink);
-        readout.style.width = 55;
-        readout.style.flexShrink = 0;
-        readout.style.unityTextAlign = TextAnchor.MiddleRight;
-        distanceControls.Add(readout);
-        slider.RegisterValueChangedCallback(change => readout.text = FormatDistance(change.newValue));
 
-        var description = MakeLabel(text[view.Available ? "thirdPersonHelp" : "thirdPersonUnavailable"], SmallText, Muted);
-        description.style.whiteSpace = WhiteSpace.Normal;
-        card.Add(description);
+        if (!view.Available)
+        {
+            var unavailable = MakeLabel(text["thirdPersonUnavailable"], SmallText, Muted);
+            unavailable.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(unavailable);
+        }
         SetControlEnabled(toggle, view.Available);
         SetControlEnabled(slider, view.Available);
         SetControlEnabled(shortcut, view.Available);

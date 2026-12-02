@@ -20,7 +20,8 @@ internal sealed class SettingsPage : VisualElement
     internal static readonly int[] ScalePresets = { DefaultScale, 70, 80, 90, 110, 120, 125 };
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
-        ConfigEntry<string> theme, ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode, Action<int> applyScale)
+        ConfigEntry<string> theme, ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode,
+        Action<int> applyScale, Action<string> notifySaveFailure)
     {
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -28,9 +29,6 @@ internal sealed class SettingsPage : VisualElement
         Add(scroll);
 
         const int controlWidth = 172;
-        var form = new VisualElement();
-        form.style.flexShrink = 0;
-        scroll.Add(form);
         var appearance = AddSection("settingsAppearance");
         var input = AddSection("settingsShortcuts");
         var themeRow = AddSetting(appearance, "interfaceTheme");
@@ -48,7 +46,7 @@ internal sealed class SettingsPage : VisualElement
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 themePicker.SetValueWithoutNotify(themePicker.choices[UiTheme.IndexOf(theme.Value)]);
-                themePicker.tooltip = text["themeSaveFailed"];
+                notifySaveFailure("themeSaveFailed");
             }
         });
 
@@ -58,14 +56,18 @@ internal sealed class SettingsPage : VisualElement
         var languagePicker = MakeDropdown(captions.ToList(),
             Math.Max(0, Array.IndexOf(codes, language.Value)), controlWidth);
         languages.Add(languagePicker);
-        var languageHint = MakeLabel(string.Empty, BodyText, Danger);
-        languageHint.style.whiteSpace = WhiteSpace.Normal;
-        languageHint.style.display = DisplayStyle.None;
-        appearance.Add(languageHint);
         languagePicker.RegisterValueChangedCallback(_ =>
         {
-            if (languagePicker.index >= 0)
-                ChooseLanguage(codes[languagePicker.index]);
+            if (languagePicker.index < 0)
+                return;
+            try
+            {
+                language.Value = codes[languagePicker.index];
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                notifySaveFailure("languageSaveFailed");
+            }
         });
 
         var scaleRow = AddSetting(appearance, "interfaceScale");
@@ -73,10 +75,6 @@ internal sealed class SettingsPage : VisualElement
         var scalePicker = MakeDropdown(scales.Select(percent => $"{percent}%").ToList(),
             Array.IndexOf(scales, interfaceScale.Value), controlWidth);
         scaleRow.Add(scalePicker);
-        var scaleHint = MakeLabel(string.Empty, BodyText, Danger);
-        scaleHint.style.whiteSpace = WhiteSpace.Normal;
-        scaleHint.style.display = DisplayStyle.None;
-        appearance.Add(scaleHint);
         scalePicker.RegisterValueChangedCallback(_ =>
         {
             if (scalePicker.index < 0)
@@ -87,12 +85,10 @@ internal sealed class SettingsPage : VisualElement
             try
             {
                 interfaceScale.Value = percent;
-                scaleHint.style.display = DisplayStyle.None;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                scaleHint.text = text["scaleSaveFailed"];
-                scaleHint.style.display = DisplayStyle.Flex;
+                notifySaveFailure("scaleSaveFailed");
             }
         });
 
@@ -101,28 +97,18 @@ internal sealed class SettingsPage : VisualElement
         AddSetting(input, "toggleShortcut").Add(shortcutField);
 
         var voice = AddSection("playerVoiceGroup");
-        var musicModeToggle = MakeSwitch(text["microphoneMusicMode"], enabled => microphoneMusicMode.Value = enabled);
-        SetSwitchValue(musicModeToggle, microphoneMusicMode.Value);
-        voice.Add(musicModeToggle);
-        var musicModeScope = MakeLabel(text["microphoneMusicModeScope"], SmallText, Muted);
-        musicModeScope.style.whiteSpace = WhiteSpace.Normal;
-        musicModeScope.style.marginTop = 3;
-        voice.Add(musicModeScope);
+        var musicModeToggle = AddCompactSwitch(voice, text["microphoneMusicMode"], microphoneMusicMode.Value,
+            enabled => microphoneMusicMode.Value = enabled);
+        musicModeToggle.tooltip = text["microphoneMusicModeScope"];
 
         VisualElement AddSection(string caption)
         {
             var card = MakeCard();
             card.style.flexShrink = 0;
-            card.style.paddingLeft = card.style.paddingRight = 16;
-            card.style.paddingTop = card.style.paddingBottom = 8;
-            card.style.marginBottom = 12;
-            var heading = MakeHeading(text[caption], SectionTitle);
-            heading.style.marginBottom = 6;
-            card.Add(heading);
-            form.Add(card);
+            card.Add(MakeHeading(text[caption]));
+            scroll.Add(card);
             return card;
         }
-
         VisualElement AddSetting(VisualElement group, string caption)
         {
             var row = MakeControlRow(group, text[caption], first: group.childCount == 1);
@@ -134,18 +120,5 @@ internal sealed class SettingsPage : VisualElement
             return row;
         }
 
-        void ChooseLanguage(string code)
-        {
-            try
-            {
-                language.Value = code;
-                languageHint.style.display = DisplayStyle.None;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                languageHint.text = text["languageSaveFailed"];
-                languageHint.style.display = DisplayStyle.Flex;
-            }
-        }
     }
 }

@@ -60,6 +60,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private CursorLockMode previousCursorLock;
     private bool loadingCursor;
     private bool capturedInput;
+    private string? settingsSaveFailure;
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
     private MouseDiagnostics? mouseDiagnostics;
 #endif
@@ -160,9 +161,13 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<AppearancePage>("appearancePage", "shirt", (text, _) => new AppearancePage(text, camera, shortcutCapture));
 
     internal void AddLabels() => AddPage<PageTabs>("labelsPage", "eye", (text, previous) =>
-        Tabs(text, "labelsPage", previous,
-            (text["labelsAlways"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: false)),
-            (text["labelsScan"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: true))));
+    {
+        var always = new LabelPage(text, labelSettings, shortcutCapture, scanning: false);
+        var scan = new LabelPage(text, labelSettings, shortcutCapture, scanning: true);
+        Watch(always, close: always.CloseColorPickers);
+        Watch(scan, close: scan.CloseColorPickers);
+        return Tabs(text, "labelsPage", previous, (text["labelsAlways"], always), (text["labelsScan"], scan));
+    });
 
     internal void AddUpgrades(TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
         AddPage<UpgradesPage>("upgrades", "arrow_up", (text, _) =>
@@ -184,7 +189,7 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {
         var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
-            percent => window?.SetScale(percent));
+            percent => window?.SetScale(percent), key => settingsSaveFailure = key);
         var log = new ActivityPage(text, activity);
         Watch(log, log.Refresh);
         return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
@@ -228,6 +233,12 @@ internal sealed class RoomToolsMenu : IDisposable
         var theme = GetTheme();
         if (language != Text.Language || theme != UiStyle.Theme)
             BuildWindow(language, theme);
+        // 切换语言或主题可能重建窗口，在新窗口上显示保存失败提示。
+        if (settingsSaveFailure is { } key)
+        {
+            settingsSaveFailure = null;
+            Notify(Text[key], false);
+        }
     }
 
     private UiTheme GetTheme() => UiTheme.Options[UiTheme.IndexOf(themePreference.Value)];

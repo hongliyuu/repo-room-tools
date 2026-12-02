@@ -13,9 +13,9 @@ internal sealed class ColorPicker : VisualElement
 {
     private static readonly Color32[] Presets =
     {
-        new(255, 77, 77, 255), new(255, 209, 107, 255), new(143, 233, 173, 255),
+        new(255, 77, 77, 255), new(255, 150, 92, 255), new(255, 209, 107, 255), new(143, 233, 173, 255),
         new(121, 228, 230, 255), new(144, 201, 255, 255), new(213, 174, 255, 255),
-        new(255, 255, 255, 255)
+        new(255, 157, 210, 255), new(255, 255, 255, 255)
     };
 
     private readonly VisualElement overlay;
@@ -25,6 +25,7 @@ internal sealed class ColorPicker : VisualElement
     private readonly VisualElement hueMarker;
     private readonly TextField hex;
     private readonly Action<Color>? changed;
+    private Color selectedColor;
     private float hue;
     private float saturation;
     private float brightness;
@@ -34,6 +35,7 @@ internal sealed class ColorPicker : VisualElement
         Color defaultColor, Action<Color>? changed = null)
     {
         this.changed = changed;
+        selectedColor = initialColor;
         var row = MakeActionRow();
         Add(row);
         var label = MakeLabel(caption, 12, Ink);
@@ -117,8 +119,8 @@ internal sealed class ColorPicker : VisualElement
         {
             saturation = position.x;
             brightness = 1 - position.y;
-            ApplyColor();
-        });
+            Refresh();
+        }, CommitColor, RestoreColor);
         palette.Add(field);
 
         var spectrum = new VisualElement { tooltip = text["colorPickerHue"] };
@@ -143,8 +145,8 @@ internal sealed class ColorPicker : VisualElement
         BindDrag(spectrum, position =>
         {
             hue = position.x;
-            ApplyColor();
-        });
+            Refresh();
+        }, CommitColor, RestoreColor);
         palette.Add(spectrum);
 
         var actions = MakeActionRow();
@@ -199,10 +201,9 @@ internal sealed class ColorPicker : VisualElement
         Round(reset, 6);
         Outline(reset);
         fields.Add(reset);
-        Color.RGBToHSV(initialColor, out hue, out saturation, out brightness);
-        Refresh();
+        RestoreColor();
 
-        // 用预览页坐标定位，优先放在触发按钮下方，空间不足时向上展开。
+        // 用页面坐标定位，优先放在触发按钮下方，空间不足时向上展开。
         void ArrangePalette()
         {
             const float edge = 6;
@@ -228,18 +229,30 @@ internal sealed class ColorPicker : VisualElement
         }
     }
 
-    internal void Close() => overlay.style.display = DisplayStyle.None;
+    internal void Close()
+    {
+        if (overlay.style.display.value == DisplayStyle.None)
+            return;
+        overlay.style.display = DisplayStyle.None;
+        RestoreColor();
+    }
 
     private void SelectColor(Color color)
     {
         Color.RGBToHSV(color, out hue, out saturation, out brightness);
-        ApplyColor();
+        CommitColor();
     }
 
-    private void ApplyColor()
+    private void CommitColor()
     {
-        Color color = Refresh();
-        changed?.Invoke(color);
+        selectedColor = Refresh();
+        changed?.Invoke(selectedColor);
+    }
+
+    private void RestoreColor()
+    {
+        Color.RGBToHSV(selectedColor, out hue, out saturation, out brightness);
+        Refresh();
     }
 
     private Color Refresh()
@@ -269,8 +282,8 @@ internal sealed class ColorPicker : VisualElement
         return marker;
     }
 
-    // 捕获拖动，鼠标离开色板时将取值限制在边缘。
-    private static void BindDrag(VisualElement surface, Action<Vector2> change)
+    // 拖动只更新面板预览，松手时保存，取消捕获时恢复最近一次选择。
+    private static void BindDrag(VisualElement surface, Action<Vector2> preview, Action commit, Action restore)
     {
         surface.RegisterCallback<PointerDownEvent>(evt =>
         {
@@ -290,13 +303,18 @@ internal sealed class ColorPicker : VisualElement
         surface.RegisterCallback<PointerUpEvent>(evt =>
         {
             if (surface.HasPointerCapture(evt.pointerId))
+            {
+                Update(evt.position);
+                commit();
                 surface.ReleasePointer(evt.pointerId);
+            }
         });
         surface.RegisterCallback<PointerCancelEvent>(evt =>
         {
             if (surface.HasPointerCapture(evt.pointerId))
                 surface.ReleasePointer(evt.pointerId);
         });
+        surface.RegisterCallback<PointerCaptureOutEvent>(_ => restore());
 
         void Update(Vector2 position)
         {
@@ -304,7 +322,7 @@ internal sealed class ColorPicker : VisualElement
             if (rect.width <= 0 || rect.height <= 0)
                 return;
             var point = surface.WorldToLocal(position) - rect.position;
-            change(new Vector2(Mathf.Clamp01(point.x / rect.width), Mathf.Clamp01(point.y / rect.height)));
+            preview(new Vector2(Mathf.Clamp01(point.x / rect.width), Mathf.Clamp01(point.y / rect.height)));
         }
     }
 

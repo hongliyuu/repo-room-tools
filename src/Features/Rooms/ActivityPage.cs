@@ -31,10 +31,15 @@ internal sealed class ActivityPage : VisualElement
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];
+        search.style.marginBottom = 8;
         card.Add(search);
         rows = MakeScrollView();
         card.Add(rows);
-        search.RegisterValueChangedCallback(_ => Render());
+        search.RegisterValueChangedCallback(_ =>
+        {
+            Render();
+            rows.scrollOffset = Vector2.zero;
+        });
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
     }
 
@@ -68,9 +73,7 @@ internal sealed class ActivityPage : VisualElement
                 && !target.Contains(query, StringComparison.CurrentCultureIgnoreCase))
                 continue;
             var row = new VisualElement();
-            row.style.flexShrink = 0;
-            row.style.borderBottomWidth = 1;
-            row.style.borderBottomColor = Divider;
+            StyleListRow(row);
             row.style.paddingTop = row.style.paddingBottom = 6;
             var title = MakeLabel($"{entry.Time:HH:mm:ss}  ·  {text[entry.Action]}  ·  {name}", BodyText, Ink);
             title.style.whiteSpace = WhiteSpace.Normal;
@@ -86,7 +89,9 @@ internal sealed class ActivityPage : VisualElement
                 result = text.Format("activityOperator", operatorName) + (result.Length > 0 ? " · " + result : "");
             if (entry.Changes is { } changes)
             {
-                var lines = new List<string>(changes.Length + 1) { result };
+                var lines = new List<string>(changes.Length + 1);
+                if (result.Length > 0)
+                    lines.Add(result);
                 foreach (var (subject, field, beforeMin, beforeMax, afterMin, afterMax) in changes)
                 {
                     string label = subject.Length == 0 ? text[field] : $"{text[subject]} · {text[field]}";
