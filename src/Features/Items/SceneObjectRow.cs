@@ -15,6 +15,7 @@ internal sealed class SceneObjectRow : VisualElement
     private readonly UiText text;
     private readonly SceneItemProtection? protection;
     private readonly Button move;
+    private readonly Button movePlayer;
     private readonly Button extra;
     private readonly Button? last;
     private SceneItems.Entry entry;
@@ -39,6 +40,11 @@ internal sealed class SceneObjectRow : VisualElement
         {
             if (entry.Object)
                 run(entry.Object, SceneItems.TryMoveToHost, vehicles ? "sceneVehicleMoved" : "sceneItemMoved");
+        });
+        movePlayer = AddAction("sceneObjectGoTo", () =>
+        {
+            if (entry.Object)
+                run(entry.Object, PlayerRoster.TryMoveNear, "playerMoveSent");
         });
         extra = AddAction("sceneItemRecharge", () =>
         {
@@ -86,6 +92,8 @@ internal sealed class SceneObjectRow : VisualElement
         equipment = item.Category == SceneItems.Kind.Equipment;
         restoreValue = item.Category is SceneItems.Kind.Valuable or SceneItems.Kind.Orb;
         protectable = restoreValue || item.Category == SceneItems.Kind.CosmeticBox;
+        movePlayer.style.display = item.Category == SceneItems.Kind.Vehicle || restoreValue
+            ? DisplayStyle.Flex : DisplayStyle.None;
         rechargeable = (equipment || item.Category == SceneItems.Kind.Vehicle) && item.Object
             && item.Object.TryGetComponent<ItemBattery>(out _);
         Cells.NameLabel.text = Cells.NameLabel.tooltip = name;
@@ -122,6 +130,7 @@ internal sealed class SceneObjectRow : VisualElement
             if (Value is { } emptyValue)
                 emptyValue.text = emptyValue.tooltip = "—";
             SetAvailability(move, "sceneItemGone");
+            SetAvailability(movePlayer, "sceneItemGone");
             SetAvailability(extra, "sceneItemGone");
             return;
         }
@@ -131,6 +140,7 @@ internal sealed class SceneObjectRow : VisualElement
             value.text = value.tooltip = SceneItems.ReadValue(target) is int dollars
                 ? "$" + SemiFunc.DollarGetString(dollars) : "—";
         SetAvailability(move, SceneItems.MoveToHostBlockReason(target));
+        SetAvailability(movePlayer, PlayerRoster.CanMoveNear(target) ? null : "sceneItemMoveUnavailable");
         if (restoreValue)
             SetAvailability(extra, SceneItemActions.RestoreValueBlockReason(target));
         else if (rechargeable)

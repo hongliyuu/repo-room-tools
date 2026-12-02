@@ -136,10 +136,10 @@ internal static class PlayerRoster
     }
 
     internal static bool CanMove(PlayerSummary selected, Move action) =>
-        TryGetMoveActors(selected, action, out _, out _);
+        TryGetMoveActors(selected, action, out _, out _, out _);
 
     internal static bool CanReturnToTruck(PlayerSummary selected) =>
-        TryGetMoveActors(selected, Move.ToTruck, out var mover, out _)
+        TryGetMoveActors(selected, Move.ToTruck, out var mover, out _, out _)
         && (!SemiFunc.GetRoomVolumeAtPosition(TruckMovePosition(mover) + Vector3.up * 0.5f, out var room, out _)
             || !room || !room.Truck);
 
@@ -153,14 +153,33 @@ internal static class PlayerRoster
         return avatar.transform.position;
     }
 
-    internal static bool CanMoveLocalPlayer => CanReposition(SemiFunc.PlayerAvatarLocal());
+    private static bool CanMovePlayers => RoundControls.CanEdit && SceneItems.CanRead;
+
+    internal static bool CanMoveLocalPlayer => CanMovePlayers && CanReposition(SemiFunc.PlayerAvatarLocal());
+
+    internal static bool CanMoveNear(PhysGrabObject target) => CanMoveLocalPlayer && target && !target.dead
+        && SceneItems.Classify(target, out _) is SceneItems.Kind.Vehicle or SceneItems.Kind.Valuable or SceneItems.Kind.Orb;
+
+    // 从目标周围找空位。目标被抓住或车上有人时也可以传送，因为移动的是房主。
+    internal static string? TryMoveNear(PhysGrabObject target)
+    {
+        if (!target || target.dead)
+            return "sceneItemGone";
+        if (!CanMoveNear(target))
+            return "playerActionUnavailable";
+
+        var mover = SemiFunc.PlayerAvatarLocal();
+        var rotation = Quaternion.Euler(0f, mover.transform.eulerAngles.y, 0f);
+        var result = MoveNear(mover, target.transform.position, rotation, 5f);
+        return result == "playerMoveSent" ? null : result;
+    }
 
     internal static string MoveToExtraction(ExtractionPoint point)
     {
         if (!RoundControls.IsCurrentLevelPoint(point) || !point.ramp)
             return "roundActionUnavailable";
         var mover = SemiFunc.PlayerAvatarLocal();
-        if (!CanReposition(mover))
+        if (!CanMovePlayers || !CanReposition(mover))
             return "roundActionUnavailable";
 
         // Extraction retracts the ramp, so use the entrance position the game saved at startup.
@@ -206,8 +225,7 @@ internal static class PlayerRoster
                 if (!CanStandAt(mover, feet, players))
                     continue;
 
-                MoveAvatar(mover, feet, facing, moveTumble: false);
-                return "playerMoveSent";
+                return MoveLivingPlayer(mover, feet, facing);
             }
         }
         return "playerMoveNoLanding";
@@ -216,10 +234,12 @@ internal static class PlayerRoster
     // 传送前重新解析移动对象与目标。回卡车时按状态移动角色或死亡头部。
     internal static string MovePlayer(PlayerSummary selected, Move action, TeamTruckLanding? teamLanding = null)
     {
-        if (!TryGetMoveActors(selected, action, out var mover, out var anchor))
+        if (!TryGetMoveActors(selected, action, out var mover, out var origin, out var rotation))
             return "playerActionUnavailable";
 
-        var rotation = Quaternion.Euler(0, anchor.eulerAngles.y, 0);
+        if (action != Move.ToTruck)
+            return MoveNear(mover, origin, rotation, 3f);
+
         int terrain = LayerMask.GetMask("Default");
         Physics.SyncTransforms();
         var players = SemiFunc.PlayerGetAll();
@@ -233,7 +253,7 @@ internal static class PlayerRoster
                 if (!headObject)
                     return "playerActionUnavailable";
             }
-            var destinations = teamLanding ?? new TeamTruckLanding(anchor.position);
+            var destinations = teamLanding ?? new TeamTruckLanding(origin);
             foreach (var (candidate, volume) in destinations.Candidates)
             {
                 if (!volume || !TryLand(candidate, out var feet, volume))
@@ -241,8 +261,8 @@ internal static class PlayerRoster
                 return LandInTruck(feet);
             }
 
-            foreach (var candidate in SceneSpawning.NearbyCandidates(anchor.position, rotation, 0.8f, 2.6f)
-                .Prepend(anchor.position))
+            foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.8f, 2.6f)
+                .Prepend(origin))
             {
                 if (!TryLand(candidate, out var feet))
                     continue;
@@ -253,31 +273,9 @@ internal static class PlayerRoster
             {
                 if (headObject)
                     headObject!.Teleport(feet + Vector3.up * 0.25f, rotation);
-                else
-                {
-                    var vehicle = ItemVehicle.GetVehicleForPlayer(mover);
-                    if (vehicle)
-                    {
-                        int seat = Array.FindIndex(vehicle.seats, entry => entry.seatedPlayer == mover);
-                        if (seat < 0 || ClearVehicleSeat == null)
-                            return "playerActionUnavailable";
-                        ClearVehicleSeat.Invoke(vehicle, new object[] { seat });
-                        if (mover.physGrabber && vehicle.TryGetComponent<PhotonView>(out var view) && view.ViewID > 0)
-                            mover.physGrabber.OverrideGrabRelease(view.ViewID, 0.5f);
-                    }
-                    MoveAvatar(mover, feet, rotation, moveTumble: IsTumbling?.GetValue(mover) is true);
-                }
+                else if (MoveLivingPlayer(mover, feet, rotation) != "playerMoveSent")
+                    return "playerActionUnavailable";
                 destinations.Reserved.Add(feet);
-                return "playerMoveSent";
-            }
-        }
-        else
-        {
-            foreach (var candidate in SceneSpawning.NearbyCandidates(anchor.position, rotation, 0.85f, 3f))
-            {
-                if (!TryLand(candidate, out var feet))
-                    continue;
-                MoveAvatar(mover, feet, rotation, moveTumble: false);
                 return "playerMoveSent";
             }
         }
@@ -295,11 +293,8 @@ internal static class PlayerRoster
                 if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
                     return false;
             }
-            else if (action == Move.ToTruck && (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _)
-                         || !room || !room.Truck))
-                return false;
-            if (action != Move.ToTruck && Physics.Linecast(anchor.position + Vector3.up, landing + Vector3.up, terrain,
-                    QueryTriggerInteraction.Ignore))
+            else if (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _)
+                         || !room || !room.Truck)
                 return false;
             if (teamLanding?.Reserved.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f) == true
                 || !CanStandAt(mover, landing, players))
@@ -307,6 +302,43 @@ internal static class PlayerRoster
             feet = landing;
             return true;
         }
+    }
+
+    // 玩家和物品目标共用落点检查，跳过墙体、障碍和死亡坑。
+    private static string MoveNear(PlayerAvatar mover, Vector3 origin, Quaternion rotation, float radius)
+    {
+        int terrain = LayerMask.GetMask("Default");
+        Physics.SyncTransforms();
+        var players = SemiFunc.PlayerGetAll();
+        foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.85f, radius))
+        {
+            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
+                continue;
+            var feet = floor.point + Vector3.up * 0.05f;
+            if (Physics.Linecast(origin + Vector3.up, feet + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
+                || !CanStandAt(mover, feet, players))
+                continue;
+
+            return MoveLivingPlayer(mover, feet, rotation);
+        }
+        return "playerMoveNoLanding";
+    }
+
+    // 先解除座位占用，再同步角色和原版布娃娃位置。
+    private static string MoveLivingPlayer(PlayerAvatar mover, Vector3 feet, Quaternion rotation)
+    {
+        var vehicle = ItemVehicle.GetVehicleForPlayer(mover);
+        if (vehicle)
+        {
+            int seat = Array.FindIndex(vehicle.seats, entry => entry.seatedPlayer == mover);
+            if (seat < 0 || ClearVehicleSeat == null)
+                return "playerActionUnavailable";
+            ClearVehicleSeat.Invoke(vehicle, new object[] { seat });
+            if (mover.physGrabber && vehicle.TryGetComponent<PhotonView>(out var view) && view.ViewID > 0)
+                mover.physGrabber.OverrideGrabRelease(view.ViewID, 0.5f);
+        }
+        MoveAvatar(mover, feet, rotation, moveTumble: IsTumbling?.GetValue(mover) is true);
+        return "playerMoveSent";
     }
 
     private static bool CanStandAt(PlayerAvatar mover, Vector3 feet, IEnumerable<PlayerAvatar> players)
@@ -328,12 +360,13 @@ internal static class PlayerRoster
             && (avatar.transform.position - feet).sqrMagnitude < 0.75f * 0.75f);
     }
 
-    private static bool TryGetMoveActors(PlayerSummary selected, Move action, out PlayerAvatar mover, out Transform anchor)
+    private static bool TryGetMoveActors(PlayerSummary selected, Move action, out PlayerAvatar mover,
+        out Vector3 origin, out Quaternion rotation)
     {
         mover = null!;
-        anchor = null!;
-        if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer() || !IsActiveRound()
-            || !LevelGenerator.Instance || !LevelGenerator.Instance.Generated)
+        origin = default;
+        rotation = default;
+        if (!CanMovePlayers)
             return false;
         var target = ResolveAvatar(selected);
         if (!target)
@@ -344,20 +377,22 @@ internal static class PlayerRoster
             if (!truck || !truck.isActiveAndEnabled)
                 return false;
             mover = target!;
-            anchor = truck.transform;
+            origin = truck.transform.position;
+            rotation = Quaternion.Euler(0, truck.transform.eulerAngles.y, 0);
             return true;
         }
         var local = SemiFunc.PlayerAvatarLocal();
         if (local == target || !CanReposition(local) || !CanReposition(target))
             return false;
         mover = action == Move.ToPlayer ? local : target!;
-        anchor = (action == Move.ToPlayer ? target! : local).transform;
+        var anchor = action == Move.ToPlayer ? target! : local;
+        origin = TruckMovePosition(anchor);
+        rotation = Quaternion.Euler(0, anchor.transform.eulerAngles.y, 0);
         return true;
     }
 
     private static bool CanReposition(PlayerAvatar? avatar) => avatar && GetLife(avatar) == PlayerLife.Alive
-        && Spawned?.GetValue(avatar) is true && !ItemVehicle.GetVehicleForPlayer(avatar)
-        && IsTumbling?.GetValue(avatar) is false;
+        && Spawned?.GetValue(avatar) is true;
 
     private static (Vector3 Position, Quaternion Rotation)? FindRevivalDestination(PlayerAvatar avatar, RevivalLocation location)
     {

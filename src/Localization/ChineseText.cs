@@ -581,6 +581,7 @@ internal static class ChineseText
         ["sceneItemsCount"] = "显示 {0} / {1} 件物品",
         ["sceneItemDistance"] = "{0} 米",
         ["sceneItemMove"] = "传到身边",
+        ["sceneObjectGoTo"] = "传到附近",
         ["sceneItemMoved"] = "已将物品传到身边。",
         ["sceneItemRestoreValue"] = "恢复货值",
         ["sceneItemValueRestored"] = "已恢复到原始货值。",

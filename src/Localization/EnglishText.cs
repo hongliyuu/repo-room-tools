@@ -581,6 +581,7 @@ internal static class EnglishText
         ["sceneItemsCount"] = "{0} of {1} items",
         ["sceneItemDistance"] = "{0} m",
         ["sceneItemMove"] = "Bring to me",
+        ["sceneObjectGoTo"] = "Go nearby",
         ["sceneItemMoved"] = "Item moved near you.",
         ["sceneItemRestoreValue"] = "Restore value",
         ["sceneItemValueRestored"] = "Original value restored.",

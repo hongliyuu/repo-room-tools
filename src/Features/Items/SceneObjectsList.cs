@@ -40,7 +40,7 @@ internal sealed class SceneObjectsList : VisualElement
     private readonly HashSet<SceneObjectRow> visibleRows = new();
     private bool compact;
     private Vector3? origin;
-    private int ActionWidth => (showVehicles ? 2 : 3) * ObjectListColumns.ActionSlotWidth;
+    private int ActionWidth => (showVehicles ? 3 : 4) * ObjectListColumns.ActionSlotWidth;
     internal static int MaximumCategoryIndex => Categories.Length - 1;
 
     internal SceneObjectsList(UiText text, ManualLogSource logger, Action<string, bool> notify,
