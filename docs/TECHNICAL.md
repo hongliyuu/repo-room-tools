@@ -2,13 +2,48 @@
 
 ## 项目结构
 
-`RoomTools.csproj` 位于仓库根目录，是 Visual Studio 的项目入口。代码集中在 `src/`，技术方案和功能清单放在 `docs/`。
+`RoomTools.csproj` 位于仓库根目录，是 Visual Studio 的入口。项目采用单个 C# 插件，以功能为主组织源码。
 
-- `src/RoomToolsPlugin.cs` 负责插件启动、关闭和界面刷新。
-- `src/Game/` 放原版菜单接入、Harmony 补丁和玩家数据读取。
-- `src/UI/` 放共用窗口、拖动、调整尺寸和基础样式。
-- `src/Features/` 按玩家、房间、对局、存档和设置组织，各模块共用同一套窗口。
-- `src/Localization/` 放界面文案和语言选择逻辑。
+BepInEx 入口和插件运行代码放在 `Plugin`。菜单归 `UI`，玩家操作和存档检查点归各自功能目录。场上物品等仍在整理的模块按优化清单推进。 [项目优化清单](OPTIMIZATION.md)
+
+```text
+repo-room-tools/
+├── RoomTools.csproj
+├── src/
+│   ├── Plugin/             BepInEx 入口、功能接线和补丁装卸
+│   ├── Features/           房间、玩家、物品、载具等功能模块
+│   ├── Game/               跨功能共用的游戏接入
+│   ├── UI/                 RoomTools 菜单、窗口、导航和公共控件
+│   └── Localization/       双语文案和游戏对象词表
+├── assets/
+│   └── ui/                 新版 UI 的主题、字体、图标及来源许可
+└── docs/                   功能说明、技术约定和优化清单
+```
+
+### 模块职责和依赖
+
+| 位置 | 负责什么 |
+| --- | --- |
+| `Features/<功能>/` | 同一功能的页面、设置、操作和专用补丁放在一起。比如物品列表、分类筛选和物品操作归物品模块。目录内按类的职责命名，文件多到影响查找时再分子目录。 |
+| `Game/` | 多个功能共用的游戏接入，例如原版菜单输入和 Photon 房间上下文。业务补丁归属对应功能模块，共用接入代码可供各模块调用。 |
+| `UI/` | 公共窗口、导航容器、搜索与筛选栏、按钮、列表行和确认提示。通过界面元素、数据和回调服务各页面。 |
+| `Localization/` | 按语言解析界面文案，维护物品等游戏对象的本地化词表。 |
+| `Plugin/RoomToolsPlugin.cs` | BepInEx 发现的插件类型，向运行模块转发 Unity 生命周期事件。 |
+| `Plugin/RoomToolsRuntime.cs` | 按功能组装模块、注册菜单，并调度房间刷新、对局输入和场景重置。 |
+| `Plugin/PluginLifetime.cs` | 按功能管理 Harmony 补丁和释放操作，处理装载失败与卸载。 |
+| `UI/RoomToolsMenu.cs` | 接收各功能的页面注册，组装导航和页签，处理窗口开关、切语言重建和刷新。 |
+
+- 页面依赖对应功能和公共控件。菜单组装代码认识具体页面。窗口和导航容器接收页面实例，功能规则、专用补丁和同步代码依赖业务状态与游戏接口。
+- 操作入口负责权限、场景和目标验证。页面读取可用状态，玩家点击后由入口按当前状态再次校验。
+- 物品和载具各自拥有分类、字段和专用操作。两者共用的列表样式归 `UI`，共用的传送与落点检查可沿用现有操作入口。等调用方和边界明确后，再确定共享实现的目录归属。
+- 新增代码优先放在职责对应的目录。修改已有功能时，可以连同涉及的文件按此结构整理，跨模块迁移按 [项目优化清单](OPTIMIZATION.md) 处理。
+
+### 新版 UI 的落点
+
+- 页面和功能交互放在对应的 `Features` 模块。搜索框、分类下拉、按钮状态、行高和窄窗规则等需要跨页一致的部分，由 `UI` 提供。物品、载具和怪物页面各自负责列表字段和操作。
+- 主题、字体和图标源码放在 `assets/ui/`。采用第三方资源时，在同一目录保留来源和许可。主题由 `UI` 加载，资源包由构建流程嵌入 `RoomTools.dll`。
+- 菜单按功能登记页面和刷新操作。列表在对应页面显示时更新。房间同步、自动复活和存档检查点各自按照游戏条件运行。样板前先验证菜单的打开、切页、切语言和热重载。
+- 新版公共窗口和「场上物品」样板同时调整物品模块的职责。样板验证单 DLL 加载、中英文、窗口缩放、搜索筛选和按钮操作，再按功能把页面改版和结构调整一起推进。 [实施顺序](OPTIMIZATION.md#实施顺序)
 
 ## 插件与游戏接口
 
@@ -19,7 +54,7 @@
 ## 游戏内界面
 
 - 游戏内界面使用 Unity UI Toolkit。当前由 C# 构建界面元素，共用窗口、样式和控件。窗口宽度变化时页面重新排版。 [UI Toolkit 运行时](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui)
-- 先在游戏里验证一页玩家列表，覆盖 UI 资源加载、原版暂停菜单的输入焦点、中文输入、窗口移动与调整大小、切场景重开和关闭后恢复输入。若资源或输入接入无法稳定工作，采用已有 R.E.P.O. 模组先例的 **uGUI + TextMeshPro**。 [Unity 运行时输入](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui/uie-render-runtime-ui/uie-runtime-event-system) · [Imperium Repo 发布包分析](https://old.thunderstore.io/c/repo/p/giosuel/Imperium_Repo/source/)
+- 在「场上物品」样板中验证资源加载、原版菜单的输入焦点、中文输入、窗口拖动和调整大小。切关、关闭面板和热重载后核对输入是否正确恢复。 [Unity 运行时输入](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui/uie-render-runtime-ui/uie-runtime-event-system)
 - 标题栏移动窗口，角落调整宽高，切页保留位置与尺寸。一级菜单在左侧，子标签在右侧顶部。玩家名单独立滚动，操作区在宽窗位于右侧，在窄窗移至上方。 [界面评审稿](DESIGN.md)
 - 存档使用 Unity `ListView` 提供固定行高、滚动和行复用。表格按存档、关卡、保存日期和备份数量分列。 [Carbon 数据表](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines)
 - 界面读取当前状态并提交操作。简中和英文用文本键与资源表，支持跟随游戏语言。日志保存事件与参数，打开时按当前语言显示。
@@ -31,7 +66,7 @@
 - 用 BepInEx 保存界面偏好。目标设计中，大厅封禁跟随当前房间会话，永久封禁和持久授权保存在本地。存档沿用原版格式，区分团灭触发的自动删档与房主在存档页确认的手动删除。 [功能与界面评审稿](DESIGN.md)
 - 参考模组按功能逐项研究。复用代码时记录来源、提交和许可证。现有布局和扩展范围见功能清单。 [FEATURES.md](FEATURES.md)
 
-## 开工顺序
+## 初期开发记录
 
 1. 建一个可编译、可由 BepInEx 加载的插件。在独立 Gale 测试配置中接入一页 UI Toolkit 玩家列表，按界面验收项确定正式前端。
 2. 接真实房间信息和玩家名单，验证玩家进入和退出后的刷新。用手动复活验证菜单操作能到达游戏逻辑，并核对原版客机看到的结果。
@@ -54,7 +89,7 @@
 
 游戏内验证使用独立 Gale 测试配置。通过 ScriptEngine 热重载时，将 Release 生成的 `RoomTools.dll` 和 `RoomTools.pdb` 放到 `BepInEx/scripts`，在游戏内按 `F6`。常规 BepInEx 加载使用 `BepInEx/plugins`。同一配置只从一个目录加载 RoomTools。
 
-在游戏主菜单、联机大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。「设置 → 面板快捷键」可改绑，按 `Esc` 取消录入。「界面大小」支持 70%–125% 实时缩放，新版默认的 100% 对应原版 RoomTools 的 90% 大小。偏好保存在 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg`。
+在游戏主菜单、联机大厅、暂停菜单或对局中按 `Insert` 开关 RoomTools。「设置 → 面板快捷键」可改绑，按 `Esc` 取消录入。「界面大小」通过下拉框选 70%、80%、90%、100%、110%、120% 或 125%，其他配置值按默认的 100% 处理。偏好保存在 Gale 配置下的 `BepInEx/config/hongliyuu.roomtools.cfg`。
 
 鼠标在窗口内时，点击和滚轮由 RoomTools 处理。可直接点击窗口外的原版菜单。在窗口内按下鼠标后，即使拖出窗口，松手也由 RoomTools 处理。验证时将窗口拖到原版按钮上，分别点击窗口内外，并拖动右下角到窗口外再松手。
 

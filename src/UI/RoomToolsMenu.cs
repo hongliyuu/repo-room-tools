@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using Photon.Realtime;
+using RoomTools.Features.Display;
+using RoomTools.Features.Enemies;
+using RoomTools.Features.Items;
+using RoomTools.Features.Players;
+using RoomTools.Features.Rooms;
+using RoomTools.Features.Rounds;
+using RoomTools.Features.Saves;
+using RoomTools.Features.Settings;
+using RoomTools.Features.Spawning;
+using RoomTools.Features.Upgrades;
+using RoomTools.Game;
+using RoomTools.Localization;
+using UnityEngine;
+using UnityEngine.UIElements;
+using Cursor = UnityEngine.Cursor;
+
+namespace RoomTools.UI;
+
+internal sealed class RoomToolsMenu : IDisposable
+{
+    private readonly ConfigFile config;
+    private readonly ManualLogSource logger;
+    private readonly Transform parent;
+    private readonly LoadingStatus loadingStatus;
+    private readonly LateJoining lateJoining;
+    private readonly LabelSettings labelSettings;
+    private readonly EnemyHealthSync enemyHealthSync;
+    private readonly ConfigEntry<KeyboardShortcut> toggleShortcut;
+    private readonly ConfigEntry<KeyboardShortcut> rosterShortcut;
+    private readonly ConfigEntry<bool> rosterShortcutEnabled;
+    private readonly ConfigEntry<string> languagePreference;
+    private readonly ConfigEntry<int> interfaceScale;
+    private readonly ConfigEntry<bool> showRoomStatus;
+    private readonly List<Func<UiText, (string Caption, VisualElement Page)>> pageFactories = new();
+    private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
+    private readonly List<PlayerSummary> roster = new();
+    private RoomToolsWindow? window;
+    private ShortcutCapture shortcutCapture = null!;
+    private PlayersPage playersPage = null!;
+    private RoomPage roomPage = null!;
+    private EnemiesPage enemiesPage = null!;
+    private LoadingPanel loadingPanel = null!;
+    private RoomStatusOverlay roomStatusOverlay = null!;
+    private WorldLabels worldLabels = null!;
+    private MenuPage? menuPage;
+    private string language = string.Empty;
+    private float nextRefresh;
+    private bool wasCursorVisible;
+    private CursorLockMode previousCursorLock;
+    private bool loadingCursor;
+    private bool capturedInput;
+#if ROOMTOOLS_MOUSE_DIAGNOSTICS
+    private MouseDiagnostics? mouseDiagnostics;
+#endif
+
+    internal RoomToolsMenu(ConfigFile config, ManualLogSource logger, Transform parent, LoadingStatus loadingStatus,
+        LateJoining lateJoining, LabelSettings labelSettings, EnemyHealthSync enemyHealthSync)
+    {
+        this.config = config;
+        this.logger = logger;
+        this.parent = parent;
+        this.loadingStatus = loadingStatus;
+        this.lateJoining = lateJoining;
+        this.labelSettings = labelSettings;
+        this.enemyHealthSync = enemyHealthSync;
+
+        toggleShortcut = config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
+            "Keyboard shortcut to open or close RoomTools.");
+        rosterShortcut = config.Bind("Input", "RoomRoster", new KeyboardShortcut(KeyCode.LeftAlt),
+            "Hold to show the room roster during gameplay.");
+        rosterShortcutEnabled = config.Bind("Input", "RoomRosterEnabled", true,
+            "Allow the shortcut to show the room roster during gameplay.");
+        languagePreference = config.Bind("Interface", "Language", "auto", new ConfigDescription(
+            "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
+        interfaceScale = config.Bind("Interface", "ScalePercent", SettingsPage.DefaultScale, new ConfigDescription(
+            "RoomTools interface scale in percent.", new AcceptableValueList<int>(SettingsPage.ScalePresets)));
+        showRoomStatus = config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
+    }
+
+    internal UiText Text { get; private set; } = null!;
+    internal bool IsOpen => window?.IsOpen == true;
+    internal bool IsEnemyListVisible => IsOpen && enemiesPage.panel != null;
+
+    internal void AddRoom(RoomActivity activity, RunCheckpoints checkpoints) => AddPage<RoomPage>("room", (text, previous) =>
+    {
+        var saves = new SavesPage(text, logger, activity, () => window?.Close(), checkpoints.Available);
+        roomPage = new RoomPage(text, logger, saves, lateJoining, showRoomStatus.Value, SetRoomStatusDisplay,
+            shortcutCapture, rosterShortcut, rosterShortcutEnabled);
+        roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
+        Watch(roomPage, close: roomPage.ResetConfirmation);
+        Watch(saves, close: saves.ResetConfirmation);
+        return roomPage;
+    });
+
+    internal void AddPlayers(PlayerActions actions, ReviveRules rules, PlayerBans bans, RoomAdmins admins,
+        RoomActivity activity, PlayerAbilities abilities) => AddPage<PageTabs>("players", (text, previous) =>
+    {
+        playersPage = new PlayersPage(text, actions, bans, activity, admins, abilities, shortcutCapture, Notify);
+        playersPage.RegisterCallback<AttachToPanelEvent>(_ => InvalidatePlayers());
+        var rescue = new PlayerAbilitiesPage(text, rules, actions, Notify);
+        var bansPage = new BansPage(text, bans, admins, Notify);
+        Watch(playersPage, reset: playersPage.ClearSelection, close: playersPage.HideKickConfirmation);
+        Watch(rescue, rescue.Refresh, rescue.ResetConfirmation, rescue.ResetConfirmation);
+        Watch(bansPage, bansPage.Refresh, close: bansPage.ResetConfirmation);
+        return Tabs(text, "players", previous,
+            (text["playersOnline"], playersPage), (text["playerAbilities"], rescue), (text["playersBans"], bansPage));
+    });
+
+    internal void AddRound(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction, RoomActivity activity) =>
+        AddPage<RoundPage>("round", (text, previous) =>
+        {
+            var page = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity), extraction, activity, Notify);
+            page.Tabs.Select(previous?.Tabs.Selected ?? 0);
+            Watch(page, page.Refresh, page.Reset, page.ResetConfirmation);
+            return page;
+        });
+
+    internal void AddEnemies(ConfigEntry<int> multiplier) => AddPage<PageTabs>("spawnEnemies", (text, previous) =>
+    {
+        enemiesPage = new EnemiesPage(text, multiplier, enemyHealthSync, logger, Notify);
+        var spawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
+        Watch(enemiesPage, enemiesPage.Refresh, close: enemiesPage.ResetConfirmation);
+        Watch(spawn, () => spawn.Refresh());
+        return Tabs(text, "spawnEnemies", previous, (text["enemyList"], enemiesPage), (text["spawnMonsters"], spawn));
+    });
+
+    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, ItemUtilityRules utilities)
+    {
+        SpawnPage? spawn = null;
+        AddPage<PageTabs>("items", (text, previous) =>
+        {
+            var items = new SceneItemsPage(text, protection, config, logger, Notify, orbRules: orbs);
+            var spawnPage = new SpawnPage(text, spawn?.Kind ?? SpawnCatalog.Kind.Equipment, logger, Notify);
+            spawn = spawnPage;
+            Watch(items, items.Refresh, items.Reset, items.ResetConfirmation);
+            Watch(spawnPage, () => spawnPage.Refresh());
+            return Tabs(text, "items", previous, (text["sceneItems"], items), (text["spawnItems"], spawnPage),
+                (text["itemBattery"], ItemUtilityPages.Battery(text, utilities)));
+        });
+    }
+
+    internal void AddVehicles(SceneItemProtection protection, ItemUtilityRules utilities, CartCargoScaling scaling) =>
+        AddPage<PageTabs>("vehicles", (text, previous) =>
+        {
+            var vehicles = new SceneItemsPage(text, protection, config, logger, Notify, vehiclesOnly: true);
+            Watch(vehicles, vehicles.Refresh, vehicles.Reset, vehicles.ResetConfirmation);
+            return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
+                (text["vehicleSettings"], ItemUtilityPages.Vehicles(text, utilities)),
+                (text["itemCartSettings"], ItemUtilityPages.Cart(text, scaling)));
+        });
+
+    internal void AddAppearance(ThirdPersonCamera camera) =>
+        AddPage<AppearancePage>("appearancePage", (text, _) => new AppearancePage(text, camera, shortcutCapture));
+
+    internal void AddLabels() => AddPage<PageTabs>("labelsPage", (text, previous) =>
+        Tabs(text, "labelsPage", previous,
+            (text["labelsAlways"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: false)),
+            (text["labelsScan"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: true))));
+
+    internal void AddUpgrades(TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
+        AddPage<UpgradesPage>("upgrades", (text, _) =>
+        {
+            var page = new UpgradesPage(text, upgrades, roomSync, logger, activity);
+            Watch(page, page.Refresh);
+            return page;
+        });
+
+    internal void AddCarry() => AddPage<TeammateCarryPage>("carryTitle", (text, _) => new TeammateCarryPage(text));
+
+    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", (text, previous) =>
+    {
+        var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, interfaceScale, musicMode,
+            percent => window?.SetScale(percent));
+        var log = new ActivityPage(text, activity);
+        Watch(log, log.Refresh);
+        return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
+    });
+
+    // 每个菜单登记一次构建方式。切换语言时用旧页面恢复该菜单自己的选中状态。
+    private void AddPage<T>(string caption, Func<UiText, T?, T> build) where T : VisualElement
+    {
+        T? previous = null;
+        pageFactories.Add(text => (text[caption], previous = build(text, previous)));
+    }
+
+    private void Watch(VisualElement element, Action? refresh = null, Action? reset = null, Action? close = null) =>
+        watchedPages.Add((element, refresh, reset, close));
+
+    private static PageTabs Tabs(UiText text, string title, PageTabs? previous, params (string, VisualElement)[] tabs)
+    {
+        var page = new PageTabs(text[title], tabs);
+        page.Select(previous?.Selected ?? 0);
+        return page;
+    }
+
+    internal void Initialize()
+    {
+        BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
+        NativeMenu.IsCapturingShortcut = () => IsOpen && shortcutCapture.IsCapturing;
+        NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
+    }
+
+    internal void Notify(string message, bool success) => Notify(message, success, duringGameplay: false);
+
+    internal void Notify(string message, bool success, bool duringGameplay) =>
+        window?.Notify(message, success, duringGameplay);
+
+    internal void InvalidatePlayers() => nextRefresh = 0;
+
+    internal void RefreshLanguage()
+    {
+        string language = UiText.ResolveLanguage(languagePreference.Value);
+        if (language != this.language)
+            BuildWindow(language);
+    }
+
+    // 切换语言时重建界面，并恢复窗口大小、位置和当前菜单。
+    private void BuildWindow(string language)
+    {
+        var layout = window?.Layout;
+        bool reopen = window?.IsOpen == true;
+        window?.Close();
+        window?.Dispose();
+        watchedPages.Clear();
+        this.language = language;
+        var text = Text = new UiText(language);
+        shortcutCapture = new ShortcutCapture(text);
+        loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
+        roomStatusOverlay = new RoomStatusOverlay(text);
+        worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
+        var pages = pageFactories.Select(build => build(text)).ToArray();
+        window = new RoomToolsWindow(parent, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout,
+            interfaceScale.Value, pages);
+#if ROOMTOOLS_MOUSE_DIAGNOSTICS
+        mouseDiagnostics = new MouseDiagnostics(logger, window.DiagnosticRoot);
+        logger.LogInfo("[MouseDiag] Mouse diagnostics enabled.");
+#endif
+        window.Closed += OnWindowClosed;
+        NativeMenu.Window = window;
+        if (reopen)
+            OpenWindow();
+    }
+
+#if ROOMTOOLS_MOUSE_DIAGNOSTICS
+    internal void PollMouseDiagnostics()
+    {
+        if (IsOpen)
+            mouseDiagnostics?.Poll();
+    }
+#endif
+
+    // 主窗口关闭时房间状态浮层仍需要更新。
+    internal void Refresh(Room? room)
+    {
+        RefreshRoomStatusOverlay();
+        if (IsOpen)
+            RefreshWindow(room);
+    }
+
+    private void RefreshWindow(Room? room)
+    {
+        roomPage.Refresh(room);
+        roomPage.RefreshJoinProgress();
+        foreach (var page in watchedPages)
+            if (page.Element.panel != null)
+                page.Refresh?.Invoke();
+        window!.SetRoomStatus(roomPage.StatusText);
+    }
+
+    // 处理菜单与加载看板的输入，分别返回对局显示状态和是否可接收对局快捷键。
+    internal (bool Gameplay, bool AcceptsGameplayInput) UpdateInput(MenuPage? page, bool refreshRoom)
+    {
+        var window = this.window!;
+        if (window.IsOpen && (menuPage != page
+            || (NativeMenu.OwnsGameplayInput ? !NativeMenu.CanOpenInRun() : !NativeMenu.IsAvailablePage(page))))
+            window.Close();
+        menuPage = page;
+
+        capturedInput = window.IsOpen && shortcutCapture.Poll();
+        if (!capturedInput && !window.IsEditingText && toggleShortcut.Value.IsDown())
+        {
+            if (window.IsOpen)
+                window.Close();
+            else if (CanOpenWindow(page))
+                OpenWindow();
+        }
+
+        bool gameplay = !window.IsOpen && !page && GameDirector.instance
+            && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
+        bool expandRoster = gameplay && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
+            && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
+        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen && !page,
+            refreshRoom);
+        UpdateLoadingCursor(loadingPanel.Interactive);
+
+        bool acceptsGameplayInput = gameplay && !loadingCursor && !NativeMenu.BlocksGameInput
+            && !capturedInput && SemiFunc.NoTextInputsActive();
+        return (gameplay, acceptsGameplayInput);
+    }
+
+    internal void RefreshWorldLabels(bool gameplay, bool scanPressed) => worldLabels.Refresh(gameplay, scanPressed);
+
+    // 处理主窗口的鼠标与 Esc，只有玩家名单页可见时才轮询名单。
+    internal void FinishFrame()
+    {
+        var window = this.window!;
+        if (!window.IsOpen)
+            return;
+
+        window.BlocksMouseInput();
+        NativeMenu.ShowRoomToolsCursor();
+        if (!capturedInput && UnityInput.Current.GetKeyDown(KeyCode.Escape))
+        {
+            window.Close();
+            return;
+        }
+
+        if (playersPage.panel == null || Time.unscaledTime < nextRefresh)
+            return;
+
+        RefreshPlayers();
+    }
+
+    internal void OnRoomChanged(Room? room)
+    {
+        ResetScenePages();
+        roomPage.Tabs.Select(0);
+        if (room != null)
+            window?.ShowPage(0);
+        nextRefresh = 0;
+    }
+
+    internal void OnSceneChanged()
+    {
+        menuPage = null;
+        ResetScenePages();
+        loadingPanel.Hide();
+        UpdateLoadingCursor(false);
+        window?.Close();
+    }
+
+    // 清除关联旧房间或关卡对象的选择、确认和标签。
+    private void ResetScenePages()
+    {
+        foreach (var page in watchedPages)
+            page.Reset?.Invoke();
+        roster.Clear();
+        playersPage.SetPlayers(roster);
+        worldLabels.Reset();
+    }
+
+    private void SetRoomStatusDisplay(bool shown)
+    {
+        showRoomStatus.Value = shown;
+        RefreshRoomStatusOverlay();
+    }
+
+    private void RefreshRoomStatusOverlay() => roomStatusOverlay.Refresh(
+        showRoomStatus.Value ? RoomControls.CurrentRoom : null);
+
+    // 加载看板可操作时暂时接管光标，结束后恢复当时的显示和锁定状态。
+    private void UpdateLoadingCursor(bool visible)
+    {
+        if (visible)
+        {
+            if (!loadingCursor)
+            {
+                wasCursorVisible = Cursor.visible;
+                previousCursorLock = Cursor.lockState;
+                loadingCursor = true;
+            }
+            NativeMenu.ShowRoomToolsCursor(duringLoading: true);
+            return;
+        }
+
+        if (loadingCursor)
+        {
+            loadingCursor = false;
+            NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
+            NativeMenu.LastCloseFrame = Time.frameCount;
+        }
+    }
+
+    private void RefreshPlayers()
+    {
+        nextRefresh = Time.unscaledTime + 0.5f;
+        if (menuPage && menuPage.menuPageIndex == MenuPageIndex.Main)
+            roster.Clear();
+        else
+            PlayerRoster.ReadInto(roster);
+        playersPage.SetPlayers(roster);
+    }
+
+    private bool IsOpeningShortcut() => !IsOpen && toggleShortcut.Value.IsDown()
+        && CanOpenWindow(NativeMenu.GetCurrentPage());
+
+    // 跳过关闭面板的同一帧，避免同一个按键事件让面板立刻重新打开。
+    private static bool CanOpenWindow(MenuPage? page) => NativeMenu.LastCloseFrame != Time.frameCount
+        && (NativeMenu.IsAvailablePage(page) || NativeMenu.CanOpenInRun()) && SemiFunc.NoTextInputsActive();
+
+    // 先释放加载看板的光标，再保存原版光标状态，供主窗口关闭时恢复。
+    private void OpenWindow()
+    {
+        UpdateLoadingCursor(false);
+        shortcutCapture.Reset();
+        RefreshWindow(RoomControls.CurrentRoom);
+        wasCursorVisible = Cursor.visible;
+        previousCursorLock = Cursor.lockState;
+        NativeMenu.OwnsGameplayInput = !menuPage;
+        window!.Open();
+        logger.LogDebug($"RoomTools opened from {(menuPage ? menuPage.menuPageIndex.ToString() : "gameplay")}.");
+    }
+
+    // 清理操作确认和快捷键录制，再把光标交回游戏。
+    private void OnWindowClosed()
+    {
+        foreach (var page in watchedPages)
+            page.Close?.Invoke();
+        NativeMenu.OwnsGameplayInput = false;
+        NativeMenu.RestoreGameCursor(wasCursorVisible, previousCursorLock);
+        shortcutCapture.Reset();
+        NativeMenu.LastCloseFrame = Time.frameCount;
+        nextRefresh = 0;
+    }
+
+    // 热重载只清理本实例挂在原版菜单接入层的回调，避免清掉其他窗口的注册。
+    public void Dispose()
+    {
+        UpdateLoadingCursor(false);
+        window?.Close();
+        window?.Dispose();
+        if (window != null && NativeMenu.Window == window)
+        {
+            NativeMenu.Window = null;
+            NativeMenu.IsCapturingShortcut = null;
+            NativeMenu.IsOpeningShortcut = null;
+        }
+        window = null;
+        watchedPages.Clear();
+        pageFactories.Clear();
+    }
+}

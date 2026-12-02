@@ -40,11 +40,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly Button copyOutfit;
     private readonly InlineConfirmation kickConfirmation;
     private readonly Label kickPrompt;
-    private readonly Func<PlayerSummary, ReviveResult> revivePlayer;
-    private readonly Func<PlayerSummary, bool> healPlayer;
-    private readonly Func<PlayerSummary, bool> kickPlayer;
-    private readonly Func<PlayerSummary, PlayerRoster.Move, string> movePlayer;
-    private readonly Func<PlayerSummary, (bool Changed, int Items, int Skipped)?> copyPlayerOutfit;
+    private readonly PlayerActions playerActions;
     private readonly Action<string, bool> notify;
     private readonly List<PlayerSummary> roster = new();
     private readonly Dictionary<(int Actor, int Avatar), (Label Health, Label Ping)> rowReadouts = new();
@@ -52,18 +48,11 @@ internal sealed class PlayersPage : VisualElement
     private Button? selectedRow;
     private int adminRevision = -1;
 
-    internal PlayersPage(UiText text, Func<PlayerSummary, ReviveResult> revivePlayer,
-        Func<PlayerSummary, bool> healPlayer, Func<PlayerSummary, bool> kickPlayer,
-        Func<PlayerSummary, (bool Changed, int Items, int Skipped)?> copyPlayerOutfit, PlayerBans bans,
-        RoomActivity activity, RoomAdmins admins, Func<PlayerSummary, PlayerRoster.Move, string> movePlayer,
+    internal PlayersPage(UiText text, PlayerActions playerActions, PlayerBans bans, RoomActivity activity, RoomAdmins admins,
         PlayerAbilities abilities, ShortcutCapture shortcutCapture, Action<string, bool> notify)
     {
         this.text = text;
-        this.revivePlayer = revivePlayer;
-        this.healPlayer = healPlayer;
-        this.kickPlayer = kickPlayer;
-        this.movePlayer = movePlayer;
-        this.copyPlayerOutfit = copyPlayerOutfit;
+        this.playerActions = playerActions;
         this.notify = notify;
         this.bans = bans;
         this.activity = activity;
@@ -244,7 +233,7 @@ internal sealed class PlayersPage : VisualElement
             {
                 if (selection is not { } player)
                     return;
-                string result = this.movePlayer(player, action);
+                string result = playerActions.MovePlayer(player, action);
                 notify(text[result], result == "playerMoveSent");
             });
             button.tooltip = text[action == PlayerRoster.Move.ToTruck ? "playerMoveTruckHint" : "playerMoveRequiresHost"];
@@ -503,9 +492,9 @@ internal sealed class PlayersPage : VisualElement
             return;
         }
         if (player.CanRevive)
-            NotifyResult(revivePlayer(player).ToString(), nameof(ReviveResult.Revived));
+            NotifyResult(playerActions.RevivePlayer(player).ToString(), nameof(ReviveResult.Revived));
         else
-            NotifyResult(healPlayer(player) ? "healSent" : "playerActionUnavailable", "healSent");
+            NotifyResult(playerActions.Heal(player) ? "healSent" : "playerActionUnavailable", "healSent");
     }
 
     private static RoomAdmins.Action RescueAction(PlayerSummary player) =>
@@ -516,7 +505,7 @@ internal sealed class PlayersPage : VisualElement
         if (selection is not { } player)
             return;
 
-        var outcome = copyPlayerOutfit(player);
+        var outcome = playerActions.CopyPlayerOutfit(player);
         string message = outcome switch
         {
             null => text["copyOutfitUnavailable"],
@@ -579,7 +568,7 @@ internal sealed class PlayersPage : VisualElement
             if (admins.CanRequest)
                 NotifyResult(admins.Send(player, RoomAdmins.Action.Kick), "adminRequestSent");
             else
-                NotifyResult(kickPlayer(player) ? "kickSent" : "playerActionUnavailable", "kickSent");
+                NotifyResult(playerActions.Kick(player) ? "kickSent" : "playerActionUnavailable", "kickSent");
         }
     }
 

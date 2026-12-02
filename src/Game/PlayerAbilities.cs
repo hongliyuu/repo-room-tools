@@ -25,16 +25,7 @@ internal sealed class PlayerAbilities
     {
         Stamina = config.Bind("PlayerAbilities", "UnlimitedStamina", false);
         Invincible = config.Bind("PlayerAbilities", "Invincible", false);
-        var defaultFlightKey = new KeyboardShortcut(KeyCode.H);
-        FlightShortcut = config.Bind("Input", "ToggleFlight", defaultFlightKey);
-        var flightDefaultUpdated = config.Bind("Input", "FlightDefaultUpdated", false,
-            "Tracks migration to the H flight shortcut.");
-        if (!flightDefaultUpdated.Value)
-        {
-            if (FlightShortcut.Value.Equals(new KeyboardShortcut(KeyCode.F8)))
-                FlightShortcut.Value = defaultFlightKey;
-            flightDefaultUpdated.Value = true;
-        }
+        FlightShortcut = config.Bind("Input", "ToggleFlight", new KeyboardShortcut(KeyCode.H));
     }
 
     internal ConfigEntry<bool> Stamina { get; }

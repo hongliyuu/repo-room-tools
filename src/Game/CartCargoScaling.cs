@@ -545,6 +545,19 @@ internal sealed class CartCargoScaling
         RestorePlayers();
     }
 
+    internal void Uninstall()
+    {
+        try
+        {
+            Reset();
+        }
+        finally
+        {
+            if (instance == this)
+                instance = null;
+        }
+    }
+
     private bool TryGetCargoPercent(PhysGrabObject item, out int percent)
     {
         percent = 0;

@@ -44,7 +44,6 @@ internal sealed class RoomStateSync : IDisposable
     private float progressExpires;
     private int[]? upgradeRules;
     private Dictionary<string, object>? hostSettings;
-    private bool legacyRequest;
     private bool carryRulesRegistered;
     private Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? progress;
 
@@ -87,7 +86,7 @@ internal sealed class RoomStateSync : IDisposable
         InObservedRoom && level && ReferenceEquals(level, LoadingStatus.ActiveGenerator()) && Time.unscaledTime < progressExpires
             ? progress : null;
 
-    // 客机定期向当前房主请求设置和加载进度。新版请求超时后回退到旧协议。
+    // 客机定期向当前房主请求设置和加载进度，超时后重新发出请求。
     internal void Refresh(float now)
     {
         TrackContext();
@@ -98,11 +97,9 @@ internal sealed class RoomStateSync : IDisposable
         int id = unchecked(++sequence);
         if (id == 0)
             id = ++sequence;
-        bool fallback = request != 0 && !legacyRequest;
-        if (Send(host, fallback ? new object[] { Protocol, id, view } : new object[] { Protocol, id, view, true }))
+        if (Send(host, new object[] { Protocol, id, view, true }))
         {
             request = id;
-            legacyRequest = fallback;
             retryAfter = now + 2f;
         }
         nextRequest = now + (view == 0 ? 2f : 0.45f);
@@ -111,7 +108,7 @@ internal sealed class RoomStateSync : IDisposable
     // 房主按请求返回设置与进度，客机只接收匹配房主、请求编号和关卡的响应。
     private void Receive(EventData data)
     {
-        if (data.Code != EventCode || data.CustomData is not object[] { Length: 3 or 4 or 5 or 6 } message
+        if (data.Code != EventCode || data.CustomData is not object[] { Length: 4 or 6 } message
             || message[0] is not string protocol || protocol != Protocol
             || message[1] is not int id || id == 0 || message[2] is not int requestedView || requestedView < 0)
             return;
@@ -123,7 +120,7 @@ internal sealed class RoomStateSync : IDisposable
         float now = Time.unscaledTime;
         if (room == RoomControls.HostRoom)
         {
-            if ((message.Length != 3 && (message.Length != 4 || message[3] is not true))
+            if (message.Length != 4 || message[3] is not true
                 || nextReply.GetValueOrDefault(data.Sender) > now)
                 return;
             nextReply[data.Sender] = now + 0.35f;
@@ -136,17 +133,16 @@ internal sealed class RoomStateSync : IDisposable
             }
             var rows = requestedView != 0 && requestedView == view && level
                 ? loading.ReadHostProgress(level) : Array.Empty<int>();
-            Send(data.Sender, message.Length == 4 ? new object[] { Protocol, id, requestedView, rules, rows, ReadSettings() }
-                : new object[] { Protocol, id, requestedView, rules, rows });
+            Send(data.Sender, new object[] { Protocol, id, requestedView, rules, rows, ReadSettings() });
             return;
         }
 
-        if (data.Sender != host || id != request || requestedView != view || message.Length < 5
-            || message[3] is not int[] receivedRules || message[4] is not int[] receivedRows)
+        if (data.Sender != host || id != request || requestedView != view || message.Length != 6
+            || message[3] is not int[] receivedRules || message[4] is not int[] receivedRows || message[5] is not Hashtable values)
             return;
 
         request = 0;
-        hostSettings = message.Length == 6 && message[5] is Hashtable values ? ValidateSettings(values) : null;
+        hostSettings = ValidateSettings(values);
         upgradeRules = ValidRules(receivedRules) ? receivedRules : null;
         rulesExpire = now + 4.5f;
         progress = view != 0 ? ReadProgress(room, receivedRows) : null;

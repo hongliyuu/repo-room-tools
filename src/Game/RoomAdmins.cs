@@ -25,7 +25,6 @@ internal sealed class RoomAdmins : IDisposable
     private readonly System.Action<bool> reply;
     private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
     private readonly Dictionary<int, float> nextRequest = new();
-    private readonly List<PlayerSummary> roster = new();
     private readonly LoadBalancingClient client;
     private Room? room;
     private int host;
@@ -240,19 +239,6 @@ internal sealed class RoomAdmins : IDisposable
             return;
         }
         SendTo(data.Sender, Reply, request, execute(sender, target, (Action)action));
-    }
-
-    internal bool ResolvePlayer(int actor, out PlayerSummary target)
-    {
-        PlayerRoster.ReadInto(roster);
-        foreach (var player in roster)
-            if (player.ActorNumber == actor)
-            {
-                target = player;
-                return true;
-            }
-        target = default;
-        return false;
     }
 
     private static bool SendTo(int actor, byte kind, params object[] payload)

@@ -61,19 +61,12 @@ internal sealed class LateJoining
     internal LateJoining(ConfigFile config, ManualLogSource logger)
     {
         this.logger = logger;
-        const string previousRulesKey = "hongliyuu.roomtools.latejoining.rules";
-        var previous = AppDomain.CurrentDomain.GetData(previousRulesKey) is ValueTuple<Room, bool, int> legacy
-            && legacy.Item1 == RoomControls.HostRoom ? legacy : default;
-        enabled = config.Bind("LateJoining", "Enabled", previous.Item2, "Allow mid-run joining when hosting.");
+        enabled = config.Bind("LateJoining", "Enabled", false, "Allow mid-run joining when hosting.");
         PrefixPublicRoomName = config.Bind("LateJoining", "ShowRoomNamePrefix", false,
             "Add the late-join prefix when creating a named public room.");
         foreach (Stage stage in Enum.GetValues(typeof(Stage)))
-        {
-            bool defaultValue = (previous.Item3 & (1 << (int)stage)) != 0;
-            allowedStages.Add(stage, config.Bind("LateJoining", stage.ToString(), defaultValue,
+            allowedStages.Add(stage, config.Bind("LateJoining", stage.ToString(), false,
                 $"Allow mid-run joining during {stage}."));
-        }
-        AppDomain.CurrentDomain.SetData(previousRulesKey, null);
     }
 
     internal static bool CanConfigure(Room? current) => current != null && current == RoomControls.HostRoom

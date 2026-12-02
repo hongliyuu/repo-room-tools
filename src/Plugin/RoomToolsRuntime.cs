@@ -1,0 +1,368 @@
+using System;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using Photon.Realtime;
+using RoomTools.Features.Display;
+using RoomTools.Features.Players;
+using RoomTools.Features.Saves;
+using RoomTools.Game;
+using RoomTools.Localization;
+using RoomTools.UI;
+using UnityEngine;
+
+namespace RoomTools.Plugin;
+
+internal sealed class RoomToolsRuntime : IDisposable
+{
+    private readonly ConfigFile config;
+    private readonly ManualLogSource logger;
+    private readonly PluginLifetime lifetime;
+    private readonly LoadingStatus loadingStatus = new();
+    private RoomToolsMenu? menu;
+    private PlayerAbilities playerAbilities = null!;
+    private ThirdPersonCamera thirdPerson = null!;
+    private PlayerBans playerBans = null!;
+    private PlayerActions playerActions = null!;
+    private RoomAdmins roomAdmins = null!;
+    private RunCheckpoints checkpoints = null!;
+    private ManualExtraction manualExtraction = null!;
+    private ItemUtilityRules itemUtility = null!;
+    private CartCargoScaling cartCargoScaling = null!;
+    private ShopDrawRules shopDrawRules = null!;
+    private LabelSettings labelSettings = null!;
+    private EnemyHealthSync enemyHealthSync = null!;
+    private RoomStateSync roomStateSync = null!;
+    private LateJoining? lateJoining;
+    private TeamUpgrades teamUpgrades = null!;
+    private Room? activeRoom;
+    private float nextRoomCheck;
+
+    private RoomToolsRuntime(ConfigFile config, ManualLogSource logger, string pluginId)
+    {
+        this.config = config;
+        this.logger = logger;
+        lifetime = new PluginLifetime(pluginId, logger);
+    }
+
+    // 启动完成后，由 BepInEx 入口接入 Unity 生命周期。启动中断时清理已经安装的模块。
+    internal static RoomToolsRuntime Start(ConfigFile config, ManualLogSource logger, Transform parent, string pluginId)
+    {
+        var runtime = new RoomToolsRuntime(config, logger, pluginId);
+        try
+        {
+            runtime.Initialize(parent);
+            return runtime;
+        }
+        catch
+        {
+            runtime.Dispose();
+            throw;
+        }
+    }
+
+    private void Initialize(Transform parent)
+    {
+        var activity = new RoomActivity(logger);
+        var reviveRules = new ReviveRules(config);
+        playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
+
+        var joins = ConfigureRoom(activity);
+        var enemySpawnMultiplier = ConfigureEnemies();
+        var voiceSetting = ConfigurePlayers(activity);
+        var shopStockPercentage = ConfigureRound(activity);
+        var (itemProtection, orbRules) = ConfigureItems();
+        ConfigureSaves(activity);
+        // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
+        roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config);
+        lifetime.Add(roomStateSync.Dispose);
+        menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, enemyHealthSync);
+        lifetime.Add(menu.Dispose);
+        menu.AddRoom(activity, checkpoints);
+        menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
+        menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
+        menu.AddEnemies(enemySpawnMultiplier);
+        menu.AddItems(itemProtection, orbRules, itemUtility);
+        menu.AddVehicles(itemProtection, itemUtility, cartCargoScaling);
+        menu.AddAppearance(thirdPerson);
+        menu.AddLabels();
+        menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
+        menu.AddCarry();
+        menu.AddSettings(voiceSetting, activity);
+        menu.Initialize();
+
+        InstallMenuPatches();
+        InstallLateJoining(joins);
+        logger.LogInfo("RoomTools player list initialized.");
+    }
+
+    private LateJoining ConfigureRoom(RoomActivity activity)
+    {
+        var joins = new LateJoining(config, logger) { Activity = activity };
+        loadingStatus.Activity = activity;
+        teamUpgrades = new TeamUpgrades(config, logger);
+        lifetime.Install("teamupgrades", harmony =>
+        {
+            TeamUpgradePatches.Install(harmony);
+            TeamUpgrades.Instance = teamUpgrades;
+        }, () =>
+        {
+            TeamUpgrades.Instance = null;
+            teamUpgrades.Dispose();
+        });
+
+        lifetime.Install("inventory", harmony =>
+        {
+            harmony.PatchAll(typeof(RoomInventory));
+            RoomInventory.Instance = new RoomInventory(logger);
+        }, () => RoomInventory.Instance = null);
+        roomAdmins = new RoomAdmins(config, logger, activity, playerActions.ApplyAdminAction, NotifyAdminResult);
+        lifetime.Add(roomAdmins.Dispose);
+
+        return joins;
+    }
+
+    private ConfigEntry<int> ConfigureEnemies()
+    {
+        labelSettings = new LabelSettings(config);
+        enemyHealthSync = new EnemyHealthSync();
+        lifetime.Add(enemyHealthSync.Dispose);
+
+        var enemySpawnMultiplier = config.Bind("Enemies", "SpawnMultiplier", 1, new ConfigDescription(
+            "Enemy count multiplier applied when generating the next level.",
+            new AcceptableValueRange<int>(1, EnemyControls.MaximumMultiplier)));
+        lifetime.Install("enemy-spawn", harmony =>
+        {
+            harmony.PatchAll(typeof(EnemyControls.SpawnCounts));
+            EnemyControls.SpawnMultiplier = enemySpawnMultiplier;
+        }, () => EnemyControls.SpawnMultiplier = null);
+        lifetime.Install("enemy-protection", EnemyControls.InstallProtection, EnemyControls.UninstallProtection);
+        lifetime.Install("enemy-freeze", EnemyControls.InstallFreeze, EnemyControls.UninstallFreeze);
+        lifetime.Install("enemy-respawn", harmony => harmony.PatchAll(typeof(EnemyControls.MenuKillRespawn)),
+            EnemyControls.ResetMenuKills);
+
+        return enemySpawnMultiplier;
+    }
+
+    private ConfigEntry<bool> ConfigurePlayers(RoomActivity activity)
+    {
+        playerAbilities = new PlayerAbilities(config);
+        lifetime.Install("abilities", playerAbilities.Install, playerAbilities.Dispose);
+        playerBans = new PlayerBans(config, logger, activity);
+        lifetime.Install("bans", harmony =>
+        {
+            PlayerBans.Install(harmony);
+            PlayerBans.Instance = playerBans;
+        }, () => PlayerBans.Instance = null);
+        lifetime.Install("mute", PlayerMute.Install);
+        var voiceSetting = config.Bind("Voice", "MicrophoneMusicMode", false,
+            "Bypass Photon Voice microphone processing when playing music.");
+        var microphone = new MicrophoneMusicMode(voiceSetting);
+        lifetime.Install("microphone", microphone.Install, microphone.Dispose);
+        thirdPerson = new ThirdPersonCamera(config);
+        lifetime.Install("thirdperson", thirdPerson.Install, thirdPerson.Uninstall);
+
+        return voiceSetting;
+    }
+
+    private ConfigEntry<int> ConfigureRound(RoomActivity activity)
+    {
+        manualExtraction = new ManualExtraction(config, logger, activity);
+        lifetime.Install("extraction", manualExtraction.Install, manualExtraction.Uninstall);
+        var shopStockPercentage = config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
+            "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
+            new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));
+        lifetime.Install("shop-stock", harmony =>
+        {
+            harmony.PatchAll(typeof(ShopStock));
+            harmony.PatchAll(typeof(ShopFloorStock));
+            ShopStock.Percentage = shopStockPercentage;
+        }, () => ShopStock.Percentage = null);
+        shopDrawRules = new ShopDrawRules(config, MenuText,
+            (message, success) => menu?.Notify(message, success, duringGameplay: true),
+            () => menu?.IsOpen == false && !NativeMenu.BlocksGameInput && SemiFunc.NoTextInputsActive());
+        lifetime.Install("shop-draw", shopDrawRules.Install, shopDrawRules.Uninstall);
+        return shopStockPercentage;
+    }
+
+    private (SceneItemProtection Protection, EnemyOrbRules Orbs) ConfigureItems()
+    {
+        var sceneItemProtection = new SceneItemProtection(config);
+        lifetime.Install("item-protection", sceneItemProtection.Install, () => SceneItemProtection.Instance = null);
+        var enemyOrbRules = new EnemyOrbRules(config);
+        lifetime.Install("orbs", harmony => enemyOrbRules.Install(harmony, logger), enemyOrbRules.Uninstall);
+        itemUtility = new ItemUtilityRules(config);
+        cartCargoScaling = new CartCargoScaling(config, logger);
+        lifetime.Install("cart-scale", cartCargoScaling.Install, cartCargoScaling.Uninstall);
+        lifetime.Install("item-utility", itemUtility.Install, () =>
+        {
+            itemUtility.LiftInput.Dispose();
+            ItemUtilityRules.Instance = null;
+        });
+
+        return (sceneItemProtection, enemyOrbRules);
+    }
+
+    private void ConfigureSaves(RoomActivity activity)
+    {
+        checkpoints = new RunCheckpoints(logger, lifetime.Install("saveprotection", SaveProtectionPatch.Install));
+        lifetime.Install("publicroomsaves", harmony => PublicRoomSaves.Install(harmony, config, logger, activity, MenuText),
+            PublicRoomSaves.Uninstall);
+        lifetime.Install("wipe-restart", harmony =>
+        {
+            harmony.PatchAll(typeof(WipeRestartPatch));
+            WipeRestartPatch.PollAutomaticRevival = playerActions.PollAutomaticRevival;
+            WipeRestartPatch.RestoreCheckpoint = checkpoints.RestoreCheckpoint;
+        }, () =>
+        {
+            WipeRestartPatch.PollAutomaticRevival = null;
+            WipeRestartPatch.RestoreCheckpoint = null;
+        });
+    }
+
+    private void InstallMenuPatches()
+    {
+        lifetime.Install("menu-input", ModalInputPatches.Install);
+        var playerList = new NativePlayerListLayout();
+        lifetime.Install("player-list", harmony =>
+        {
+            NativePlayerListLayout.Install(harmony);
+            NativePlayerListLayout.Instance = playerList;
+        }, () =>
+        {
+            if (NativePlayerListLayout.Instance == playerList)
+            {
+                NativePlayerListLayout.Instance = null;
+                playerList.Restore();
+            }
+        });
+    }
+
+    private void InstallLateJoining(LateJoining joins)
+    {
+        if (lifetime.Install("latejoining", harmony =>
+        {
+            LateJoiningPatches.Install(harmony);
+            LateJoining.Instance = joins;
+        }, () =>
+        {
+            if (LateJoining.Instance == joins)
+                joins.Dispose();
+            LateJoining.Instance = null;
+        }))
+        {
+            lateJoining = joins;
+            if (LateJoining.IsSupported)
+                lifetime.Install("latejoinlevel", harmony => harmony.PatchAll(typeof(LateJoinLevelPatches)), LateJoinLevelPatches.Reset);
+        }
+    }
+
+    private UiText MenuText() => menu?.Text ?? new UiText(string.Empty);
+
+    private void NotifyAdminResult(bool success) =>
+        menu?.Notify(menu.Text[success ? "adminRequestAccepted" : "adminRequestUnconfirmed"], success);
+
+#if ROOMTOOLS_MOUSE_DIAGNOSTICS
+    internal void PollMouseDiagnostics() => menu?.PollMouseDiagnostics();
+#endif
+
+    // 按帧调度物理交互和输入，每半秒同步房间状态，再用最新状态刷新菜单。
+    internal void Tick()
+    {
+        if (menu == null)
+            return;
+
+        var room = RoomControls.CurrentRoom;
+        if (room != activeRoom)
+        {
+            activeRoom = room;
+            EnemyControls.ResetFreezes();
+            thirdPerson.Reset();
+            playerActions.Reset();
+            checkpoints.Reset();
+            menu.OnRoomChanged(room);
+            nextRoomCheck = 0;
+        }
+
+        float now = Time.unscaledTime;
+        EnemyControls.RefreshFreezes(now);
+        bool refreshRoom = now >= nextRoomCheck;
+        if (refreshRoom)
+        {
+            nextRoomCheck = now + 0.5f;
+            teamUpgrades.RefreshSession();
+            teamUpgrades.RestoreRules();
+            menu.RefreshLanguage();
+            roomStateSync.Refresh(now);
+            loadingStatus.Refresh(now, roomStateSync.Loading);
+            playerBans.Refresh();
+            roomAdmins.Refresh();
+            shopDrawRules.RefreshRoom();
+            RoomInventory.Instance?.Refresh();
+            lateJoining?.RefreshAccess(now);
+            lateJoining?.RefreshProgress(now);
+            playerActions.PollAutomaticRevival();
+            checkpoints.EnsureFirstCheckpoint();
+            menu.Refresh(room);
+        }
+
+        cartCargoScaling.Refresh();
+        manualExtraction.Refresh();
+
+        var page = NativeMenu.GetCurrentPage();
+        NativePlayerListLayout.Instance?.Refresh(page);
+        // 先确认菜单或加载看板是否接管输入，再处理飞行、载具升降等对局快捷键。
+        var (gameplay, acceptsGameplayInput) = menu.UpdateInput(page, refreshRoom);
+        itemUtility.LiftInput.Read(Application.isFocused && acceptsGameplayInput);
+        playerAbilities.Refresh(acceptsGameplayInput);
+        if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
+            playerAbilities.ToggleFlight();
+        if (acceptsGameplayInput && thirdPerson.Available && ShortcutPressed(thirdPerson.Shortcut.Value)
+            && PlayerRoster.GetLife(SemiFunc.PlayerAvatarLocal()) == PlayerLife.Alive)
+            thirdPerson.Enabled.Value = !thirdPerson.Enabled.Value;
+        bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
+            && ShortcutPressed(labelSettings.ScanShortcut.Value);
+        enemyHealthSync.Refresh(menu.IsEnemyListVisible || gameplay &&
+            (labelSettings.Always.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)
+             || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)));
+        menu.RefreshWorldLabels(gameplay, scanPressed);
+        menu.FinishFrame();
+    }
+
+    // 只要求主键刚按下且所选修饰键按住，让移动时也能触发扫描和飞行。
+    private static bool ShortcutPressed(KeyboardShortcut shortcut)
+    {
+        var input = UnityInput.Current;
+        if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey))
+            return false;
+        foreach (var modifier in shortcut.Modifiers)
+        {
+            if (!input.GetKey(modifier))
+                return false;
+        }
+        return true;
+    }
+
+    // 退出旧场景时清理关联的飞行、载具、复活和名单状态，下一帧重新检查房间。
+    internal void ResetScene()
+    {
+        itemUtility.LiftInput.Reset();
+        EnemyControls.ResetProtection();
+        EnemyControls.ResetFreezes();
+        EnemyControls.ResetMenuKills();
+        playerAbilities.StopFlight();
+        thirdPerson.Reset();
+        cartCargoScaling.Reset();
+        playerActions.Reset();
+        checkpoints.Reset();
+        teamUpgrades.ForgetDestroyedItems();
+        nextRoomCheck = 0;
+        menu?.OnSceneChanged();
+    }
+
+    public void Dispose()
+    {
+        lifetime.Dispose();
+        menu = null;
+    }
+}

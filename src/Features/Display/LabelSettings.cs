@@ -52,33 +52,26 @@ internal sealed class LabelSettings
         internal Mode(ConfigFile config, string section)
         {
             Enabled = config.Bind(section, "Enabled", false);
-            var detailPreferencesMigrated = config.Bind(section, "CategoryDetailsMigrated", false,
-                "Tracks migration from mode-wide label details to per-category choices.");
-            var distance = (Detail.Distance, Previous("ShowDistance"));
-            var status = (Detail.Status, Previous("ShowStatus"));
-            var battery = (Detail.Battery, Previous("ShowBattery"));
-            // Keep the existing key so saved preferences survive the expanded filter.
-            HideTruckItems = config.Bind(section, "HideTruckWeapons", false,
+            var distance = (Detail.Distance, false);
+            var status = (Detail.Status, false);
+            var battery = (Detail.Battery, false);
+            HideTruckItems = config.Bind(section, "HideTruckItems", false,
                 "Hide item and vehicle labels inside the truck.");
             HideCartItems = config.Bind(section, "HideCartItems", false,
                 "Hide item labels inside handcarts.");
             Categories = new[]
             {
                 new Category(config, section, "Teammates", "labelsTeammates", "#8FE9AD", distance,
-                    (Detail.Health, Previous("ShowPlayerHealth")), status),
+                    (Detail.Health, false), status),
                 new Category(config, section, "Equipment", "sceneItemsEquipment", "#90C9FF", distance, battery),
                 new Category(config, section, "Valuables", "sceneItemsValuables", "#FFD16B", distance,
-                    (Detail.Value, Previous("ShowValuableAmount"))),
+                    (Detail.Value, false)),
                 new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D", distance,
-                    (Detail.Health, Previous("ShowEnemyHealth", defaultValue: true))),
+                    (Detail.Health, true)),
                 new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6", distance, battery),
                 new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF", distance, status),
                 new Category(config, section, "Truck", "roomTruck", "#F5EDC3", distance)
             };
-            detailPreferencesMigrated.Value = true;
-
-            bool Previous(string key, bool defaultValue = false) => detailPreferencesMigrated.Value
-                ? defaultValue : config.Bind(section, key, defaultValue).Value;
         }
 
         internal ConfigEntry<bool> Enabled { get; }
@@ -94,33 +87,10 @@ internal sealed class LabelSettings
     {
         Always = new Mode(config, "Labels.Always");
         Scan = new Mode(config, "Labels.Scan");
-        var enemyColorUpdated = config.Bind("Labels", "EnemyColorDefaultUpdated", false,
-            "Tracks migration to the red default enemy label color.");
-        if (!enemyColorUpdated.Value)
-        {
-            UpdateEnemyColor(Always);
-            UpdateEnemyColor(Scan);
-            enemyColorUpdated.Value = true;
-        }
         ScanDuration = config.Bind("Labels.Scan", "Duration", 5,
             new ConfigDescription("How long scanned labels remain visible in seconds.", new AcceptableValueRange<int>(1, 15)));
         ScanShortcut = config.Bind("Input", "ScanLabels", new KeyboardShortcut(KeyCode.F),
             "Keyboard shortcut to scan for nearby targets.");
-        var scanDefaultUpdated = config.Bind("Input", "ScanDefaultUpdated", false,
-            "Tracks the one-time migration from the original F7 scan default.");
-        if (!scanDefaultUpdated.Value)
-        {
-            if (ScanShortcut.Value.Equals(new KeyboardShortcut(KeyCode.F7)))
-                ScanShortcut.Value = new KeyboardShortcut(KeyCode.F);
-            scanDefaultUpdated.Value = true;
-        }
-
-        static void UpdateEnemyColor(Mode mode)
-        {
-            var color = mode.Categories[(int)Kind.Enemy].TextColor;
-            if (string.Equals(color.Value, "#FF8A8F", System.StringComparison.OrdinalIgnoreCase))
-                color.Value = (string)color.DefaultValue;
-        }
     }
 
     internal Mode Always { get; }

@@ -89,6 +89,12 @@ internal static class EnemyControls
         nextFreezeRefresh = 0f;
     }
 
+    internal static void UninstallFreeze()
+    {
+        freezeAvailable = false;
+        ResetFreezes();
+    }
+
     private static void HoldFrozen(EnemyParent parent, Enemy enemy)
     {
         // Use expiring game timers so a reload or host change cannot leave an enemy frozen.
