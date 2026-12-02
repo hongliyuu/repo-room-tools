@@ -17,29 +17,21 @@ internal static class LabelPages
     internal static ScrollView Build(UiText text, LabelSettings settings, ShortcutCapture shortcutCapture, bool scanning)
     {
         const int headerRowHeight = 36;
-        int singleRowWidth = text.IsChinese ? 478 : 578;
-        int optionsRowWidth = text.IsChinese ? 360 : 390;
         var mode = scanning ? settings.Scan : settings.Always;
         var page = MakeScrollView(page: true);
         var controls = MakeCard();
         controls.style.flexShrink = 0;
         page.Add(controls);
         var header = MakeActionRow();
-        header.style.flexWrap = Wrap.NoWrap;
         header.style.justifyContent = Justify.SpaceBetween;
-        header.style.height = headerRowHeight;
-        header.style.flexShrink = 0;
         controls.Add(header);
-        var enabled = AddSwitch(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
-        enabled.style.height = headerRowHeight;
-        VisualElement? options = null;
+        AddSwitch(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
         {
             var hint = MakeLabel(string.Empty, SmallText, Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.style.display = DisplayStyle.None;
-            options = MakeActionRow();
-            options.style.flexWrap = Wrap.NoWrap;
+            var options = MakeActionRow();
             options.style.maxWidth = Length.Percent(100);
             header.Add(options);
             var shortcutRow = MakeActionRow();
@@ -64,26 +56,6 @@ internal static class LabelPages
             options.Add(durationRow);
             controls.Add(hint);
         }
-        header.RegisterCallback<GeometryChangedEvent>(change =>
-        {
-            float width = change.newRect.width;
-            if (width <= 0 || width == change.oldRect.width)
-                return;
-
-            bool singleRow = width >= singleRowWidth;
-            bool stackOptions = width < optionsRowWidth;
-            header.style.height = headerRowHeight * (singleRow ? 1 : stackOptions ? 3 : 2);
-            header.style.flexDirection = singleRow ? FlexDirection.Row : FlexDirection.Column;
-            header.style.alignItems = singleRow ? Align.Center : Align.FlexStart;
-            header.style.justifyContent = singleRow ? Justify.SpaceBetween : Justify.FlexStart;
-            if (options != null)
-            {
-                options.style.flexDirection = stackOptions ? FlexDirection.Column : FlexDirection.Row;
-                options.style.alignItems = stackOptions ? Align.Stretch : Align.Center;
-                options.style.width = stackOptions ? Length.Percent(100) : StyleKeyword.Auto;
-            }
-        });
-
         var categories = MakeCard();
         categories.style.flexShrink = 0;
         page.Add(categories);
@@ -102,16 +74,8 @@ internal static class LabelPages
     private static void AddCategory(VisualElement parent, UiText text, LabelSettings.Category category,
         LabelSettings.Kind kind, LabelColorPalette palette, bool first)
     {
-        int categoryWidth = SwitchTrackWidth + (text.IsChinese ? 52 : 104);
-        int toggleWidth = categoryWidth + SwitchTrackWidth + (text.IsChinese ? 71 : 90);
-        int distanceOptionWidth = SwitchTrackWidth + (text.IsChinese ? 68 : 92);
-        int extraOptionWidth = SwitchTrackWidth + (text.IsChinese ? 45 : 56);
-        int detailsWidth = distanceOptionWidth + 2 * extraOptionWidth;
         const int rangeWidth = 140;
         const int colorWidth = 194;
-        const int columnGap = 12;
-        int optionsWidth = toggleWidth + detailsWidth;
-        const int controlsWidth = rangeWidth + colorWidth;
         const int lineHeight = 36;
         var group = new VisualElement();
         group.style.flexShrink = 0;
@@ -119,37 +83,16 @@ internal static class LabelPages
         group.style.borderTopColor = Divider;
         group.style.paddingTop = group.style.paddingBottom = 3;
         parent.Add(group);
-        var layout = new VisualElement();
-        layout.style.flexShrink = 0;
+        var layout = MakeActionRow();
         group.Add(layout);
-        var row = MakeActionRow();
-        row.style.alignContent = Align.FlexStart;
-        row.style.width = optionsWidth;
-        row.style.maxWidth = Length.Percent(100);
-        row.style.flexShrink = 0;
-        layout.Add(row);
-        var toggles = MakeActionRow();
-        toggles.style.flexWrap = Wrap.NoWrap;
-        toggles.style.width = toggleWidth;
-        toggles.style.maxWidth = Length.Percent(100);
-        toggles.style.height = lineHeight;
-        toggles.style.flexShrink = 0;
-        row.Add(toggles);
-        var enabled = AddSwitch(toggles, text[category.Caption], category.Enabled);
-        enabled.style.width = categoryWidth;
-        enabled.style.marginRight = 0;
-        enabled.style.flexShrink = 0;
-        enabled.style.minWidth = 0;
-        var walls = AddSwitch(toggles, text["labelsThroughWalls"], category.ThroughWalls);
-        walls.style.minWidth = 0;
-        walls.style.marginRight = 0;
+        var switches = MakeActionRow();
+        switches.style.maxWidth = Length.Percent(100);
+        layout.Add(switches);
+        var enabled = AddSwitch(switches, text[category.Caption], category.Enabled);
+        var walls = AddSwitch(switches, text["labelsThroughWalls"], category.ThroughWalls);
         var details = MakeActionRow();
-        details.style.width = detailsWidth;
         details.style.maxWidth = Length.Percent(100);
-        details.style.flexWrap = Wrap.NoWrap;
-        details.style.height = lineHeight;
-        details.style.flexShrink = 0;
-        row.Add(details);
+        switches.Add(details);
         foreach (var (field, setting) in category.Details)
         {
             string caption = field switch
@@ -161,17 +104,13 @@ internal static class LabelPages
                 _ => "labelsDistance"
             };
             var option = AddSwitch(details, text[caption], setting);
-            option.style.width = field == LabelSettings.Detail.Distance ? distanceOptionWidth : extraOptionWidth;
-            option.style.marginRight = 0;
-            option.style.paddingLeft = option.style.paddingRight = 0;
-            option.style.flexShrink = 0;
             if (kind == LabelSettings.Kind.Enemy && field == LabelSettings.Detail.Health)
                 option.tooltip = text["labelsEnemyHealthHint"];
         }
 
         var controls = MakeActionRow();
-        controls.style.flexWrap = Wrap.NoWrap;
-        controls.style.flexGrow = 1;
+        controls.style.maxWidth = Length.Percent(100);
+        controls.style.marginTop = 4;
         layout.Add(controls);
         var range = AddSlider(controls, text, category.Distance, 5, 150, "sceneItemDistance", rangeWidth);
         range.style.height = lineHeight;
@@ -187,27 +126,6 @@ internal static class LabelPages
             SetControlEnabled(details, value);
         }
 
-        layout.RegisterCallback<GeometryChangedEvent>(change =>
-        {
-            float width = change.newRect.width;
-            if (width <= 0)
-                return;
-            bool inline = width >= optionsWidth + columnGap + controlsWidth;
-            layout.style.flexDirection = inline ? FlexDirection.Row : FlexDirection.Column;
-            layout.style.alignItems = inline ? Align.Center : Align.Stretch;
-            controls.style.marginLeft = inline ? columnGap : 0;
-            bool stackControls = width < controlsWidth;
-            controls.style.flexDirection = stackControls ? FlexDirection.Column : FlexDirection.Row;
-            controls.style.alignItems = stackControls ? Align.Stretch : Align.Center;
-            range.style.width = stackControls ? Length.Percent(100) : new Length(rangeWidth);
-            bool wrapDetails = width < detailsWidth;
-            details.style.flexWrap = wrapDetails ? Wrap.Wrap : Wrap.NoWrap;
-            details.style.height = wrapDetails ? lineHeight * 2 : lineHeight;
-
-            // UI Toolkit can measure wrapped controls at a single line when the parent scrolls vertically.
-            row.style.minHeight = (width >= optionsWidth ? 1 : wrapDetails ? 3 : 2) * lineHeight;
-            controls.style.minHeight = stackControls ? lineHeight * 2 : lineHeight;
-        });
     }
 
     private static void AddColorPicker(VisualElement parent, VisualElement group, UiText text, LabelSettings.Category category,
@@ -272,11 +190,7 @@ internal static class LabelPages
 
     private static Toggle AddSwitch(VisualElement parent, string caption, ConfigEntry<bool> setting)
     {
-        var toggle = MakeSwitch(caption, value => setting.Value = value);
-        SetSwitchValue(toggle, setting.Value);
-        toggle.style.marginRight = 10;
-        parent.Add(toggle);
-        return toggle;
+        return AddCompactSwitch(parent, caption, setting.Value, value => setting.Value = value);
     }
 
     private static VisualElement AddSlider(VisualElement parent, UiText text, ConfigEntry<int> setting, int min, int max,

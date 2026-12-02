@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
@@ -54,8 +53,9 @@ internal sealed class SettingsPage : VisualElement
         });
 
         var languages = AddSetting(appearance, "displayLanguage");
-        var codes = new[] { "auto", "zh", "en" };
-        var languagePicker = MakeDropdown(new List<string> { text["followGameLanguage"], "简体中文", "English" },
+        var codes = UiLanguage.PreferenceIds;
+        var captions = new[] { text["followGameLanguage"] }.Concat(UiLanguage.Options.Select(option => option.Caption));
+        var languagePicker = MakeDropdown(captions.ToList(),
             Math.Max(0, Array.IndexOf(codes, language.Value)), controlWidth);
         languages.Add(languagePicker);
         var languageHint = MakeLabel(string.Empty, BodyText, Danger);

@@ -292,14 +292,7 @@ internal sealed class WorldLabels : VisualElement
                     continue;
 
                 if (!names.TryGetValue(obj, out string? name))
-                    names[obj] = name = item.Category switch
-                    {
-                        SceneItems.Kind.Orb => text["sceneItemOrb"],
-                        SceneItems.Kind.CosmeticBox => text["sceneItemCosmeticBox"],
-                        SceneItems.Kind.Vehicle when !item.Definition =>
-                            text[obj.TryGetComponent<ItemVehicle>(out _) ? "itemDriveableVehicles" : "itemHandCarts"],
-                        _ => text.ItemName(SceneItems.PrefabName(obj), item.Definition)
-                    };
+                    names[obj] = name = text.SceneItemName(item);
                 float height = SceneItems.MoveBounds(obj) is { } bounds
                     ? Mathf.Max(0.25f, bounds.max.y - obj.transform.position.y + 0.16f) : 0.35f;
                 bool inTruck = hideTruckItems && SceneItems.IsInTruck(obj);

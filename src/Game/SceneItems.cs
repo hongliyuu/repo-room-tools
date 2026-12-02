@@ -410,14 +410,6 @@ internal static class SceneItems
     internal static bool IsProtectedAfterMove(GameObject target) =>
         MovedItems.TryGetValue(target, out var moved) && Time.time < moved.Until;
 
-    internal static string PrefabName(PhysGrabObject obj)
-    {
-        const string cloneSuffix = "(Clone)";
-        string name = obj.name;
-        return name.EndsWith(cloneSuffix, System.StringComparison.Ordinal)
-            ? name.Substring(0, name.Length - cloneSuffix.Length).TrimEnd() : name;
-    }
-
     internal static Bounds? MoveBounds(PhysGrabObject obj)
     {
         Bounds? shape = null;

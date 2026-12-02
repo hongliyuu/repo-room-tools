@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="RoomTools.local.props" Condition="Exists('RoomTools.local.props')" />
+  <Import Project="src/Localization/CheckText.targets" />
 
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>

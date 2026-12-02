@@ -5,7 +5,7 @@ namespace RoomTools.Localization;
 
 internal static class ChineseItemNames
 {
-    // Match prefab names for valuables and equipment that need a Chinese display name.
+    // 按预制体名补充装备和贵重物的简体中文译名。
     internal static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["Item Melee Whip"] = "探险鞭",

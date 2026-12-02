@@ -37,7 +37,7 @@ internal sealed class SpawnPage : VisualElement
     private readonly Button spawn;
     private readonly List<PlayerSummary> roster = new();
     private PlayerSummary[] teammates = Array.Empty<PlayerSummary>();
-    private readonly List<(SpawnCatalog.Entry Entry, string Name, string EnglishName, string ChineseName, string Type)> catalog = new();
+    private readonly List<(SpawnCatalog.Entry Entry, string Name, string[] SearchNames, string Type)> catalog = new();
     private readonly List<(SpawnCatalog.Entry[] Entries, string Name, string Category)> matches = new();
     private string[] categories = Array.Empty<string>();
     private object? source;
@@ -242,10 +242,10 @@ internal sealed class SpawnPage : VisualElement
     private void ReadCatalog()
     {
         catalog.Clear();
-        var english = new UiText("en");
-        var chinese = new UiText("zh");
+        var otherLanguages = UiLanguage.Options.Where(language => language != text.Language)
+            .Select(language => new UiText(language)).ToArray();
         foreach (var entry in SpawnCatalog.Read(kind))
-            catalog.Add((entry, entry.DisplayName(text), entry.DisplayName(english), entry.DisplayName(chinese),
+            catalog.Add((entry, entry.DisplayName(text), otherLanguages.Select(entry.DisplayName).ToArray(),
                 kind == SpawnCatalog.Kind.Enemies ? entry.EnemyType : entry.Prefabs[0].ResourcePath));
         string? previous = (uint)(category.index - 1) < (uint)categories.Length ? categories[category.index - 1] : null;
         categories = catalog.Select(row => row.Entry.Category).Distinct()
@@ -263,7 +263,7 @@ internal sealed class SpawnPage : VisualElement
         matches.Clear();
         bool allCategories = (uint)filter >= (uint)categories.Length;
         var eligible = catalog.Where(row => (allCategories || row.Entry.Category == categories[filter])
-            && (Matches(row.Name) || Matches(row.EnglishName) || Matches(row.ChineseName) || Matches(row.Entry.Name)));
+            && (Matches(row.Name) || row.SearchNames.Any(Matches) || Matches(row.Entry.Name)));
         string? previousType = previous == null ? null : kind == SpawnCatalog.Kind.Enemies
             ? previous.EnemyType : previous.Prefabs[0].ResourcePath;
         int index = -1;

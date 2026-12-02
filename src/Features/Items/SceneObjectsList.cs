@@ -191,7 +191,7 @@ internal sealed class SceneObjectsList : VisualElement
         {
             if (!item.Object || (kind != null && item.Category != kind))
                 continue;
-            string name = ItemName(item);
+            string name = text.SceneItemName(item);
             if (query.Length == 0 || name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 || item.Object.name.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || (item.Definition && item.Definition.itemName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true))
@@ -253,22 +253,5 @@ internal sealed class SceneObjectsList : VisualElement
         }
         notify(text[errorKey ?? success], errorKey == null);
         Refresh();
-    }
-
-    private string ItemName(SceneItems.Entry item)
-    {
-        string prefab = SceneItems.PrefabName(item.Object);
-        if (item.Definition)
-            return text.ItemName(prefab, item.Definition);
-
-        return item.Category switch
-        {
-            SceneItems.Kind.Valuable => text.ItemName(prefab, null),
-            SceneItems.Kind.Orb => text["sceneItemOrb"],
-            SceneItems.Kind.CosmeticBox => text["sceneItemCosmeticBox"],
-            SceneItems.Kind.Vehicle => text[item.Object.TryGetComponent<ItemVehicle>(out _)
-                ? "itemDriveableVehicles" : "itemHandCarts"],
-            _ => prefab
-        };
     }
 }

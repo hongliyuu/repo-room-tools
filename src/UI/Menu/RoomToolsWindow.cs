@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using RoomTools.Features.Rooms;
+using RoomTools.Localization;
 using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
@@ -17,9 +20,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly PanelSettings panelSettings;
     private readonly ThemeStyleSheet theme;
     private const string FontAssetName = "hongliyuu.roomtools.UIFont";
-    private const string BoldFontAssetName = "hongliyuu.roomtools.UIFont.Bold";
-    private const string FontFamily = "Microsoft YaHei UI";
-    private static FontAsset? sharedFont;
+    private static readonly Dictionary<string, FontAsset> SharedFonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly VisualElement root;
     private readonly VisualElement panel;
     private readonly LoadingPanel loading;
@@ -38,7 +39,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private int buttonsPressedInWindow;
     private bool blocksMouseThisFrame;
 
-    public RoomToolsWindow(Transform parent, string closeCaption, LoadingPanel loading, VisualElement roomStatusOverlay,
+    public RoomToolsWindow(Transform parent, UiText text, LoadingPanel loading, VisualElement roomStatusOverlay,
         VisualElement worldLabels, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, string Icon, VisualElement Page)[] pages)
     {
@@ -61,7 +62,7 @@ internal sealed class RoomToolsWindow : IDisposable
         panelSettings.referenceResolution = new Vector2Int(1600, 900);
         panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
         panelSettings.match = 1f;
-        var font = GetSharedFont();
+        var font = GetSharedFont(text.Language);
 
         documentObject = new GameObject("RoomTools UI");
         documentObject.SetActive(false);
@@ -104,7 +105,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
         var brand = MakeLabel("RoomTools", 16, Ink);
         header.Add(brand);
-        close = MakeButton(closeCaption, Close, Surface, Muted);
+        close = MakeButton(text["close"], Close, Surface, Muted);
         close.name = "close-window";
         header.Add(close);
         EnableDrag(header, resize: false);
@@ -361,40 +362,49 @@ internal sealed class RoomToolsWindow : IDisposable
         }
     }
 
-    // 热重载时复用字体图集。粗体使用系统的 Bold 字形，避免常规汉字描粗后堵住笔画。
-    private static FontAsset? GetSharedFont()
+    // 相同回退顺序共用图集，热重载后按该顺序找回。当前语言字体优先，其他语言字体补足下拉框的字形。
+    private static FontAsset? GetSharedFont(UiLanguage language)
     {
-        if (sharedFont)
-            return sharedFont;
+        var families = language.FontFamilies.Concat(UiLanguage.Options.SelectMany(option => option.FontFamilies))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string fontOrder = string.Join("|", families);
+        if (SharedFonts.TryGetValue(fontOrder, out var cached) && cached)
+            return cached;
 
-        FontAsset? bold = null;
-        // 卸载脚本时 Unity 可能仍在上传图集。
-        foreach (var font in Resources.FindObjectsOfTypeAll<FontAsset>())
+        var existing = Resources.FindObjectsOfTypeAll<FontAsset>();
+        var fonts = new List<FontAsset>();
+        foreach (string family in families)
         {
-            if (font.name == FontAssetName)
-                sharedFont = font;
-            else if (font.name == BoldFontAssetName)
-                bold = font;
-        }
+            string name = $"{FontAssetName}.{fontOrder}.{family}";
+            var font = GetOrCreate(family, "Regular", name);
+            if (!font)
+                continue;
 
-        sharedFont ??= CreateFont("Regular", FontAssetName);
-        if (!sharedFont)
+            // 使用系统粗体字形，避免汉字描粗后堵住笔画。
+            var bold = GetOrCreate(family, "Bold", name + ".Bold");
+            font!.boldStyleWeight = font.boldStyleSpacing = 0;
+            if (bold && bold!.faceInfo.styleName.Contains("Bold", StringComparison.OrdinalIgnoreCase))
+            {
+                font.fontWeightTable[7].regularTypeface = bold;
+                font.ReadFontAssetDefinition();
+            }
+            fonts.Add(font);
+        }
+        if (fonts.Count == 0)
             return null;
 
-        const int boldWeightIndex = 7;
-        bold ??= CreateFont("Bold", BoldFontAssetName);
-        sharedFont!.boldStyleWeight = sharedFont.boldStyleSpacing = 0;
-        if (bold && bold!.faceInfo.styleName.Contains("Bold", StringComparison.OrdinalIgnoreCase))
-        {
-            sharedFont.fontWeightTable[boldWeightIndex].regularTypeface = bold;
-            sharedFont.ReadFontAssetDefinition();
-        }
-        return sharedFont;
+        var primary = fonts[0];
+        fonts.RemoveAt(0);
+        primary.fallbackFontAssetTable = fonts;
+        return SharedFonts[fontOrder] = primary;
+
+        FontAsset? GetOrCreate(string family, string face, string name) =>
+            Array.Find(existing, font => font.name == name) ?? CreateFont(family, face, name);
     }
 
-    private static FontAsset? CreateFont(string face, string assetName)
+    private static FontAsset? CreateFont(string family, string face, string assetName)
     {
-        var font = FontAsset.CreateFontAsset(FontFamily, face, 36);
+        var font = FontAsset.CreateFontAsset(family, face, 36);
         if (font == null)
             return null;
 

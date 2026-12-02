@@ -266,7 +266,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         }
     }
 
-    private UiText MenuText() => menu?.Text ?? new UiText(string.Empty);
+    private UiText MenuText() => menu?.Text ?? new UiText(UiLanguage.English);
 
     private void NotifyAdminResult(bool success) =>
         menu?.Notify(menu.Text[success ? "adminRequestAccepted" : "adminRequestUnconfirmed"], success);

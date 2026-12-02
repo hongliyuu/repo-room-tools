@@ -55,7 +55,6 @@ internal sealed class RoomToolsMenu : IDisposable
     private RoomStatusOverlay roomStatusOverlay = null!;
     private WorldLabels worldLabels = null!;
     private MenuPage? menuPage;
-    private string language = string.Empty;
     private float nextRefresh;
     private bool wasCursorVisible;
     private CursorLockMode previousCursorLock;
@@ -82,8 +81,8 @@ internal sealed class RoomToolsMenu : IDisposable
             "Hold to show the room roster during gameplay.");
         rosterShortcutEnabled = config.Bind("Input", "RoomRosterEnabled", true,
             "Allow the shortcut to show the room roster during gameplay.");
-        languagePreference = config.Bind("Interface", "Language", "auto", new ConfigDescription(
-            "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
+        languagePreference = config.Bind("Interface", "Language", UiLanguage.Auto, new ConfigDescription(
+            "RoomTools display language.", new AcceptableValueList<string>(UiLanguage.PreferenceIds)));
         themePreference = config.Bind("Interface", "Theme", UiTheme.Default.Key, new ConfigDescription(
             "RoomTools interface color scheme.", new AcceptableValueList<string>(UiTheme.Keys)));
         interfaceScale = config.Bind("Interface", "ScalePercent", SettingsPage.DefaultScale, new ConfigDescription(
@@ -227,23 +226,22 @@ internal sealed class RoomToolsMenu : IDisposable
     // 从本地设置读取配色和语言，沿用同一个重建入口更新整套控件。
     internal void RefreshAppearance()
     {
-        string language = UiText.ResolveLanguage(languagePreference.Value);
+        var language = UiText.ResolveLanguage(languagePreference.Value);
         var theme = GetTheme();
-        if (language != this.language || theme != UiStyle.Theme)
+        if (language != Text.Language || theme != UiStyle.Theme)
             BuildWindow(language, theme);
     }
 
     private UiTheme GetTheme() => UiTheme.Options[UiTheme.IndexOf(themePreference.Value)];
 
     // 重建时恢复窗口大小、位置和当前菜单。
-    private void BuildWindow(string language, UiTheme theme)
+    private void BuildWindow(UiLanguage language, UiTheme theme)
     {
         var layout = window?.Layout;
         bool reopen = window?.IsOpen == true;
         window?.Close();
         window?.Dispose();
         watchedPages.Clear();
-        this.language = language;
         UiStyle.Theme = theme;
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
@@ -251,7 +249,7 @@ internal sealed class RoomToolsMenu : IDisposable
         roomStatusOverlay = new RoomStatusOverlay(text);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         var pages = pageFactories.Select(build => build(text)).ToArray();
-        window = new RoomToolsWindow(parent, text["close"], loadingPanel, roomStatusOverlay, worldLabels, layout,
+        window = new RoomToolsWindow(parent, text, loadingPanel, roomStatusOverlay, worldLabels, layout,
             interfaceScale.Value, pages);
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(logger, window.DiagnosticRoot);
