@@ -8,7 +8,7 @@ using RoomTools.Features.Players;
 using RoomTools.Features.Saves;
 using RoomTools.Game;
 using RoomTools.Localization;
-using RoomTools.UI;
+using RoomTools.UI.Menu;
 using UnityEngine;
 
 namespace RoomTools.Plugin;
@@ -89,6 +89,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
         menu.AddCarry();
         menu.AddSettings(voiceSetting, activity);
+        menu.AddComponentPreview();
         menu.Initialize();
 
         InstallMenuPatches();
@@ -292,7 +293,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             nextRoomCheck = now + 0.5f;
             teamUpgrades.RefreshSession();
             teamUpgrades.RestoreRules();
-            menu.RefreshLanguage();
+            menu.RefreshAppearance();
             roomStateSync.Refresh(now);
             loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();

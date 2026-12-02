@@ -9,11 +9,16 @@ BepInEx 入口和插件运行代码放在 `Plugin`。菜单归 `UI`，玩家操�
 ```text
 repo-room-tools/
 ├── RoomTools.csproj
+├── assets/                 内嵌到 DLL 的界面资源与来源许可
 ├── src/
 │   ├── Plugin/             BepInEx 入口、功能接线和补丁装卸
 │   ├── Features/           房间、玩家、物品、载具等功能模块
 │   ├── Game/               跨功能共用的游戏接入
-│   ├── UI/                 RoomTools 菜单、窗口、导航和公共控件
+│   ├── UI/
+│   │   ├── Menu/           主窗口、菜单接线、窗口输入诊断和组件预览页
+│   │   ├── Controls/       侧栏、按钮、页签、列表和确认
+│   │   │   └── Fields/     文本、下拉、滑条、开关、改键和调色板
+│   │   └── Styling/        主题色系、字号和基础布局样式
 │   └── Localization/       语言登记、界面文案和游戏对象词表
 └── docs/                   功能说明、技术约定和优化清单
 ```
@@ -24,12 +29,15 @@ repo-room-tools/
 | --- | --- |
 | `Features/<功能>/` | 同一功能的页面、设置、操作和专用补丁放在一起。比如物品列表、分类筛选和物品操作归物品模块。目录内按类的职责命名，文件多到影响查找时再分子目录。 |
 | `Game/` | 多个功能共用的游戏接入，例如原版菜单输入和 Photon 房间上下文。业务补丁归属对应功能模块，共用接入代码可供各模块调用。 |
-| `UI/` | 公共窗口、导航容器、搜索与筛选栏、按钮、列表行和确认提示。通过界面元素、数据和回调服务各页面。 |
+| `UI/Controls/` | 放跨页复用的侧栏、页签、按钮、列表和搜索筛选等控件。`SearchFilters.cs` 组合文本框与分类下拉框。 |
+| `UI/Controls/Fields/` | 放带编辑交互的控件。文本框、下拉框和整数滑条分别归 `TextFields.cs`、`DropdownFields.cs` 和 `SliderFields.cs`。 |
+| `UI/Styling/` | `UiTheme.cs` 定义色系，`UiStyle.cs` 统一颜色、字号、基础行布局和边框。 |
+| `UI/Menu/ComponentPreviewPage.cs` | 用样例数据组装公共控件，供游戏内评审。 |
 | `Localization/` | 按语言解析界面文案，维护物品等游戏对象的本地化词表。 |
 | `Plugin/RoomToolsPlugin.cs` | BepInEx 发现的插件类型，向运行模块转发 Unity 生命周期事件。 |
 | `Plugin/RoomToolsRuntime.cs` | 按功能组装模块、注册菜单，并调度房间刷新、对局输入和场景重置。 |
 | `Plugin/PluginLifetime.cs` | 按功能管理 Harmony 补丁和释放操作，处理装载失败与卸载。 |
-| `UI/RoomToolsMenu.cs` | 接收各功能的页面注册，组装导航和页签，处理窗口开关、切语言重建和刷新。 |
+| `UI/Menu/RoomToolsMenu.cs` | 接收各功能的页面注册，组装导航和页签，处理窗口开关、切换语言或色系后的重建和刷新。 |
 
 - 页面依赖对应功能和公共控件。菜单组装代码认识具体页面。窗口和导航容器接收页面实例，功能规则、专用补丁和同步代码依赖业务状态与游戏接口。
 - 操作入口负责权限、场景和目标验证。页面读取可用状态，玩家点击后由入口按当前状态再次校验。
@@ -39,8 +47,9 @@ repo-room-tools/
 ### 新版 UI 的落点
 
 - 页面和功能交互放在对应的 `Features` 模块。搜索框、分类下拉、按钮状态、行高和窄窗规则等需要跨页一致的部分，由 `UI` 提供。物品、载具和怪物页面各自负责列表字段和操作。
-- 通过 C# 实现共用的按钮、页签和开关样式。浅色和深色主题共用控件尺寸与布局，默认浅色。样式随 `RoomTools.dll` 一起编译。
+- 通过 C# 实现共用的按钮、页签和胶囊开关样式。在「设置 → 界面」的主题色系下拉框中切换浅蓝、青绿和雾紫，默认浅蓝。色系使用同一套控件尺寸与布局，样式随 `RoomTools.dll` 一起编译。
 - 样式参考工作区的 `D:\WorkSpace\repo\unity-ui-toolkit-design-system-main`。从 `Assets/DesignSystem/Resources/UI/Styles/DesignSystem/` 查看配色、尺寸及交互状态。 [上游设计系统](https://github.com/sinanata/unity-ui-toolkit-design-system)
+- `Controls/SidebarNavigation.cs` 管理左侧导航的选中态和紧凑模式。导航图标取自上游 MIT 图标集，转换为 PNG 后与许可证一起放在本仓库的 `assets/menu-icons/`，编译时嵌入 `RoomTools.dll`。
 - 菜单按功能登记页面和刷新操作。列表在对应页面显示时更新。房间同步、自动复活和存档检查点各自按照游戏条件运行。样板前先验证菜单的打开、切页、切语言和热重载。
 - 新版主面板和公共控件验证通过后，用「场上物品」样板检查实际业务交互，同时调整物品模块的职责。后续按功能把页面改版和结构调整一起推进。 [实施顺序](OPTIMIZATION.md#实施顺序)
 

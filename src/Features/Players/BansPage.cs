@@ -2,10 +2,13 @@ using System;
 using System.Linq;
 using RoomTools.Game;
 using RoomTools.Localization;
-using RoomTools.UI;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Controls.Buttons;
+using static RoomTools.UI.Controls.Fields.TextFields;
+using static RoomTools.UI.Controls.ListControls;
+using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Players;
 

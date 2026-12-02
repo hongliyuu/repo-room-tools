@@ -5,7 +5,7 @@ using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine;
 using UnityEngine.UIElements;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Display;
 

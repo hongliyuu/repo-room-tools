@@ -7,7 +7,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
-namespace RoomTools.UI;
+namespace RoomTools.UI.Menu;
 
 internal sealed class MouseDiagnostics
 {

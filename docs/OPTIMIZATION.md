@@ -6,7 +6,7 @@
 
 ### 实施顺序
 
-1. **先做新版主面板和公共样式。** 参考上游设计系统，用现有 C# UI Toolkit 实现标题栏、侧栏、页签和公用控件。浅色为默认，深色可在设置中切换，主题选择保存在本地。同时收拢语言选项、词表查找和字体回退。进游戏验证主题切换、语言切换、鼠标、缩放和 F6 热重载。 [新版 UI 的落点](TECHNICAL.md#新版-ui-的落点) · [多语言扩展](#多语言扩展)
+1. **先做新版主面板和公共样式。** 参考上游设计系统，用现有 C# UI Toolkit 实现标题栏、侧栏、页签和公用控件。默认浅蓝，色系在设置中通过下拉框切换，选择保存在本地。同时收拢语言选项、词表查找和字体回退。进游戏验证主题切换、语言切换、鼠标、缩放和 F6 热重载。 [新版 UI 的落点](TECHNICAL.md#新版-ui-的落点) · [多语言扩展](#多语言扩展)
 2. **「场上物品」样板。** 用已验证的主面板和控件做搜索筛选和列表，同时把物品页面与专用操作归到物品模块，梳理物品与载具共用的传送、落点检查和货物状态。样板验收列表刷新、滚动位置和操作确认。
 3. **电量、充电站和载具。** 改版相关页面时同步拆分 `ItemUtilityRules`。先整理电量和充电站，再整理悬浮与驾驶升降、货舱检测和吸附。每部分一起调整设置、业务状态和专用补丁，并核对配置持久化、房主权限和对局同步。 [物品与载具模块](#3-物品与载具模块)
 4. **背起队友和房间同步。** 调整背起队友页面时，集中维护 CarryFriend 的插件识别、配置项定义和可用性判断。页面和房间同步从同一接入代码读取，验收本机偏好、房主下发值和客机只读展示。 [共享配置与权限](#4-共享配置与权限)
@@ -14,7 +14,7 @@
 
 ### 多语言扩展
 
-目前设置页和配置只列出简中和英文，`UiText` 按两种语言选词表及原版译名。部分页面用 `IsChinese` 决定控件宽度，窗口固定尝试加载微软雅黑 UI。 [语言设置](../src/Features/Settings/SettingsPage.cs#L34) · [文案与译名](../src/Localization/UiText.cs#L42) · [字体加载](../src/UI/RoomToolsWindow.cs#L385)
+目前设置页和配置只列出简中和英文，`UiText` 按两种语言选词表及原版译名。部分页面用 `IsChinese` 决定控件宽度，窗口固定尝试加载微软雅黑 UI。 [语言设置](../src/Features/Settings/SettingsPage.cs) · [文案与译名](../src/Localization/UiText.cs#L42) · [字体加载](../src/UI/Menu/RoomToolsWindow.cs)
 
 - [ ] 在 `Localization` 集中登记语言标识、语言自称、对应的原版游戏语言和字体回退。设置页和配置校验都从登记项生成选项。「跟随游戏」按登记关系解析，游戏语言未匹配时回退到英文。
 - [ ] 沿用 `UiText` 的文本键入口，各语言单独维护词表。界面文案缺译时回退到英文，构建检查引用到的键及格式占位符。房名的中途加入前缀从登记语言的词表读取和识别。
@@ -40,7 +40,7 @@
 
 ## 2. 插件入口和功能归属
 
-`RoomToolsPlugin` 接收 BepInEx 和 Unity 生命周期事件，由 `RoomToolsRuntime` 组装并调度各个功能。 [插件入口](../src/Plugin/RoomToolsPlugin.cs) · [运行调度](../src/Plugin/RoomToolsRuntime.cs) · [菜单](../src/UI/RoomToolsMenu.cs)
+`RoomToolsPlugin` 接收 BepInEx 和 Unity 生命周期事件，由 `RoomToolsRuntime` 组装并调度各个功能。 [插件入口](../src/Plugin/RoomToolsPlugin.cs) · [运行调度](../src/Plugin/RoomToolsRuntime.cs) · [菜单](../src/UI/Menu/RoomToolsMenu.cs)
 
 - [x] 在存档模块管理首份检查点和团灭读档，在玩家模块集中复活、治疗、踢出和全队送回卡车。
 - [x] 由玩家救援页构建复活控件，复活规则处理设置和触发时机。
@@ -67,7 +67,7 @@
 
 ## 5. 列表与 UI 交互
 
-怪物列表和生成目录使用 `ListView`，场上物品和载具在名单变化时重建行。三类场上列表已有共用的行高、数值列和按钮样式。 [场上物品列表](../src/Features/Items/SceneItemsPage.cs#L224) · [怪物列表](../src/Features/Enemies/EnemiesPage.cs#L218) · [公共控件](../src/UI/UiStyle.cs)
+怪物列表和生成目录使用 `ListView`，场上物品和载具在名单变化时重建行。三类场上列表已有共用的行高、数值列和按钮样式。 [场上物品列表](../src/Features/Items/SceneItemsPage.cs) · [怪物列表](../src/Features/Enemies/EnemiesPage.cs) · [列表控件](../src/UI/Controls/ListControls.cs)
 
 - [ ] 用大量场上物品核对滚动、刷新和按钮确认。将物品和载具列表接入行复用，并处理窄窗下的两行高度。
 - [ ] 公共控件负责拖动、松手保存和只读回填。列表页负责筛选范围、业务状态和操作回调。统一按钮尺寸、间距、普通与危险操作的样式。

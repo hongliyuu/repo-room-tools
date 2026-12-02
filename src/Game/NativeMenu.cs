@@ -1,6 +1,6 @@
 using System;
 using HarmonyLib;
-using RoomTools.UI;
+using RoomTools.UI.Menu;
 using UnityEngine;
 
 namespace RoomTools.Game;

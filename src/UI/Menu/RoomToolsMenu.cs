@@ -17,11 +17,14 @@ using RoomTools.Features.Spawning;
 using RoomTools.Features.Upgrades;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
+using RoomTools.UI.Controls.Fields;
+using RoomTools.UI.Styling;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Cursor = UnityEngine.Cursor;
 
-namespace RoomTools.UI;
+namespace RoomTools.UI.Menu;
 
 internal sealed class RoomToolsMenu : IDisposable
 {
@@ -36,9 +39,10 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly ConfigEntry<KeyboardShortcut> rosterShortcut;
     private readonly ConfigEntry<bool> rosterShortcutEnabled;
     private readonly ConfigEntry<string> languagePreference;
+    private readonly ConfigEntry<string> themePreference;
     private readonly ConfigEntry<int> interfaceScale;
     private readonly ConfigEntry<bool> showRoomStatus;
-    private readonly List<Func<UiText, (string Caption, VisualElement Page)>> pageFactories = new();
+    private readonly List<Func<UiText, (string Caption, string Icon, VisualElement Page)>> pageFactories = new();
     private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
     private readonly List<PlayerSummary> roster = new();
     private RoomToolsWindow? window;
@@ -79,6 +83,8 @@ internal sealed class RoomToolsMenu : IDisposable
             "Allow the shortcut to show the room roster during gameplay.");
         languagePreference = config.Bind("Interface", "Language", "auto", new ConfigDescription(
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
+        themePreference = config.Bind("Interface", "Theme", UiTheme.Default.Key, new ConfigDescription(
+            "RoomTools interface color scheme.", new AcceptableValueList<string>(UiTheme.Keys)));
         interfaceScale = config.Bind("Interface", "ScalePercent", SettingsPage.DefaultScale, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueList<int>(SettingsPage.ScalePresets)));
         showRoomStatus = config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
@@ -88,7 +94,7 @@ internal sealed class RoomToolsMenu : IDisposable
     internal bool IsOpen => window?.IsOpen == true;
     internal bool IsEnemyListVisible => IsOpen && enemiesPage.panel != null;
 
-    internal void AddRoom(RoomActivity activity, RunCheckpoints checkpoints) => AddPage<RoomPage>("room", (text, previous) =>
+    internal void AddRoom(RoomActivity activity, RunCheckpoints checkpoints) => AddPage<RoomPage>("room", "home", (text, previous) =>
     {
         var saves = new SavesPage(text, logger, activity, () => window?.Close(), checkpoints.Available);
         roomPage = new RoomPage(text, logger, saves, lateJoining, showRoomStatus.Value, SetRoomStatusDisplay,
@@ -100,7 +106,7 @@ internal sealed class RoomToolsMenu : IDisposable
     });
 
     internal void AddPlayers(PlayerActions actions, ReviveRules rules, PlayerBans bans, RoomAdmins admins,
-        RoomActivity activity, PlayerAbilities abilities) => AddPage<PageTabs>("players", (text, previous) =>
+        RoomActivity activity, PlayerAbilities abilities) => AddPage<PageTabs>("players", "user", (text, previous) =>
     {
         playersPage = new PlayersPage(text, actions, bans, activity, admins, abilities, shortcutCapture, Notify);
         playersPage.RegisterCallback<AttachToPanelEvent>(_ => InvalidatePlayers());
@@ -114,7 +120,7 @@ internal sealed class RoomToolsMenu : IDisposable
     });
 
     internal void AddRound(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction, RoomActivity activity) =>
-        AddPage<RoundPage>("round", (text, previous) =>
+        AddPage<RoundPage>("round", "store", (text, previous) =>
         {
             var page = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity), extraction, activity, Notify);
             page.Tabs.Select(previous?.Tabs.Selected ?? 0);
@@ -122,7 +128,7 @@ internal sealed class RoomToolsMenu : IDisposable
             return page;
         });
 
-    internal void AddEnemies(ConfigEntry<int> multiplier) => AddPage<PageTabs>("spawnEnemies", (text, previous) =>
+    internal void AddEnemies(ConfigEntry<int> multiplier) => AddPage<PageTabs>("spawnEnemies", "skull", (text, previous) =>
     {
         enemiesPage = new EnemiesPage(text, multiplier, enemyHealthSync, logger, Notify);
         var spawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
@@ -134,7 +140,7 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, ItemUtilityRules utilities)
     {
         SpawnPage? spawn = null;
-        AddPage<PageTabs>("items", (text, previous) =>
+        AddPage<PageTabs>("items", "treasure", (text, previous) =>
         {
             var items = new SceneItemsPage(text, protection, config, logger, Notify, orbRules: orbs);
             var spawnPage = new SpawnPage(text, spawn?.Kind ?? SpawnCatalog.Kind.Equipment, logger, Notify);
@@ -147,7 +153,7 @@ internal sealed class RoomToolsMenu : IDisposable
     }
 
     internal void AddVehicles(SceneItemProtection protection, ItemUtilityRules utilities, CartCargoScaling scaling) =>
-        AddPage<PageTabs>("vehicles", (text, previous) =>
+        AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
         {
             var vehicles = new SceneItemsPage(text, protection, config, logger, Notify, vehiclesOnly: true);
             Watch(vehicles, vehicles.Refresh, vehicles.Reset, vehicles.ResetConfirmation);
@@ -157,37 +163,44 @@ internal sealed class RoomToolsMenu : IDisposable
         });
 
     internal void AddAppearance(ThirdPersonCamera camera) =>
-        AddPage<AppearancePage>("appearancePage", (text, _) => new AppearancePage(text, camera, shortcutCapture));
+        AddPage<AppearancePage>("appearancePage", "shirt", (text, _) => new AppearancePage(text, camera, shortcutCapture));
 
-    internal void AddLabels() => AddPage<PageTabs>("labelsPage", (text, previous) =>
+    internal void AddLabels() => AddPage<PageTabs>("labelsPage", "eye", (text, previous) =>
         Tabs(text, "labelsPage", previous,
             (text["labelsAlways"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: false)),
             (text["labelsScan"], LabelPages.Build(text, labelSettings, shortcutCapture, scanning: true))));
 
     internal void AddUpgrades(TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
-        AddPage<UpgradesPage>("upgrades", (text, _) =>
+        AddPage<UpgradesPage>("upgrades", "arrow_up", (text, _) =>
         {
             var page = new UpgradesPage(text, upgrades, roomSync, logger, activity);
             Watch(page, page.Refresh);
             return page;
         });
 
-    internal void AddCarry() => AddPage<TeammateCarryPage>("carryTitle", (text, _) => new TeammateCarryPage(text));
+    internal void AddCarry() => AddPage<TeammateCarryPage>("carryTitle", "bag", (text, _) => new TeammateCarryPage(text));
 
-    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", (text, previous) =>
+    internal void AddComponentPreview() => AddPage<ComponentPreviewPage>("componentPreview", "cards", (text, _) =>
     {
-        var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, interfaceScale, musicMode,
+        var page = new ComponentPreviewPage(text, shortcutCapture);
+        Watch(page, close: page.CloseColorPicker);
+        return page;
+    });
+
+    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
+    {
+        var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
             percent => window?.SetScale(percent));
         var log = new ActivityPage(text, activity);
         Watch(log, log.Refresh);
         return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
     });
 
-    // 每个菜单登记一次构建方式。切换语言时用旧页面恢复该菜单自己的选中状态。
-    private void AddPage<T>(string caption, Func<UiText, T?, T> build) where T : VisualElement
+    // 每个菜单登记一次构建方式。重建窗口时用旧页面恢复该菜单自己的选中状态。
+    private void AddPage<T>(string caption, string icon, Func<UiText, T?, T> build) where T : VisualElement
     {
         T? previous = null;
-        pageFactories.Add(text => (text[caption], previous = build(text, previous)));
+        pageFactories.Add(text => (text[caption], icon, previous = build(text, previous)));
     }
 
     private void Watch(VisualElement element, Action? refresh = null, Action? reset = null, Action? close = null) =>
@@ -202,7 +215,7 @@ internal sealed class RoomToolsMenu : IDisposable
 
     internal void Initialize()
     {
-        BuildWindow(UiText.ResolveLanguage(languagePreference.Value));
+        BuildWindow(UiText.ResolveLanguage(languagePreference.Value), GetTheme());
         NativeMenu.IsCapturingShortcut = () => IsOpen && shortcutCapture.IsCapturing;
         NativeMenu.IsOpeningShortcut = IsOpeningShortcut;
     }
@@ -214,15 +227,19 @@ internal sealed class RoomToolsMenu : IDisposable
 
     internal void InvalidatePlayers() => nextRefresh = 0;
 
-    internal void RefreshLanguage()
+    // 从本地设置读取配色和语言，沿用同一个重建入口更新整套控件。
+    internal void RefreshAppearance()
     {
         string language = UiText.ResolveLanguage(languagePreference.Value);
-        if (language != this.language)
-            BuildWindow(language);
+        var theme = GetTheme();
+        if (language != this.language || theme != UiStyle.Theme)
+            BuildWindow(language, theme);
     }
 
-    // 切换语言时重建界面，并恢复窗口大小、位置和当前菜单。
-    private void BuildWindow(string language)
+    private UiTheme GetTheme() => UiTheme.Options[UiTheme.IndexOf(themePreference.Value)];
+
+    // 重建时恢复窗口大小、位置和当前菜单。
+    private void BuildWindow(string language, UiTheme theme)
     {
         var layout = window?.Layout;
         bool reopen = window?.IsOpen == true;
@@ -230,6 +247,7 @@ internal sealed class RoomToolsMenu : IDisposable
         window?.Dispose();
         watchedPages.Clear();
         this.language = language;
+        UiStyle.Theme = theme;
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);

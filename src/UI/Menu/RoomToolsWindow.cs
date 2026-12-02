@@ -1,12 +1,14 @@
 using System;
 using RoomTools.Features.Rooms;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Controls.Buttons;
+using static RoomTools.UI.Styling.UiStyle;
 
-namespace RoomTools.UI;
+namespace RoomTools.UI.Menu;
 
 internal sealed class RoomToolsWindow : IDisposable
 {
@@ -15,14 +17,16 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly PanelSettings panelSettings;
     private readonly ThemeStyleSheet theme;
     private const string FontAssetName = "hongliyuu.roomtools.UIFont";
+    private const string BoldFontAssetName = "hongliyuu.roomtools.UIFont.Bold";
+    private const string FontFamily = "Microsoft YaHei UI";
     private static FontAsset? sharedFont;
     private readonly VisualElement root;
     private readonly VisualElement panel;
     private readonly LoadingPanel loading;
     private readonly Button close;
-    private readonly ScrollView navigation;
+    private readonly SidebarNavigation navigation;
     private readonly VisualElement body;
-    private readonly (Button Button, VisualElement Page)[] routes;
+    private readonly VisualElement[] routes;
     private readonly Label roomStatus;
     private readonly Label notification;
     private IVisualElementScheduledItem? hideNotification;
@@ -36,7 +40,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
     public RoomToolsWindow(Transform parent, string closeCaption, LoadingPanel loading, VisualElement roomStatusOverlay,
         VisualElement worldLabels, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
-        params (string Caption, VisualElement Page)[] pages)
+        params (string Caption, string Icon, VisualElement Page)[] pages)
     {
         this.loading = loading;
         if (layout is { } previous)
@@ -112,30 +116,11 @@ internal sealed class RoomToolsWindow : IDisposable
         workspace.style.alignItems = Align.Stretch;
         panel.Add(workspace);
 
-        navigation = MakeScrollView();
-        navigation.style.flexGrow = 0;
-        navigation.style.flexShrink = 0;
-        navigation.style.width = 152;
-        navigation.style.backgroundColor = SidebarBackground;
-        navigation.style.borderRightWidth = 1;
-        navigation.style.borderRightColor = Divider;
-        navigation.contentContainer.style.paddingLeft = navigation.contentContainer.style.paddingRight = 8;
-        navigation.contentContainer.style.paddingTop = navigation.contentContainer.style.paddingBottom = 12;
+        navigation = new SidebarNavigation(Array.ConvertAll(pages, page => (page.Caption, page.Icon)), ShowPage);
         workspace.Add(navigation);
 
         body = new VisualElement();
-        routes = new (Button, VisualElement)[pages.Length];
-        for (int index = 0; index < pages.Length; index++)
-        {
-            int tabIndex = index;
-            var tab = MakeButton(pages[index].Caption, () => ShowPage(tabIndex), WindowBackground, Muted);
-            tab.style.height = 36;
-            tab.style.marginBottom = 6;
-            tab.style.unityTextAlign = TextAnchor.MiddleLeft;
-            tab.tooltip = pages[index].Caption;
-            navigation.Add(tab);
-            routes[index] = (tab, pages[index].Page);
-        }
+        routes = Array.ConvertAll(pages, page => page.Page);
 
         body.style.flexGrow = 1;
         body.style.flexBasis = 0;
@@ -194,18 +179,12 @@ internal sealed class RoomToolsWindow : IDisposable
 
     internal void ShowPage(int selected)
     {
-        var page = routes[selected].Page;
+        var page = routes[selected];
         if (page.parent == body)
             return;
 
         currentPage = selected;
-        for (int index = 0; index < routes.Length; index++)
-        {
-            var button = routes[index].Button;
-            bool active = index == selected;
-            button.style.color = active ? Accent : Muted;
-            SetButtonSelected(button, active, WindowBackground);
-        }
+        navigation.Select(selected);
         body.Clear();
         body.Add(page);
     }
@@ -339,7 +318,7 @@ internal sealed class RoomToolsWindow : IDisposable
         panel.style.top = position.y;
         panel.style.width = visibleSize.x;
         panel.style.height = visibleSize.y;
-        navigation.style.width = visibleSize.x < 600 ? 112 : 152;
+        navigation.SetCompact(visibleSize.x < 650);
     }
 
     private void EnableDrag(VisualElement handle, bool resize)
@@ -382,28 +361,52 @@ internal sealed class RoomToolsWindow : IDisposable
         }
     }
 
+    // 热重载时复用字体图集。粗体使用系统的 Bold 字形，避免常规汉字描粗后堵住笔画。
     private static FontAsset? GetSharedFont()
     {
         if (sharedFont)
             return sharedFont;
 
-        // Unity may still have atlas uploads queued when Script Engine unloads this assembly.
+        FontAsset? bold = null;
+        // 卸载脚本时 Unity 可能仍在上传图集。
         foreach (var font in Resources.FindObjectsOfTypeAll<FontAsset>())
-            if (font.name == FontAssetName)
-                return sharedFont = font;
-
-        sharedFont = FontAsset.CreateFontAsset("Microsoft YaHei UI", "Regular", 36);
-        if (sharedFont)
         {
-            sharedFont.name = FontAssetName;
-            sharedFont.hideFlags = HideFlags.HideAndDontSave;
+            if (font.name == FontAssetName)
+                sharedFont = font;
+            else if (font.name == BoldFontAssetName)
+                bold = font;
+        }
+
+        sharedFont ??= CreateFont("Regular", FontAssetName);
+        if (!sharedFont)
+            return null;
+
+        const int boldWeightIndex = 7;
+        bold ??= CreateFont("Bold", BoldFontAssetName);
+        sharedFont!.boldStyleWeight = sharedFont.boldStyleSpacing = 0;
+        if (bold && bold!.faceInfo.styleName.Contains("Bold", StringComparison.OrdinalIgnoreCase))
+        {
+            sharedFont.fontWeightTable[boldWeightIndex].regularTypeface = bold;
+            sharedFont.ReadFontAssetDefinition();
         }
         return sharedFont;
+    }
+
+    private static FontAsset? CreateFont(string face, string assetName)
+    {
+        var font = FontAsset.CreateFontAsset(FontFamily, face, 36);
+        if (font == null)
+            return null;
+
+        font.name = assetName;
+        font.hideFlags = HideFlags.HideAndDontSave;
+        return font;
     }
 
     public void Dispose()
     {
         documentObject.SetActive(false);
+        navigation.Dispose();
         Object.Destroy(documentObject);
         Object.Destroy(panelSettings);
         Object.Destroy(theme);

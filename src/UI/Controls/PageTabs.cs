@@ -1,7 +1,8 @@
 using UnityEngine.UIElements;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Controls.Buttons;
+using static RoomTools.UI.Styling.UiStyle;
 
-namespace RoomTools.UI;
+namespace RoomTools.UI.Controls;
 
 internal sealed class PageTabs : VisualElement
 {

@@ -4,9 +4,13 @@ using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
 using RoomTools.Localization;
-using RoomTools.UI;
+using RoomTools.UI.Controls.Fields;
+using RoomTools.UI.Styling;
 using UnityEngine.UIElements;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Controls.Fields.DropdownFields;
+using static RoomTools.UI.Controls.Fields.ToggleFields;
+using static RoomTools.UI.Controls.ListControls;
+using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Settings;
 
@@ -17,7 +21,7 @@ internal sealed class SettingsPage : VisualElement
     internal static readonly int[] ScalePresets = { DefaultScale, 70, 80, 90, 110, 120, 125 };
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
-        ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode, Action<int> applyScale)
+        ConfigEntry<string> theme, ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode, Action<int> applyScale)
     {
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -30,6 +34,25 @@ internal sealed class SettingsPage : VisualElement
         scroll.Add(form);
         var appearance = AddSection("settingsAppearance");
         var input = AddSection("settingsShortcuts");
+        var themeRow = AddSetting(appearance, "interfaceTheme");
+        var themePicker = MakeDropdown(UiTheme.Options.Select(option => text[option.Caption]).ToList(),
+            UiTheme.IndexOf(theme.Value), controlWidth);
+        themeRow.Add(themePicker);
+        themePicker.RegisterValueChangedCallback(_ =>
+        {
+            if (themePicker.index < 0)
+                return;
+            try
+            {
+                theme.Value = UiTheme.Options[themePicker.index].Key;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                themePicker.SetValueWithoutNotify(themePicker.choices[UiTheme.IndexOf(theme.Value)]);
+                themePicker.tooltip = text["themeSaveFailed"];
+            }
+        });
+
         var languages = AddSetting(appearance, "displayLanguage");
         var codes = new[] { "auto", "zh", "en" };
         var languagePicker = MakeDropdown(new List<string> { text["followGameLanguage"], "简体中文", "English" },

@@ -3,7 +3,10 @@ using BepInEx.Configuration;
 using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine.UIElements;
-using static RoomTools.UI.UiStyle;
+using static RoomTools.UI.Controls.Fields.SliderFields;
+using static RoomTools.UI.Controls.Fields.ToggleFields;
+using static RoomTools.UI.Controls.ListControls;
+using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Items;
 
