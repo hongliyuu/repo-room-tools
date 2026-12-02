@@ -275,7 +275,7 @@ internal sealed class CartCargoScaling
             return;
         }
 
-        if (!SceneItems.CanRead || SemiFunc.RunIsShop())
+        if (!SceneItems.CanRead)
         {
             RestoreAll();
             RestorePlayers();
@@ -302,6 +302,12 @@ internal sealed class CartCargoScaling
 
         var carts = UnityEngine.Object.FindObjectsByType<PhysGrabCart>(FindObjectsSortMode.None);
         UpdatePlayers(carts, shrinking && Teammates.Enabled.Value);
+        // 商店允许玩家用下蹲手势调节尺寸，商品仍由原版购买流程处理。
+        if (SemiFunc.RunIsShop())
+        {
+            RestoreAll();
+            return;
+        }
         foreach (var cart in carts)
         {
             if (SceneItems.GetCartVolume(cart) is not { } volume)
