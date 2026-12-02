@@ -170,7 +170,10 @@ internal sealed class ManualExtraction
         if (prefab == null)
             return "the common cosmetic box prefab is unavailable";
 
-        string? placement = FindButtonPosition(active, prefab.Prefab, out buttonPosition, out buttonRotation, out var panelScale);
+        // 狭窄入口先尝试缩小按钮，再向入口外侧寻找同样可站立、可抓取的位置。
+        string? placement = FindButtonPosition(active, prefab.Prefab, compact: false, out buttonPosition, out buttonRotation, out var panelScale);
+        if (placement != null)
+            placement = FindButtonPosition(active, prefab.Prefab, compact: true, out buttonPosition, out buttonRotation, out panelScale);
         if (placement != null)
             return placement;
 
@@ -212,12 +215,12 @@ internal sealed class ManualExtraction
             Blink?.Invoke(target, new object[] { effect, true });
     }
 
-    private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, out Vector3 position,
+    private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, bool compact, out Vector3 position,
         out Quaternion rotation, out Vector3 panelScale)
     {
         position = default;
         rotation = Quaternion.identity;
-        panelScale = prefab.transform.localScale;
+        panelScale = prefab.transform.localScale * (compact ? 0.65f : 1f);
         int terrain = LayerMask.GetMask("Default");
         int roomLayer = LayerMask.GetMask("RoomVolume");
         Physics.SyncTransforms();
@@ -238,7 +241,7 @@ internal sealed class ManualExtraction
         float sideEdge = ProjectedExtent(left);
         var entrance = platform + front * forwardEdge;
 
-        if (SceneSpawning.FindBounds(prefab, Quaternion.identity) is not { } localBounds)
+        if (SceneSpawning.FindBounds(prefab, Quaternion.identity, panelScale) is not { } localBounds)
             return $"{prefab.name} has no supported collider";
         var health = prefab.GetComponent<CosmeticWorldObject>().health;
         var localFace = health && health.forwardTransform
@@ -359,7 +362,8 @@ internal sealed class ManualExtraction
         IEnumerable<(Vector3 FrontEdge, int Side)> Candidates()
         {
             // Try both rail ends at the same depth before moving along the rail.
-            foreach (float setback in new[] { 0.45f, 0.35f, 0.55f, 0.25f, 0.65f, 0f })
+            foreach (float setback in compact ? new[] { 0.45f, 0f, -0.4f, -0.8f, -1.2f }
+                         : new[] { 0.45f, 0.35f, 0.55f, 0.25f, 0.65f, 0f })
             {
                 foreach (int side in new[] { 1, -1 })
                 {
