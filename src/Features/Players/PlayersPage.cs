@@ -27,6 +27,8 @@ internal sealed class PlayersPage : VisualElement
     private readonly Label selectedStatus;
     private readonly Label selectedAccount;
     private readonly PlayerAbilities abilities;
+    private readonly VisualElement personalSection;
+    private readonly VisualElement flightSection;
     private readonly Toggle stamina;
     private readonly Toggle invincible;
     private readonly Toggle flight;
@@ -63,49 +65,6 @@ internal sealed class PlayersPage : VisualElement
         this.abilities = abilities;
         style.flexGrow = 1;
         style.minHeight = 0;
-
-        var personal = MakeCard();
-        personal.style.flexShrink = 0;
-        personal.style.paddingTop = personal.style.paddingBottom = 5;
-        var controls = MakeActionRow();
-        personal.Add(controls);
-        var personalTitle = MakeLabel(text["playerPersonalAbilities"], BodyText, Ink);
-        personalTitle.style.marginRight = 16;
-        personalTitle.style.height = SwitchHeight;
-        personalTitle.style.marginTop = personalTitle.style.marginBottom = 0;
-        personalTitle.style.paddingTop = personalTitle.style.paddingBottom = 0;
-        personalTitle.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
-        controls.Add(personalTitle);
-        stamina = AddCompactSwitch(controls, text["playerUnlimitedStamina"], abilities.Stamina.Value, value =>
-        {
-            if (abilities.CanConfigure)
-                abilities.Stamina.Value = value;
-        });
-        invincible = AddCompactSwitch(controls, text["playerInvincible"], abilities.Invincible.Value, value =>
-        {
-            if (abilities.CanConfigure)
-                abilities.Invincible.Value = value;
-        });
-        var flightControls = MakeActionRow();
-        flightControls.style.flexWrap = Wrap.NoWrap;
-        flightControls.style.flexShrink = 0;
-        flightControls.style.maxWidth = Length.Percent(100);
-        flight = AddCompactSwitch(flightControls, text["playerFlightToggle"], abilities.IsFlying, enabled =>
-        {
-            if (enabled == abilities.IsFlying)
-                return;
-            bool changed = abilities.ToggleFlight();
-            notify(text[changed
-                ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
-                : "playerActionUnavailable"], changed);
-            RefreshPersonalAbilities();
-        });
-        flight.style.marginRight = 6;
-        flight.style.flexShrink = 1;
-        flightControls.Add(shortcutCapture.CreateFixedField(text["playerFlightToggle"], abilities.FlightShortcut));
-        controls.Add(flightControls);
-        Add(personal);
-        RegisterCallback<AttachToPanelEvent>(_ => RefreshPersonalAbilities());
 
         var columns = MakeCard();
         columns.style.flexGrow = 1;
@@ -162,6 +121,35 @@ internal sealed class PlayersPage : VisualElement
         selectedAccount.style.marginTop = 2;
         detailScroll.Add(selectedAccount);
 
+        var personal = AddGroup("playerPersonalAbilities", out personalSection);
+        personal.style.minHeight = ControlHeight + 4;
+        stamina = AddCompactSwitch(personal, text["playerUnlimitedStamina"], false,
+            value => SetAbility(isStamina: true, value));
+        invincible = AddCompactSwitch(personal, text["playerInvincible"], false,
+            value => SetAbility(isStamina: false, value));
+        var flightControls = AddGroup("playerFlightToggle", out flightSection);
+        flightControls.style.minHeight = ControlHeight + 4;
+        flight = MakeSwitch(string.Empty, abilities.IsFlying, enabled =>
+        {
+            if (selection is not { } player || !PlayerAbilities.IsLocal(player) || enabled == abilities.IsFlying)
+                return;
+            bool changed = abilities.ToggleFlight();
+            notify(text[changed
+                ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
+                : "playerActionUnavailable"], changed);
+            RefreshPersonalAbilities();
+        });
+        flight.style.marginRight = 20;
+        flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
+        flightControls.Add(flight);
+        var shortcut = MakeActionRow();
+        shortcut.style.flexWrap = Wrap.NoWrap;
+        var shortcutLabel = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
+        shortcutLabel.style.marginRight = 8;
+        shortcut.Add(shortcutLabel);
+        shortcut.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
+        flightControls.Add(shortcut);
+
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
 
@@ -199,7 +187,7 @@ internal sealed class PlayersPage : VisualElement
         var access = AddGroup("playerAccessGroup", out _);
         admin = AddAction(access, "adminGrant", ToggleAdmin);
 
-        var moderation = AddGroup("playerModerationGroup", out var moderationSection);
+        var moderation = AddGroup("playerModerationGroup", out _);
         kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
         banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
         banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);
@@ -303,7 +291,9 @@ internal sealed class PlayersPage : VisualElement
         }
         if (selection == null && roster.Count > 0)
         {
-            int first = roster.FindIndex(player => player.IsHost);
+            int first = roster.FindIndex(PlayerAbilities.IsLocal);
+            if (first < 0)
+                first = roster.FindIndex(player => player.IsHost);
             selection = roster[Math.Max(0, first)];
             rolesChanged = true;
         }
@@ -461,15 +451,33 @@ internal sealed class PlayersPage : VisualElement
         }
     }
 
+    // 玩家切换时回填当前目标的能力。房主覆盖的本机设置只读显示。
     private void RefreshPersonalAbilities()
     {
-        SetSwitchValue(stamina, abilities.Stamina.Value);
-        SetSwitchValue(invincible, abilities.Invincible.Value);
-        SetControlEnabled(stamina, abilities.CanConfigure);
-        SetControlEnabled(invincible, abilities.CanConfigure);
+        bool local = selection is { } player && PlayerAbilities.IsLocal(player);
+        var values = selection is { } target ? abilities.Read(target) : null;
+        bool showGroup = selection.HasValue && (local || RoomControls.HostRoom != null);
+        personalSection.style.display = showGroup ? DisplayStyle.Flex : DisplayStyle.None;
+        flightSection.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
+        SetSwitchValue(stamina, values?.Stamina);
+        SetSwitchValue(invincible, values?.Invincible);
+        bool canEdit = abilities.CanConfigure && values.HasValue;
+        SetControlEnabled(stamina, canEdit && (!local || !abilities.StaminaAssigned));
+        SetControlEnabled(invincible, canEdit && (!local || !abilities.InvincibleAssigned));
+        stamina.tooltip = AbilityHint("playerUnlimitedStamina", abilities.StaminaAssigned);
+        invincible.tooltip = AbilityHint("playerInvincible", abilities.InvincibleAssigned);
         SetSwitchValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
-        flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
+
+        string AbilityHint(string key, bool assigned) =>
+            text[local && assigned ? "playerAbilityHostAssigned" : values.HasValue ? key : "playerAbilityUnavailable"];
+    }
+
+    private void SetAbility(bool isStamina, bool value)
+    {
+        if (selection is not { } player || !abilities.Set(player, isStamina, value))
+            notify(text["playerActionUnavailable"], false);
+        RefreshPersonalAbilities();
     }
 
     private void RescueSelected()

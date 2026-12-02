@@ -29,7 +29,8 @@ internal sealed class ShortcutCapture
     internal VisualElement CreateFixedField(string tooltip, KeyboardShortcut initialValue, Action<KeyboardShortcut>? changed = null)
     {
         var (control, shortcut, prompt) = MakeFixedField(tooltip);
-        shortcut.text = text.ShortcutCaption(initialValue, false);
+        var currentValue = initialValue;
+        shortcut.text = text.ShortcutCaption(currentValue, false);
         shortcut.clicked += () =>
         {
             bool cancel = capturingButton == shortcut;
@@ -40,10 +41,10 @@ internal sealed class ShortcutCapture
             {
                 if (key is { } captured)
                 {
-                    var binding = new KeyboardShortcut(captured);
-                    shortcut.text = text.ShortcutCaption(binding, false);
-                    changed?.Invoke(binding);
+                    currentValue = new KeyboardShortcut(captured);
+                    changed?.Invoke(currentValue);
                 }
+                shortcut.text = text.ShortcutCaption(currentValue, false);
                 SetListening(shortcut, prompt, false);
             };
             StartListening(shortcut, prompt);
@@ -74,7 +75,7 @@ internal sealed class ShortcutCapture
     private static (VisualElement Field, Button Button, Label Prompt) MakeFixedField(string tooltip)
     {
         var control = new VisualElement();
-        control.style.width = 72;
+        control.style.width = 84;
         control.style.flexShrink = 0;
         var shortcut = new Button { tooltip = tooltip, enableRichText = false };
         StyleFlatButton(shortcut, WindowBackground, Ink, Divider);
@@ -99,6 +100,7 @@ internal sealed class ShortcutCapture
     private void StartListening(Button button, Label prompt)
     {
         prompt.text = $"{text["pressKey"]} · {text["captureHint"]}";
+        button.text = text["pressKey"];
         SetListening(button, prompt, true);
         BeginCapture(button);
     }

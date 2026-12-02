@@ -1,5 +1,6 @@
 using BepInEx.Configuration;
 using HarmonyLib;
+using Photon.Pun;
 using RoomTools.Features.Players;
 using UnityEngine;
 
@@ -10,6 +11,7 @@ internal sealed class PlayerAbilities
     private const float FlightSpeed = 6f;
     private const float SprintFlightSpeed = 12f;
     private static PlayerAbilities? instance;
+    private readonly PlayerAbilitySync sync;
     private AccessTools.FieldRef<PlayerAvatar, bool> isTumbling = null!;
     private AccessTools.FieldRef<PlayerAvatar, PlayerTumble> tumble = null!;
     private AccessTools.FieldRef<PlayerTumble, bool> tumbleActive = null!;
@@ -26,16 +28,40 @@ internal sealed class PlayerAbilities
         Stamina = config.Bind("PlayerAbilities", "UnlimitedStamina", false);
         Invincible = config.Bind("PlayerAbilities", "Invincible", false);
         FlightShortcut = config.Bind("Input", "ToggleFlight", new KeyboardShortcut(KeyCode.H));
+        sync = new PlayerAbilitySync(Stamina, Invincible);
     }
 
-    internal ConfigEntry<bool> Stamina { get; }
-    internal ConfigEntry<bool> Invincible { get; }
+    private ConfigEntry<bool> Stamina { get; }
+    private ConfigEntry<bool> Invincible { get; }
     internal ConfigEntry<KeyboardShortcut> FlightShortcut { get; }
     internal bool CanConfigure => instance == this;
+    internal bool StaminaAssigned => sync.Stamina.HasValue;
+    internal bool InvincibleAssigned => sync.Invincible.HasValue;
+    private bool HasUnlimitedStamina => sync.Stamina ?? Stamina.Value;
+    private bool HasInvincibility => sync.Invincible ?? Invincible.Value;
     internal bool IsFlying => flying;
     internal bool CanFly => instance == this && SceneItems.CanRead
         && PlayerController.instance && PlayerController.instance.isActiveAndEnabled
         && PlayerController.instance.rb && PlayerController.instance.playerAvatarScript;
+
+    internal static bool IsLocal(PlayerSummary selected) => RoomControls.CurrentRoom == null
+        ? selected.ActorNumber == 0 : selected.ActorNumber == PhotonNetwork.LocalPlayer?.ActorNumber;
+
+    internal (bool Stamina, bool Invincible)? Read(PlayerSummary selected) => IsLocal(selected)
+        ? (HasUnlimitedStamina, HasInvincibility) : sync.Read(selected);
+
+    // 本机设置保存为偏好，房主给队友设置的值随当前房间同步。
+    internal bool Set(PlayerSummary selected, bool isStamina, bool enabled)
+    {
+        if (!CanConfigure)
+            return false;
+        if (!IsLocal(selected))
+            return sync.Set(selected, isStamina, enabled);
+        if (isStamina ? StaminaAssigned : InvincibleAssigned)
+            return false;
+        (isStamina ? Stamina : Invincible).Value = enabled;
+        return true;
+    }
 
     internal void Install(Harmony harmony)
     {
@@ -47,8 +73,11 @@ internal sealed class PlayerAbilities
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
         harmony.PatchAll(typeof(Tumble));
+        sync.Install();
         instance = this;
     }
+
+    internal void RefreshRoom(float now) => sync.Refresh(now);
 
     internal void Refresh(bool canReadInput)
     {
@@ -143,13 +172,14 @@ internal sealed class PlayerAbilities
     internal void Dispose()
     {
         StopFlight();
+        sync.Dispose();
         if (instance == this)
             instance = null;
     }
 
     private bool Protects(PlayerAvatar avatar) => avatar && SceneItems.CanRead && PlayerController.instance
         && avatar == PlayerController.instance.playerAvatarScript
-        && (flying == PlayerController.instance || Invincible.Value);
+        && (flying == PlayerController.instance || HasInvincibility);
 
     private bool FlightPositionClear(Rigidbody body)
     {
@@ -195,7 +225,7 @@ internal sealed class PlayerAbilities
         private static void Prefix(PlayerController __instance, out bool __state)
         {
             __state = __instance.DebugEnergy;
-            if (instance is not { } rules || !rules.Stamina.Value
+            if (instance is not { } rules || !rules.HasUnlimitedStamina
                 || __instance != PlayerController.instance || !GameDirector.instance
                 || GameDirector.instance.currentState != GameDirector.gameState.Main
                 || PlayerRoster.GetLife(__instance.playerAvatarScript) != PlayerLife.Alive)

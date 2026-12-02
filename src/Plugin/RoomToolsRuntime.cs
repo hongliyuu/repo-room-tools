@@ -313,6 +313,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             teamUpgrades.RestoreRules();
             menu.RefreshAppearance();
             roomStateSync.Refresh(now);
+            playerAbilities.RefreshRoom(now);
             loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();
             roomAdmins.Refresh();
