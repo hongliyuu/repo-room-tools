@@ -316,7 +316,9 @@ internal sealed class RoomToolsMenu : IDisposable
 
         bool gameplay = !window.IsOpen && !page && GameDirector.instance
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
-        bool expandRoster = gameplay && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
+        bool waitingForOutro = !window.IsOpen && !page && RoomControls.HostRoom != null
+            && lateJoining.Progress.Exists(entry => entry.Stage == "midRunAwaitOutro");
+        bool expandRoster = (gameplay || waitingForOutro) && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
             && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
         loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen && !page,
             refreshRoom);

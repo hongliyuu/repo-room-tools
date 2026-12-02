@@ -153,6 +153,8 @@ internal static class EnglishText
         ["midRunAwaitAvatar"] = "Waiting for client scene startup",
         ["midRunAwaitModules"] = "Waiting for scene confirmation",
         ["midRunAwaitSpawn"] = "Waiting for spawn confirmation",
+        ["midRunAwaitIntro"] = "Waiting for gameplay confirmation",
+        ["midRunAwaitOutro"] = "Waiting for outro confirmation",
         ["midRunPreparationFailed"] = "Host preparation failed",
         ["midRunStageTime"] = "{0} · {1} s",
         ["midRunDelayed"] = "Delayed · {0}",

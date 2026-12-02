@@ -100,8 +100,24 @@ internal sealed class RoomStateSync : IDisposable
     // 房主按请求返回设置与进度，客机只接收匹配房主、请求编号和关卡的响应。
     private void Receive(EventData data)
     {
-        if (data.Code != EventCode || data.CustomData is not object[] { Length: 4 or 6 } message
-            || message[0] is not string protocol || protocol != Protocol
+        if (data.Code != EventCode || data.CustomData is not object[] message)
+            return;
+
+        if (message.Length == 2 && message[0] is string introProtocol && introProtocol == Protocol
+            && message[1] is int introView)
+        {
+            LateJoinIntro.Receive(data.Sender, introView);
+            return;
+        }
+
+        if (message.Length == 3 && message[0] is string readyProtocol && readyProtocol == Protocol
+            && message[1] is int readyView && message[2] is true)
+        {
+            LateJoining.Instance?.ConfirmGameplay(data.Sender, readyView);
+            return;
+        }
+
+        if (message.Length is not (4 or 6) || message[0] is not string protocol || protocol != Protocol
             || message[1] is not int id || id == 0 || message[2] is not int requestedView || requestedView < 0)
             return;
 
@@ -140,6 +156,13 @@ internal sealed class RoomStateSync : IDisposable
         progress = view != 0 ? ReadProgress(room, receivedRows) : null;
         progressExpires = now + 2.5f;
     }
+
+    // 只把当前关卡的入场确认发给指定后来者，旧版客机会忽略这条消息。
+    internal static bool SendLateJoinIntro(Player player, int viewId) =>
+        Send(player.ActorNumber, new object[] { Protocol, viewId });
+
+    internal static bool SendLateJoinReady(int host, int viewId) =>
+        Send(host, new object[] { Protocol, viewId, true });
 
     private Hashtable ReadSettings()
     {

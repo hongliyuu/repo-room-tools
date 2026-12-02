@@ -16,6 +16,7 @@ namespace RoomTools.Game;
 internal sealed class LateJoining
 {
     private const string PreparedSceneKey = "hongliyuu.roomtools.latejoining.scene";
+    private const int PreparedSceneVersion = 2;
     internal enum Stage
     {
         Shop,
@@ -25,6 +26,9 @@ internal sealed class LateJoining
 
     private static readonly MethodInfo? HandoffActive =
         AccessTools.PropertyGetter(typeof(RunManager), "SceneHandoffActive");
+    private static readonly FieldInfo? Restarting = AccessTools.Field(typeof(RunManager), "restarting");
+    private static readonly FieldInfo? RestartingDone = AccessTools.Field(typeof(RunManager), "restartingDone");
+    private static readonly FieldInfo? OutroDone = AccessTools.Field(typeof(PlayerAvatar), "outroDone");
     private static readonly FieldInfo? Spawned = AccessTools.Field(typeof(PlayerAvatar), "spawned");
     private static readonly FieldInfo? ItemValue = AccessTools.Field(typeof(ItemAttributes), "value");
     private static readonly FieldInfo? ShoppingNames = AccessTools.Field(typeof(ShopManager), "shoppingListItemNames");
@@ -42,12 +46,15 @@ internal sealed class LateJoining
     private Room? room;
     private LevelGenerator? admissionScene;
     private LevelGenerator? sceneWithDeferredCompletion;
+    private LevelGenerator? restoredScene;
     private LevelGenerator? closingScene;
     private Level? cachedLevel;
     private Scene sourceScene;
     private bool cachePreparationFailed;
     private int prefabCacheView;
     private bool managesAccess;
+    private float? outroStartedAt;
+    private bool reportedOutroDelay;
     private float nextAccessAttempt;
     private string? lastAccessError;
 
@@ -103,6 +110,7 @@ internal sealed class LateJoining
 
     // 总开关和支持状态同时约束界面的编辑入口与设置写入。
     internal bool CanSetStage(Room? current, Stage stage) => Enabled && IsSupported && CanConfigure(current)
+        && LateJoinLevelPatches.IsSupported
         && (stage != Stage.Level || LateJoinLevel.IsSupported);
 
     internal void SetStage(Room current, Stage stage, bool enabled)
@@ -126,17 +134,22 @@ internal sealed class LateJoining
         room = current;
         admissionScene = null;
         sceneWithDeferredCompletion = null;
+        restoredScene = null;
         closingScene = null;
         cachedLevel = null;
         sourceScene = default;
         cachePreparationFailed = false;
         prefabCacheView = 0;
         managesAccess = false;
+        outroStartedAt = null;
+        reportedOutroDelay = false;
+        // 旧版商店和卡车没有缓存连接数据，只有已完整准备的场景可在热重载后继续接纳。
         if (current != null && AppDomain.CurrentDomain.GetData(PreparedSceneKey)
-            is ValueTuple<Room, LevelGenerator, Level, Scene, int> saved
+            is ValueTuple<Room, LevelGenerator, Level, Scene, int, int> saved && saved.Item6 == PreparedSceneVersion
             && saved.Item1 == current && saved.Item2 && saved.Item2 == LevelGenerator.Instance
             && saved.Item2.PhotonView && saved.Item2.PhotonView.ViewID == saved.Item5)
         {
+            restoredScene = saved.Item2;
             cachedLevel = saved.Item3;
             sourceScene = saved.Item4;
             prefabCacheView = saved.Item5;
@@ -172,7 +185,7 @@ internal sealed class LateJoining
         var scene = LevelGenerator.Instance;
         var stage = IsCurrentStage(scene) ? GetStage(scene!.Level) : null;
         bool requested = Enabled && scene != closingScene && stage is { } activeStage && Allows(activeStage);
-        bool hasSceneCache = requested && HasPreparedScene(scene!);
+        bool hasSceneCache = requested && LateJoinLevelPatches.IsSupported && HasPreparedScene(scene!);
         bool stageReady = stage switch
         {
             Stage.Level => LateJoinLevel.CanAdmit,
@@ -278,6 +291,16 @@ internal sealed class LateJoining
             return false;
 
         sceneWithDeferredCompletion = scene;
+        // 热重载前可能已有客机收到 GenerateDone，补发房主自己的原版动画确认。
+        if (scene == restoredScene && LoadingStatus.Spawn?.GetValue(scene) is List<Player> ready)
+        {
+            foreach (var player in ready)
+            {
+                if (!player.IsLocal && !player.IsInactive && room?.GetPlayer(player.ActorNumber) == player)
+                    LateJoinIntro.SendHostAnimation(player);
+            }
+        }
+        restoredScene = null;
         return true;
     }
 
@@ -292,9 +315,10 @@ internal sealed class LateJoining
         return RpcTarget.OthersBuffered;
     }
 
-    internal bool CanBufferLevelGeometry(PhotonView view) => IsSupported && LateJoinLevel.IsSupported && cachedLevel && RunManager.instance
+    // 商店和卡车也要依靠模块连接 RPC 增加客机的原版加载计数。
+    internal bool CanBufferLevelGeometry(PhotonView view) => IsSupported && LateJoinLevelPatches.IsSupported && cachedLevel && RunManager.instance
         && room != null && room == RoomControls.HostRoom && cachedLevel == RunManager.instance.levelCurrent
-        && GetStage(cachedLevel!) == Stage.Level && view.gameObject.scene != sourceScene;
+        && view.gameObject.scene != sourceScene;
 
     private void Suspend()
     {
@@ -321,7 +345,8 @@ internal sealed class LateJoining
             closingScene = scene;
             foreach (var arrival in arrivals)
             {
-                if (arrival.Scene == scene && room.GetPlayer(arrival.Player.ActorNumber) == arrival.Player)
+                if (arrival.Scene == scene && arrival.SceneStartSentAt == null
+                    && room.GetPlayer(arrival.Player.ActorNumber) == arrival.Player)
                     scene.PhotonView.RPC("GenerateDone", arrival.Player);
             }
         }
@@ -338,7 +363,7 @@ internal sealed class LateJoining
         cachePreparationFailed = false;
         var current = room;
         var run = RunManager.instance;
-        if (!IsSupported || current == null || !CanConfigure(current) || !run || !run.levelCurrent)
+        if (!IsSupported || !LateJoinLevelPatches.IsSupported || current == null || !CanConfigure(current) || !run || !run.levelCurrent)
             return;
 
         // 在玩家生成前准备场景缓存，以便进关后再开启中途加入时仍能补发场景。
@@ -388,7 +413,8 @@ internal sealed class LateJoining
             if (room != null && room == RoomControls.HostRoom && current && current != closingScene
                 && cachedLevel && HasPreparedScene(current))
             {
-                AppDomain.CurrentDomain.SetData(PreparedSceneKey, (room, current, cachedLevel, sourceScene, prefabCacheView));
+                AppDomain.CurrentDomain.SetData(PreparedSceneKey,
+                    (room, current, cachedLevel, sourceScene, prefabCacheView, PreparedSceneVersion));
                 if (managesAccess)
                     SetAccess(room, null, Time.unscaledTime);
             }
@@ -427,7 +453,7 @@ internal sealed class LateJoining
         arrivals.Find(entry => entry.Scene == scene && entry.Player == player);
 
     internal bool IsJoining(PlayerAvatar avatar) => avatar.photonView
-        && arrivals.Exists(entry => entry.Player == avatar.photonView.Owner);
+        && arrivals.Exists(entry => entry.Player == avatar.photonView.Owner && entry.SceneStartSentAt == null);
 
     internal bool QueueSpawn(LevelGenerator scene, PlayerAvatar avatar)
     {
@@ -450,9 +476,10 @@ internal sealed class LateJoining
     // 根据游戏的角色、地图和生成确认推进加入阶段，并记录加载过久或中途离场。
     internal void RefreshProgress(float now)
     {
+        LateJoinIntro.RestoreOwnAnimation();
         RefreshRoom();
         Progress.Clear();
-        if (room == null || arrivals.Count == 0)
+        if (room == null || ShowOutroProgress(room, now) || arrivals.Count == 0)
             return;
 
         var network = NetworkManager.instance;
@@ -479,6 +506,21 @@ internal sealed class LateJoining
             }
 
             var avatar = arrival.Avatar;
+            if (arrival.SceneStartSentAt is { } sentAt)
+            {
+                if (arrival.GameplayConfirmed || now - sentAt >= LoadingStatus.DelayedAfterSeconds)
+                {
+                    if (!arrival.GameplayConfirmed)
+                        logger.LogInfo($"Late join gameplay unconfirmed: actor={arrival.Player.ActorNumber}, "
+                            + $"ownAnimation={avatar && LateJoinIntro.OwnAnimationCompleted(avatar)}.");
+                    arrivals.RemoveAt(i);
+                    continue;
+                }
+
+                Progress.Add((arrival.Player, "midRunAwaitIntro", seconds));
+                continue;
+            }
+
             if (avatar && arrival.Scene != closingScene && IsCurrentStage(arrival.Scene)
                 && modules?.Contains(arrival.Player) == true)
             {
@@ -498,9 +540,12 @@ internal sealed class LateJoining
                                 LateJoinLevel.SyncCompletedExtractions(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
                         }
                         RoomInventory.Instance?.SyncEquippedItems(arrival.Scene, arrival.Player);
+                        SendIntro(arrival);
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
+                        arrival.SceneStartSentAt = now;
+                        arrival.Stage = "midRunAwaitIntro";
                         logger.LogInfo($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
-                        arrivals.RemoveAt(i);
+                        Progress.Add((arrival.Player, arrival.Stage, seconds));
                         continue;
                     }
                     catch (Exception error)
@@ -535,6 +580,66 @@ internal sealed class LateJoining
             Progress.Add((arrival.Player, stage, seconds));
         }
         Progress.Reverse();
+    }
+
+    // 切关前原版逐帧等全员退场，显示实际挡住切关的角色供房主确认处理。
+    private bool ShowOutroProgress(Room current, float now)
+    {
+        var run = RunManager.instance;
+        var director = GameDirector.instance;
+        if (!run || !director || Restarting?.GetValue(run) is not true || RestartingDone?.GetValue(run) is not false)
+        {
+            outroStartedAt = null;
+            reportedOutroDelay = false;
+            return false;
+        }
+
+        int seconds = Mathf.FloorToInt(now - (outroStartedAt ??= now));
+        foreach (var avatar in director.PlayerList)
+        {
+            if (avatar && avatar.photonView && OutroDone?.GetValue(avatar) is false
+                && avatar.photonView.Owner is { IsInactive: false } player
+                && ReferenceEquals(current.GetPlayer(player.ActorNumber, false), player))
+                Progress.Add((player, "midRunAwaitOutro", seconds));
+        }
+
+        if (!reportedOutroDelay && seconds >= LoadingStatus.DelayedAfterSeconds && Progress.Count > 0)
+        {
+            reportedOutroDelay = true;
+            foreach (var (player, _, _) in Progress)
+                logger.LogWarning($"Scene transition waiting for outro: actor={player.ActorNumber}, elapsed={seconds}s.");
+        }
+        return true;
+    }
+
+    // 只接受还在当前关卡的同一位后来者回报，进度诊断不会改变任何游戏状态。
+    internal void ConfirmGameplay(int sender, int viewId)
+    {
+        var scene = LevelGenerator.Instance;
+        if (room == null || room != RoomControls.HostRoom || !scene || scene == closingScene
+            || !scene.PhotonView || viewId <= 0 || scene.PhotonView.ViewID != viewId
+            || room.GetPlayer(sender, false) is not { IsInactive: false, IsLocal: false } player
+            || FindArrival(scene, player) is not { SceneStartSentAt: not null, GameplayConfirmed: false } arrival)
+            return;
+
+        arrival.GameplayConfirmed = true;
+        logger.LogInfo($"Late join gameplay confirmed: actor={sender}, elapsed={Mathf.FloorToInt(Time.unscaledTime - arrival.Started)}s.");
+    }
+
+    // 开场确认是兼容补发。发送失败时仍让客机收到原版关卡完成消息。
+    private void SendIntro(Arrival arrival)
+    {
+        try
+        {
+            LateJoinIntro.SendHostAnimation(arrival.Player);
+            int viewId = arrival.Scene.PhotonView.ViewID;
+            if (!RoomStateSync.SendLateJoinIntro(arrival.Player, viewId))
+                logger.LogWarning($"Late join intro could not be queued: actor={arrival.Player.ActorNumber}.");
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Late join intro send failed: actor={arrival.Player.ActorNumber}, {error}");
+        }
     }
 
     private void PrepareArrival(Arrival arrival, PlayerAvatar avatar)
@@ -626,6 +731,8 @@ internal sealed class LateJoining
         internal bool ReportedDelay;
         internal bool SpawnSent;
         internal bool PreparationFailed;
+        internal float? SceneStartSentAt;
+        internal bool GameplayConfirmed;
 
         internal Arrival(Player player, LevelGenerator scene, float started, int[]? completedExtractions, int activeExtraction)
         {

@@ -14,6 +14,7 @@ internal static class LateJoiningPatches
     {
         foreach (var patch in typeof(LateJoiningPatches).GetNestedTypes(BindingFlags.NonPublic))
             harmony.PatchAll(patch);
+        LateJoinIntro.Install(harmony);
     }
 
     [HarmonyPatch(typeof(RunManager), "RestartScene")]

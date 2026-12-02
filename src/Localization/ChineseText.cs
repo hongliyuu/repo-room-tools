@@ -153,6 +153,8 @@ internal static class ChineseText
         ["midRunAwaitAvatar"] = "等待客机启动场景",
         ["midRunAwaitModules"] = "等待场景确认",
         ["midRunAwaitSpawn"] = "等待出生确认",
+        ["midRunAwaitIntro"] = "等待开场结束回报",
+        ["midRunAwaitOutro"] = "等待退场确认",
         ["midRunPreparationFailed"] = "房主同步准备失败",
         ["midRunStageTime"] = "{0} · {1} 秒",
         ["midRunDelayed"] = "等待过久 · {0}",
