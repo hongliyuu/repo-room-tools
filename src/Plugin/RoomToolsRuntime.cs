@@ -30,6 +30,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private RunCheckpoints checkpoints = null!;
     private ManualExtraction manualExtraction = null!;
     private VehicleRules vehicleRules = null!;
+    private VehicleCargoRules vehicleCargoRules = null!;
     private CartCargoScaling cartCargoScaling = null!;
     private ShopDrawRules shopDrawRules = null!;
     private LabelSettings labelSettings = null!;
@@ -86,7 +87,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
         menu.AddEnemies(enemySpawnMultiplier);
         menu.AddItems(itemProtection, orbRules, battery, station);
-        menu.AddVehicles(vehicleRules, battery, cartCargoScaling);
+        menu.AddVehicles(vehicleRules, vehicleCargoRules, battery, cartCargoScaling);
         menu.AddAppearance(thirdPerson);
         menu.AddLabels();
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
@@ -207,9 +208,11 @@ internal sealed class RoomToolsRuntime : IDisposable
     private void ConfigureVehicles()
     {
         vehicleRules = new VehicleRules(config);
+        vehicleCargoRules = new VehicleCargoRules(config);
         cartCargoScaling = new CartCargoScaling(config, logger);
         lifetime.Install("cart-scale", cartCargoScaling.Install, cartCargoScaling.Uninstall);
         lifetime.Install("vehicles", vehicleRules.Install, vehicleRules.Uninstall);
+        lifetime.Install("vehicle-cargo", vehicleCargoRules.Install, vehicleCargoRules.Uninstall);
     }
 
     private void ConfigureSaves(RoomActivity activity)

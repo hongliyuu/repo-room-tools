@@ -31,15 +31,23 @@ internal static class ListControls
         Truncate(name);
     }
 
-    internal static Label MakeObjectListMetric(int width)
+    // 正式列表和组件预览共用表头的行高、底色和上边圆角。
+    internal static void StyleTableHeader(VisualElement row)
     {
-        var metric = MakeLabel(string.Empty, BodyText, Muted);
-        metric.style.width = width;
-        metric.style.flexShrink = 0;
-        metric.style.marginRight = 8;
-        metric.style.unityTextAlign = TextAnchor.MiddleRight;
-        Truncate(metric);
-        return metric;
+        row.style.minHeight = 29;
+        row.style.backgroundColor = WindowBackground;
+        row.style.borderTopLeftRadius = row.style.borderTopRightRadius = 6;
+    }
+
+    // 所有表头列共用文字样式，列名统一从左侧起读。
+    internal static Label MakeTableHeaderLabel(string caption)
+    {
+        var label = MakeLabel(caption, SmallText, Muted);
+        label.style.unityFontStyleAndWeight = FontStyle.Normal;
+        label.style.unityTextAlign = TextAnchor.MiddleLeft;
+        label.tooltip = caption;
+        Truncate(label);
+        return label;
     }
 
     internal static void AddListActionSlot(VisualElement actions, VisualElement slot)
@@ -114,28 +122,35 @@ internal static class ListControls
     {
         var row = MakeActionRow();
         row.style.flexWrap = Wrap.NoWrap;
-        row.style.minHeight = heading ? 27 : 30;
+        row.style.minHeight = 30;
         row.style.paddingLeft = row.style.paddingRight = 10;
-        row.style.backgroundColor = heading ? WindowBackground : selected ? AccentBackground : Color.clear;
+        row.style.backgroundColor = selected ? AccentBackground : Color.clear;
         row.style.borderBottomWidth = 1;
         row.style.borderBottomColor = Divider;
         if (heading)
-            row.style.borderTopLeftRadius = row.style.borderTopRightRadius = 6;
-        var nameLabel = MakeLabel(first, heading ? 12 : 13, heading ? Muted : Ink);
-        nameLabel.style.unityFontStyleAndWeight = FontStyle.Normal;
-        nameLabel.style.unityTextAlign = TextAnchor.MiddleLeft;
+            StyleTableHeader(row);
+        var nameLabel = MakeCell(first, 13);
         nameLabel.style.flexGrow = 1;
         Truncate(nameLabel);
         row.Add(nameLabel);
         foreach (var (caption, width) in columns)
         {
-            var metric = MakeLabel(caption, 12, heading ? Muted : Ink);
+            var metric = MakeCell(caption, BodyText);
             metric.style.width = width;
             metric.style.flexShrink = 0;
-            metric.style.unityTextAlign = TextAnchor.MiddleLeft;
-            metric.style.unityFontStyleAndWeight = FontStyle.Normal;
             row.Add(metric);
         }
         return row;
+
+        Label MakeCell(string caption, int dataSize)
+        {
+            if (heading)
+                return MakeTableHeaderLabel(caption);
+
+            var label = MakeLabel(caption, dataSize, Ink);
+            label.style.unityFontStyleAndWeight = FontStyle.Normal;
+            label.style.unityTextAlign = TextAnchor.MiddleLeft;
+            return label;
+        }
     }
 }

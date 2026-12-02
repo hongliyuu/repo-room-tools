@@ -148,13 +148,13 @@ internal sealed class RoomToolsMenu : IDisposable
         return page;
     });
 
-    internal void AddVehicles(VehicleRules vehiclesRules, BatteryRules battery, CartCargoScaling scaling) =>
+    internal void AddVehicles(VehicleRules vehicleRules, VehicleCargoRules cargoRules, BatteryRules battery, CartCargoScaling scaling) =>
         AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
         {
             var vehicles = new SceneObjectsList(text, logger, Notify);
             Watch(vehicles, vehicles.Refresh, vehicles.Reset, vehicles.ResetConfirmation);
             return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
-                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehiclesRules, battery)),
+                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)),
                 (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
         });
 

@@ -10,19 +10,19 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Buttons;
 using static RoomTools.UI.Controls.Fields.SliderFields;
-using static RoomTools.UI.Controls.Fields.TextFields;
 using static RoomTools.UI.Controls.ListControls;
+using static RoomTools.UI.Controls.SearchFilters;
 using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Enemies;
 
 internal sealed class EnemiesPage : VisualElement
 {
+    private const int ActionWidth = 3 * ObjectListColumns.ActionSlotWidth;
+
     private sealed class EnemyRow : VisualElement
     {
-        internal readonly Label NameLabel = MakeLabel(string.Empty, BodyText, Ink);
-        internal readonly Label Health = MakeObjectListMetric(72);
-        internal readonly Label Distance = MakeObjectListMetric(50);
+        internal readonly ObjectListColumns Cells;
         internal readonly Button Kill;
         internal readonly Button Protection;
         internal readonly Button Freeze;
@@ -32,25 +32,15 @@ internal sealed class EnemiesPage : VisualElement
 
         internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect, Action<EnemyRow> freeze)
         {
-            StyleObjectListRow(this);
-            style.flexDirection = FlexDirection.Row;
-            style.alignItems = Align.Center;
-            style.height = ObjectListRowHeight;
-            StyleObjectListName(NameLabel);
-            Add(NameLabel);
-            Add(Health);
-            Add(Distance);
-            var actions = MakeActionRow();
-            actions.style.flexWrap = Wrap.NoWrap;
-            actions.style.flexShrink = 0;
-            actions.style.width = 228;
+            Cells = MakeColumns(text, heading: false);
+            Cells.style.flexGrow = 1;
+            Add(Cells);
             Freeze = MakeButton(text["enemyFreeze"], () => freeze(this), Surface, Accent);
             Protection = MakeButton(text["sceneItemInvincible"], () => protect(this), Surface, Accent);
             Kill = MakeButton(text["enemyKill"], () => kill(this), ButtonTone.Destructive);
-            AddListActionSlot(actions, Freeze);
-            AddListActionSlot(actions, Protection);
-            AddListActionSlot(actions, Kill);
-            Add(actions);
+            AddListActionSlot(Cells.Actions, Freeze);
+            AddListActionSlot(Cells.Actions, Protection);
+            AddListActionSlot(Cells.Actions, Kill);
         }
     }
 
@@ -65,6 +55,7 @@ internal sealed class EnemiesPage : VisualElement
     private readonly Label count;
     private readonly ListView list;
     private readonly InlineConfirmation confirmation;
+    private bool compact;
     private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
         bool CanKill, bool CanProtect, bool Protected, bool CanFreeze, bool Frozen)> entries = new();
     private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
@@ -84,33 +75,17 @@ internal sealed class EnemiesPage : VisualElement
         var settings = MakeCard();
         settings.style.flexShrink = 0;
         Add(settings);
-        var setting = MakeActionRow();
-        setting.style.justifyContent = Justify.SpaceBetween;
-        settings.Add(setting);
-        var caption = MakeLabel(text["enemySpawnMultiplier"], BodyText, Ink);
-        caption.style.marginRight = 12;
-        setting.Add(caption);
-        var controls = MakeActionRow();
-        controls.style.flexWrap = Wrap.NoWrap;
-        setting.Add(controls);
-        multiplier = MakeNumberControl(string.Empty, spawnMultiplier.Value, 1, EnemyControls.MaximumMultiplier,
+        var (slider, valueLabel) = AddSliderRow(settings, text["enemySpawnMultiplier"], spawnMultiplier.Value, 1,
+            EnemyControls.MaximumMultiplier, FormatMultiplier,
             value =>
             {
                 if (EnemyControls.SpawnMultiplier != null && EnemyControls.CanConfigure)
                     spawnMultiplier.Value = value;
-            });
-        multiplier.style.marginTop = 0;
-        multiplier.style.width = 160;
-        multiplier.labelElement.style.display = DisplayStyle.None;
+            }, first: true);
+        multiplier = slider;
         multiplier.tooltip = text["enemySpawnNextLevel"];
-        controls.Add(multiplier);
-        var valueLabel = MakeLabel($"×{multiplier.value}", BodyText, Ink);
-        valueLabel.style.width = 38;
-        valueLabel.style.unityTextAlign = TextAnchor.MiddleRight;
-        controls.Add(valueLabel);
-        multiplier.RegisterValueChangedCallback(change => valueLabel.text = $"×{change.newValue}");
         multiplier.schedule.Execute(() =>
-            SetSliderReadout(multiplier, valueLabel, RoomStateSync.Read(spawnMultiplier), amount => $"×{amount}")).Every(500);
+            SetSliderReadout(multiplier, valueLabel, RoomStateSync.Read(spawnMultiplier), FormatMultiplier)).Every(500);
         var hint = MakeLabel(text["enemySpawnNextLevel"], SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
         settings.Add(hint);
@@ -124,13 +99,10 @@ internal sealed class EnemiesPage : VisualElement
         toolbar.style.flexShrink = 0;
         toolbar.style.marginBottom = 4;
         card.Add(toolbar);
-        search = MakeTextField(230, TextAnchor.MiddleLeft);
-        search.textEdition.placeholder = search.tooltip = text["enemySearch"];
-        search.style.flexShrink = 1;
+        search = AddSearch(toolbar, text["enemySearch"]);
         search.style.minWidth = 130;
         search.style.marginRight = 8;
         search.style.marginBottom = 4;
-        toolbar.Add(search);
         freezeAll = MakeButton(text["enemyFreezeAll"], ToggleFreezeAll, Surface, Accent);
         freezeAll.style.marginBottom = 4;
         freezeAll.tooltip = text["enemyFreezeAllHint"];
@@ -148,6 +120,8 @@ internal sealed class EnemiesPage : VisualElement
         count.style.marginBottom = 6;
         card.Add(count);
 
+        var heading = MakeColumns(text, heading: true);
+        card.Add(heading);
         list = new ListView
         {
             itemsSource = entries,
@@ -155,12 +129,18 @@ internal sealed class EnemiesPage : VisualElement
             selectionType = SelectionType.None,
             makeItem = () => new EnemyRow(text, row => KillOne(row.Target, row.TargetHealth),
                 row => ToggleProtection(row.Target, row.TargetHealth), ToggleFreeze),
-            bindItem = BindRow
+            bindItem = BindRow,
+            unbindItem = UnbindRow
         };
         list.style.flexGrow = 1;
         list.style.minHeight = 0;
         StyleListView(list);
         card.Add(list);
+        heading.FitToList(list, ActionWidth + 260, stacked =>
+        {
+            compact = stacked;
+            list.Query<EnemyRow>().ForEach(row => row.Cells.Arrange(compact));
+        });
         search.RegisterValueChangedCallback(_ =>
         {
             ResetConfirmation();
@@ -170,7 +150,13 @@ internal sealed class EnemiesPage : VisualElement
         });
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
+
+        static string FormatMultiplier(int amount) => $"×{amount}";
     }
+
+    private static ObjectListColumns MakeColumns(UiText text, bool heading) =>
+        new(ActionWidth, heading, heading ? text["sceneObjectName"] : "", heading ? text["sceneObjectActions"] : "",
+            (72, heading ? text["labelsHealth"] : ""), (65, heading ? text["sceneObjectDistance"] : ""));
 
     internal void Refresh()
     {
@@ -229,6 +215,7 @@ internal sealed class EnemiesPage : VisualElement
             : text.Format("enemyListCount", entries.Count);
     }
 
+    // 行复用时重绑当前怪物，按钮从行上读取目标并在操作入口重新校验。
     private void BindRow(VisualElement element, int index)
     {
         var row = (EnemyRow)element;
@@ -236,18 +223,28 @@ internal sealed class EnemiesPage : VisualElement
         row.Target = entry.Parent;
         row.TargetBody = entry.Body;
         row.TargetHealth = entry.Health;
-        row.NameLabel.text = row.NameLabel.tooltip = entry.Name;
-        row.Health.text = entry.Hp;
-        row.Health.tooltip = text["labelsEnemyHealth"];
-        row.Distance.text = entry.Distance is int distance ? text.Format("sceneItemDistance", distance) : "—";
+        row.Cells.Arrange(compact);
+        row.Cells.NameLabel.text = row.Cells.NameLabel.tooltip = entry.Name;
+        row.Cells.Metrics[0].text = entry.Hp;
+        row.Cells.Metrics[0].tooltip = text["labelsEnemyHealth"];
+        row.Cells.Metrics[1].text = entry.Distance is int distance ? text.Format("sceneItemDistance", distance) : "—";
         row.Freeze.text = text[entry.Frozen ? "enemyUnfreeze" : "enemyFreeze"];
+        row.Freeze.tooltip = row.Freeze.text;
         SetButtonSelected(row.Freeze, entry.Frozen, Surface, AccentBackground);
         SetControlEnabled(row.Freeze, entry.CanFreeze);
         SetButtonSelected(row.Protection, entry.Protected, Surface, AccentBackground);
         SetControlEnabled(row.Protection, entry.CanProtect);
         row.Protection.tooltip = text[entry.Protected ? "enemyRemoveProtection" : "sceneItemInvincible"];
         SetControlEnabled(row.Kill, entry.CanKill);
-        row.Kill.tooltip = entry.Protected ? text["enemyRemoveProtection"] : string.Empty;
+        row.Kill.tooltip = entry.Protected ? text["enemyRemoveProtection"] : row.Kill.text;
+    }
+
+    private static void UnbindRow(VisualElement element, int _)
+    {
+        var row = (EnemyRow)element;
+        row.Target = null;
+        row.TargetBody = null;
+        row.TargetHealth = null;
     }
 
     private void ToggleProtection(EnemyParent? target, EnemyHealth? health)

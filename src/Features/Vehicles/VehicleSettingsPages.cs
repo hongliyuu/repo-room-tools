@@ -13,7 +13,8 @@ namespace RoomTools.Features.Vehicles;
 
 internal static class VehicleSettingsPages
 {
-    internal static ScrollView Vehicles(UiText text, VehicleRules rules, BatteryRules battery)
+    // 车辆设置按驾驶、货舱和防坠分组，控件从房间读取生效值。
+    internal static ScrollView Vehicles(UiText text, VehicleRules rules, VehicleCargoRules cargoRules, BatteryRules battery)
     {
         var page = MakeScrollView(page: true);
         var driving = MakeCard();
@@ -27,21 +28,21 @@ internal static class VehicleSettingsPages
         cargo.style.flexShrink = 0;
         page.Add(cargo);
         cargo.Add(MakeHeading(text["itemCargo"]));
-        var (range, rangeValue) = AddSliderRow(cargo, text["itemCargoRange"], rules.CargoRangeMultiplier.Value, 1,
-            VehicleRules.MaximumCargoRangeMultiplier, FormatMultiplier, multiplier =>
+        var (range, rangeValue) = AddSliderRow(cargo, text["itemCargoRange"], cargoRules.CargoRangeMultiplier.Value, 1,
+            VehicleCargoRules.MaximumCargoRangeMultiplier, FormatMultiplier, multiplier =>
             {
-                if (rules.CanConfigure)
-                    rules.CargoRangeMultiplier.Value = multiplier;
+                if (cargoRules.CanConfigure)
+                    cargoRules.CargoRangeMultiplier.Value = multiplier;
             }, first: true);
         Watch(range, () =>
         {
-            SetSliderReadout(range, rangeValue, RoomStateSync.Read(rules.CargoRangeMultiplier), FormatMultiplier);
-            SetControlEnabled(range, rules.CanConfigure);
+            SetSliderReadout(range, rangeValue, RoomStateSync.Read(cargoRules.CargoRangeMultiplier), FormatMultiplier);
+            SetControlEnabled(range, cargoRules.CanConfigure);
         });
         AddHint(cargo, text["itemCargoRangeHint"]);
-        AddOption(cargo, text["itemCargoValueUnlimited"], rules.UseOriginalCargoValueLimit, () => rules.CanConfigure, inverted: true);
+        AddOption(cargo, text["itemCargoValueUnlimited"], cargoRules.UseOriginalCargoValueLimit, () => cargoRules.CanConfigure, inverted: true);
         AddHint(cargo, text["itemCargoValueHint"]);
-        AddOption(cargo, text["itemCargoOversize"], rules.LimitSize, () => rules.CanConfigure, inverted: true);
+        AddOption(cargo, text["itemCargoOversize"], cargoRules.LimitSize, () => cargoRules.CanConfigure, inverted: true);
         AddHint(cargo, text["itemCargoSizeHint"]);
 
         var hover = MakeCard();
@@ -63,8 +64,10 @@ internal static class VehicleSettingsPages
     {
         var page = MakeScrollView(page: true);
         var general = AddCard();
-        var shrink = AddToggle(general, text["itemCartShrinkCargo"], scaling.Enabled, () => scaling.Available);
-        AddToggle(general, text["itemCartCrushEnemies"], scaling.CrushEnemies, () => CartCargoScaling.CanCrush);
+        var generalOptions = MakeActionRow();
+        general.Add(generalOptions);
+        var shrink = AddToggle(generalOptions, text["itemCartShrinkCargo"], scaling.Enabled, () => scaling.Available);
+        AddToggle(generalOptions, text["itemCartCrushEnemies"], scaling.CrushEnemies, () => CartCargoScaling.CanCrush);
         var hint = MakeLabel(string.Empty, SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
         general.Add(hint);
@@ -109,13 +112,7 @@ internal static class VehicleSettingsPages
         {
             var row = MakeControlRow(card, string.Empty, first);
             row[0].RemoveFromHierarchy();
-            row.style.flexWrap = Wrap.NoWrap;
             var category = AddToggle(row, text[rule.Caption], rule.Enabled, CanSetScale);
-            category.style.flexShrink = 1;
-            category.style.minWidth = 0;
-            if (category.Q<Label>() is { } caption)
-                Truncate(caption);
-            category.tooltip = text[rule.Caption];
             AddSlider(row, rule.Percent, CartCargoScaling.MinimumPercent, CartCargoScaling.MaximumPercent,
                 () => CanSetScale() && rule.Enabled.Value, category);
         }
@@ -130,28 +127,14 @@ internal static class VehicleSettingsPages
         void AddSlider(VisualElement row, ConfigEntry<int> setting, int minimum, int maximum,
             Func<bool> available, Toggle category, bool seconds = false, string? tooltip = null)
         {
-            var controls = MakeActionRow();
-            controls.style.flexWrap = Wrap.NoWrap;
-            controls.style.width = 168;
-            controls.style.maxWidth = Length.Percent(100);
-            controls.style.flexShrink = 1;
-            controls.style.minWidth = 94;
-            row.Add(controls);
-            var slider = MakeNumberControl(string.Empty, setting.Value, minimum, maximum, value =>
+            var (slider, value) = AddSliderWithReadout(row, setting.Value, minimum, maximum, FormatValue, amount =>
                 {
                     if (CartCargoScaling.CanConfigure && available())
-                        setting.Value = value;
-                });
-            slider.style.flexGrow = 1;
-            slider.style.marginTop = 0;
-            slider.labelElement.style.display = DisplayStyle.None;
+                        setting.Value = amount;
+                }, width: 168);
             slider.tooltip = tooltip ?? text["itemCartScalePercent"];
-            controls.Add(slider);
-            var value = MakeLabel(FormatValue(slider.value), BodyText, Ink);
-            value.style.width = 48;
+            value.style.minWidth = 48;
             value.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
-            controls.Add(value);
-            slider.RegisterValueChangedCallback(change => value.text = FormatValue(change.newValue));
 
             string FormatValue(int amount) => seconds ? text.Format("labelsSeconds", amount) : $"{amount}%";
             void RefreshSlider()
@@ -167,22 +150,8 @@ internal static class VehicleSettingsPages
         bool CanSetScale() => scaling.Available && scaling.Enabled.Value;
         bool CanSetPlayerScale() => CanSetScale() && scaling.Teammates.Enabled.Value;
 
-        Toggle AddToggle(VisualElement parent, string caption, ConfigEntry<bool> setting, Func<bool> available)
-        {
-            var toggle = MakeSwitch(caption, value =>
-            {
-                if (CartCargoScaling.CanConfigure && available())
-                    setting.Value = value;
-            });
-            toggle.style.flexShrink = 0;
-            parent.Add(toggle);
-            Watch(toggle, () =>
-            {
-                SetSwitchValue(toggle, RoomStateSync.Read(setting));
-                SetControlEnabled(toggle, CartCargoScaling.CanConfigure && available());
-            });
-            return toggle;
-        }
+        Toggle AddToggle(VisualElement parent, string caption, ConfigEntry<bool> setting, Func<bool> available) =>
+            AddOption(parent, caption, setting, () => CartCargoScaling.CanConfigure && available());
     }
 
     private static void AddHint(VisualElement parent, string message)
@@ -194,25 +163,22 @@ internal static class VehicleSettingsPages
         parent.Add(hint);
     }
 
-    private static void AddOption(VisualElement parent, string caption, ConfigEntry<bool> setting, Func<bool> canConfigure,
+    // 写入前重新检查编辑权限，客机仍能看到房主下发的值。
+    private static Toggle AddOption(VisualElement parent, string caption, ConfigEntry<bool> setting, Func<bool> canConfigure,
         bool inverted = false)
     {
-        var toggle = MakeSwitch(caption, enabled =>
+        var toggle = AddCompactSwitch(parent, caption, setting.Value != inverted, enabled =>
         {
             if (canConfigure())
                 setting.Value = enabled != inverted;
         });
-        toggle.style.marginRight = 12;
-        toggle.style.flexShrink = 0;
-        parent.Add(toggle);
-        Watch(toggle, SetSwitchValueIfChanged);
-
-        void SetSwitchValueIfChanged()
+        Watch(toggle, () =>
         {
             var enabled = RoomStateSync.Read(setting);
             SetSwitchValue(toggle, enabled.HasValue ? enabled.Value != inverted : (bool?)null);
             SetControlEnabled(toggle, canConfigure());
-        }
+        });
+        return toggle;
     }
 
     private static void Watch(VisualElement element, Action refresh)

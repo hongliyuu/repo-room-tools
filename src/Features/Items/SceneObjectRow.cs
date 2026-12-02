@@ -12,8 +12,6 @@ namespace RoomTools.Features.Items;
 
 internal sealed class SceneObjectRow : VisualElement
 {
-    internal const int CompactHeight = 72;
-
     private readonly UiText text;
     private readonly SceneItemProtection? protection;
     private readonly InlineConfirmation confirmation;
@@ -26,7 +24,9 @@ internal sealed class SceneObjectRow : VisualElement
     private bool equipment;
     private bool protectable;
 
-    internal Columns Cells { get; }
+    internal ObjectListColumns Cells { get; }
+    private Label Distance => Cells.Metrics[0];
+    private Label? Value => Cells.Metrics.Length > 1 ? Cells.Metrics[1] : null;
 
     internal SceneObjectRow(UiText text, SceneItemProtection? protection, InlineConfirmation confirmation,
         Action<PhysGrabObject, Func<PhysGrabObject, string?>, string> run, bool vehicles, int actionWidth)
@@ -34,7 +34,7 @@ internal sealed class SceneObjectRow : VisualElement
         this.text = text;
         this.protection = protection;
         this.confirmation = confirmation;
-        Cells = new Columns(text, vehicles, actionWidth, heading: false);
+        Cells = MakeColumns(text, vehicles, actionWidth, heading: false);
         Cells.style.flexGrow = 1;
         Add(Cells);
         move = AddAction("sceneItemMove", () =>
@@ -118,16 +118,16 @@ internal sealed class SceneObjectRow : VisualElement
                 confirmation.Reset(last);
                 SetAvailability(last, "sceneItemGone");
             }
-            Cells.Distance.text = "—";
-            if (Cells.Value is { } emptyValue)
+            Distance.text = "—";
+            if (Value is { } emptyValue)
                 emptyValue.text = emptyValue.tooltip = "—";
             SetAvailability(move, "sceneItemGone");
             SetAvailability(extra, "sceneItemGone");
             return;
         }
-        Cells.Distance.text = origin is { } position
+        Distance.text = origin is { } position
             ? text.Format("sceneItemDistance", Mathf.RoundToInt(Vector3.Distance(position, target.transform.position))) : "—";
-        if (Cells.Value is { } value)
+        if (Value is { } value)
             value.text = value.tooltip = SceneItems.ReadValue(target) is int dollars
                 ? "$" + SemiFunc.DollarGetString(dollars) : "—";
         SetAvailability(move, SceneItems.MoveToHostBlockReason(target));
@@ -168,72 +168,12 @@ internal sealed class SceneObjectRow : VisualElement
         button.tooltip = (blocked ?? help) is { } key ? text[key] : button.text;
     }
 
-    internal sealed class Columns : VisualElement
+    // 表头和数据行使用相同的读数列，车辆省去货值列。
+    internal static ObjectListColumns MakeColumns(UiText text, bool vehicles, int actionWidth, bool heading)
     {
-        private readonly VisualElement identity;
-        private readonly bool heading;
-        internal Label NameLabel { get; }
-        internal Label Distance { get; }
-        internal Label? Value { get; }
-        internal VisualElement Actions { get; }
-
-        internal Columns(UiText text, bool vehicles, int actionWidth, bool heading)
-        {
-            this.heading = heading;
-            StyleObjectListRow(this);
-            style.alignItems = Align.Center;
-            if (heading)
-            {
-                style.minHeight = 29;
-                style.backgroundColor = WindowBackground;
-            }
-
-            identity = MakeActionRow();
-            identity.style.flexWrap = Wrap.NoWrap;
-            identity.style.minWidth = 0;
-            Add(identity);
-            NameLabel = MakeLabel(heading ? text["sceneObjectName"] : string.Empty, heading ? SmallText : BodyText,
-                heading ? Muted : Ink);
-            StyleObjectListName(NameLabel);
-            identity.Add(NameLabel);
-            Distance = MakeObjectListMetric(65);
-            identity.Add(Distance);
-            if (!vehicles)
-            {
-                Value = MakeObjectListMetric(76);
-                identity.Add(Value);
-            }
-
-            Actions = MakeActionRow();
-            Actions.style.flexWrap = Wrap.NoWrap;
-            Actions.style.flexShrink = 0;
-            Actions.style.width = actionWidth;
-            Actions.style.maxWidth = Length.Percent(100);
-            Add(Actions);
-
-            if (heading)
-            {
-                Distance.text = text["sceneObjectDistance"];
-                if (Value != null)
-                    Value.text = text["sceneObjectValue"];
-                var label = MakeLabel(text["sceneObjectActions"], SmallText, Muted);
-                label.style.marginLeft = 4;
-                Actions.Add(label);
-            }
-            Arrange(compact: false);
-        }
-
-        internal void Arrange(bool compact)
-        {
-            bool stacked = compact && !heading;
-            style.flexDirection = stacked ? FlexDirection.Column : FlexDirection.Row;
-            style.justifyContent = Justify.Center;
-            identity.style.flexGrow = stacked ? 0 : 1;
-            identity.style.flexBasis = stacked ? new StyleLength(StyleKeyword.Auto) : new StyleLength(0f);
-            identity.style.width = stacked ? Length.Percent(100) : StyleKeyword.Auto;
-            Actions.style.display = heading && compact ? DisplayStyle.None : DisplayStyle.Flex;
-            Actions.style.alignSelf = stacked ? Align.FlexEnd : Align.Center;
-            Actions.style.marginTop = stacked ? 4 : 0;
-        }
+        var distance = (65, heading ? text["sceneObjectDistance"] : string.Empty);
+        var metrics = vehicles ? new[] { distance } : new[] { distance, (76, heading ? text["sceneObjectValue"] : "") };
+        return new ObjectListColumns(actionWidth, heading, heading ? text["sceneObjectName"] : "",
+            heading ? text["sceneObjectActions"] : "", metrics);
     }
 }

@@ -9,7 +9,6 @@ using RoomTools.Localization;
 using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
-using static RoomTools.UI.Controls.Fields.TextFields;
 using static RoomTools.UI.Controls.ListControls;
 using static RoomTools.UI.Controls.SearchFilters;
 using static RoomTools.UI.Styling.UiStyle;
@@ -36,14 +35,13 @@ internal sealed class SceneObjectsList : VisualElement
     private readonly Label count;
     private readonly ListView list;
     private readonly InlineConfirmation confirmation;
-    private readonly SceneObjectRow.Columns header;
     private readonly List<SceneItems.Entry> snapshot = new();
     private readonly List<SceneItems.Entry> objects = new();
     private readonly List<(SceneItems.Entry Item, string Name)> filtered = new();
     private readonly HashSet<SceneObjectRow> visibleRows = new();
     private bool compact;
     private Vector3? origin;
-    private int ActionWidth => (showVehicles ? 2 : 3) * 114;
+    private int ActionWidth => (showVehicles ? 2 : 3) * ObjectListColumns.ActionSlotWidth;
     internal static int MaximumCategoryIndex => Categories.Length - 1;
 
     internal SceneObjectsList(UiText text, ManualLogSource logger, Action<string, bool> notify,
@@ -80,10 +78,8 @@ internal sealed class SceneObjectsList : VisualElement
         card.Add(toolbar);
         if (categorySetting == null)
         {
-            search = MakeTextField(252, TextAnchor.MiddleLeft);
-            search.textEdition.placeholder = search.tooltip = text["sceneVehicleSearch"];
+            search = AddSearch(toolbar, text["sceneVehicleSearch"]);
             toolbar.style.marginBottom = 4;
-            toolbar.Add(search);
         }
         else
         {
@@ -101,7 +97,7 @@ internal sealed class SceneObjectsList : VisualElement
         count.style.marginBottom = 6;
         card.Add(count);
 
-        header = new SceneObjectRow.Columns(text, showVehicles, ActionWidth, heading: true);
+        var header = SceneObjectRow.MakeColumns(text, showVehicles, ActionWidth, heading: true);
         card.Add(header);
         list = new ListView
         {
@@ -118,21 +114,11 @@ internal sealed class SceneObjectsList : VisualElement
         StyleListView(list);
         card.Add(list);
 
-        // 数据区实际宽度会扣掉可见滚动条，表头也使用同一个宽度。
-        list.Q<ScrollView>().contentViewport.RegisterCallback<GeometryChangedEvent>(change =>
+        header.FitToList(list, ActionWidth + (showVehicles ? 180 : 260), stacked =>
         {
-            float width = change.newRect.width;
-            if (width <= 0)
-                return;
-            header.style.width = width;
-            bool next = width < ActionWidth + (showVehicles ? 180 : 260);
-            header.Arrange(next);
-            if (compact == next)
-                return;
-            compact = next;
+            compact = stacked;
             foreach (var row in visibleRows)
                 row.Cells.Arrange(compact);
-            list.fixedItemHeight = compact ? SceneObjectRow.CompactHeight : ObjectListRowHeight;
         });
         search.RegisterValueChangedCallback(_ => ApplyFilter());
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
