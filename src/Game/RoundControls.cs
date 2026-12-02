@@ -14,6 +14,7 @@ internal static class RoundControls
     private static readonly FieldInfo? Points = AccessTools.Field(typeof(RoundDirector), "extractionPointList");
     private static readonly FieldInfo? Active = AccessTools.Field(typeof(RoundDirector), "extractionPointActive");
     private static readonly FieldInfo? CurrentPoint = AccessTools.Field(typeof(RoundDirector), "extractionPointCurrent");
+    private static readonly FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
     private static readonly FieldInfo? AllComplete = AccessTools.Field(typeof(RoundDirector), "allExtractionPointsCompleted");
     private static readonly FieldInfo? State = AccessTools.Field(typeof(ExtractionPoint), "currentState");
     private static readonly FieldInfo? Locked = AccessTools.Field(typeof(ExtractionPoint), "isLocked");
@@ -248,6 +249,27 @@ internal static class RoundControls
             or ExtractionPoint.State.Warning or ExtractionPoint.State.Cancel or ExtractionPoint.State.Surplus ? point : null;
 
     internal static bool CanPressExtraction(ExtractionPoint point) => HasSettledActivePoint(point);
+
+    // 撤离动画会收起斜坡，按钮和传送都以原版记录的入口位置为准。
+    internal static Vector3 ExtractionEntrance(ExtractionPoint point)
+    {
+        var ramp = point.ramp;
+        if (!ramp)
+            return point.transform.position;
+        if (RampStartPosition?.GetValue(point) is Vector3 start)
+            return ramp.parent ? ramp.parent.TransformPoint(start) : start;
+        return ramp.position;
+    }
+
+    // 按世界方向取旋转后触发区的半宽，禁用碰撞体时也能读取。
+    internal static float ProjectBoxExtent(BoxCollider box, Vector3 axis)
+    {
+        var half = box.size * 0.5f;
+        var transform = box.transform;
+        return Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.right * half.x)))
+            + Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.up * half.y)))
+            + Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.forward * half.z)));
+    }
 
     internal static bool IsAwaitingDelivery(ExtractionPoint point) => State?.GetValue(point) is ExtractionPoint.State.Active;
 

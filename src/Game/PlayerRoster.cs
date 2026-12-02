@@ -30,7 +30,6 @@ internal static class PlayerRoster
     private static readonly FieldInfo? Tumble = AccessTools.Field(typeof(PlayerAvatar), "tumble");
     private static readonly FieldInfo? IsTumbling = AccessTools.Field(typeof(PlayerAvatar), "isTumbling");
     private static readonly FieldInfo? TumbleObject = AccessTools.Field(typeof(PlayerTumble), "physGrabObject");
-    private static readonly FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
     private static readonly MethodInfo? ClearVehicleSeat = AccessTools.DeclaredMethod(typeof(ItemVehicle), "ClearSeat",
         new[] { typeof(int) });
     internal enum Move { ToPlayer, BringPlayer, ToTruck }
@@ -184,10 +183,7 @@ internal static class PlayerRoster
         if (!CanMovePlayers || !CanReposition(mover))
             return "roundActionUnavailable";
 
-        // Extraction retracts the ramp, so use the entrance position the game saved at startup.
-        var ramp = point.ramp.position;
-        if (RampStartPosition?.GetValue(point) is Vector3 start)
-            ramp = point.ramp.parent ? point.ramp.parent.TransformPoint(start) : start;
+        var ramp = RoundControls.ExtractionEntrance(point);
         var volumes = point.roomVolume ? point.roomVolume.GetComponentsInChildren<BoxCollider>(true) : Array.Empty<BoxCollider>();
         int roomLayer = LayerMask.NameToLayer("RoomVolume");
         var area = volumes.FirstOrDefault(volume => volume.gameObject.layer == roomLayer);
@@ -203,12 +199,8 @@ internal static class PlayerRoster
         {
             if (volume.gameObject.layer != roomLayer)
                 continue;
-            var shape = volume.transform;
-            var half = volume.size * 0.5f;
-            float extent = Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.right * half.x)))
-                + Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.up * half.y)))
-                + Mathf.Abs(Vector3.Dot(outward, shape.TransformVector(Vector3.forward * half.z)));
-            frontEdge = Mathf.Max(frontEdge, Vector3.Dot(shape.TransformPoint(volume.center) - ramp, outward) + extent);
+            float extent = RoundControls.ProjectBoxExtent(volume, outward);
+            frontEdge = Mathf.Max(frontEdge, Vector3.Dot(volume.transform.TransformPoint(volume.center) - ramp, outward) + extent);
         }
 
         int terrain = LayerMask.GetMask("Default");

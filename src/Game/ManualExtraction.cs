@@ -19,7 +19,6 @@ internal sealed class ManualExtraction
     private const float PanelDepthScale = 0.15f;
     private static readonly System.Reflection.MethodInfo? Blink = AccessTools.DeclaredMethod(typeof(CosmeticWorldObject),
         "BlinkStart", new[] { typeof(CosmeticWorldObject.BlinkType), typeof(bool) });
-    private static readonly System.Reflection.FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
     private static ManualExtraction? instance;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
@@ -69,7 +68,7 @@ internal sealed class ManualExtraction
     internal void Refresh()
     {
         var active = Enabled.Value && BlockReason == null ? RoundControls.ManualExtractionPoint : null;
-        if (point != active || !active)
+        if (!ReferenceEquals(point, active))
         {
             RemoveButton();
             point = active;
@@ -150,6 +149,7 @@ internal sealed class ManualExtraction
         activity.AddRoundAction(action, accepted, RunManager.instance ? RunManager.instance.levelCurrent : null,
             "roomLevel", RoundControls.ExtractionNumber(target), actor);
 
+    // 原版对象和联机视图都就绪后，再把生成结果交给按钮刷新。
     private string? CreateButton(ExtractionPoint active)
     {
         if (!ValuableDirector.instance)
@@ -176,19 +176,17 @@ internal sealed class ManualExtraction
             return $"could not instantiate {prefab.PrefabName}";
         if (!online)
             spawned.transform.localScale = panelScale;
-        button = spawned.GetComponent<PhysGrabObject>();
-        box = spawned.GetComponent<CosmeticWorldObject>();
-        buttonView = online ? spawned.GetComponent<PhotonView>() : null;
-        if (button && box && (!online || (buttonView && buttonView.ViewID != 0)))
+        var spawnedButton = spawned.GetComponent<PhysGrabObject>();
+        var spawnedBox = spawned.GetComponent<CosmeticWorldObject>();
+        var view = online ? spawned.GetComponent<PhotonView>() : null;
+        if (spawnedButton && spawnedBox && (!online || (view && view.ViewID != 0)))
         {
+            (button, box, buttonView) = (spawnedButton, spawnedBox, view);
             logger.LogInfo($"Manual extraction button placed using {prefab.PrefabName} at {buttonPosition:F2}, yaw={buttonRotation.eulerAngles.y:F0}, scale={spawned.transform.localScale:F2}.");
             FlashBox(box);
             return null;
         }
 
-        button = null;
-        buttonView = null;
-        box = null;
         if (online)
             PhotonNetwork.Destroy(spawned);
         else
@@ -207,10 +205,7 @@ internal sealed class ManualExtraction
     private static (Vector3 Position, Quaternion Rotation, Vector3 Scale) ButtonPose(ExtractionPoint point, GameObject prefab)
     {
         var outward = -Vector3.ProjectOnPlane(point.transform.forward, Vector3.up).normalized;
-        var ramp = point.ramp;
-        var rampPosition = ramp ? ramp.position : point.transform.position;
-        if (ramp && RampStartPosition?.GetValue(point) is Vector3 rampStart)
-            rampPosition = ramp.parent ? ramp.parent.TransformPoint(rampStart) : rampStart;
+        var rampPosition = RoundControls.ExtractionEntrance(point);
 
         int roomLayer = LayerMask.NameToLayer("RoomVolume");
         var volume = point.roomVolume ? point.roomVolume.GetComponentsInChildren<BoxCollider>(true)
@@ -223,11 +218,11 @@ internal sealed class ManualExtraction
             // 使用原版触发区的几何尺寸，启用状态和周围碰撞体都不会改变按钮位置。
             platform = volume.transform.TransformPoint(volume.center);
             var entranceDirection = Vector3.ProjectOnPlane(rampPosition - platform, Vector3.up);
-            if (ramp && entranceDirection.sqrMagnitude > 0.05f)
+            if (point.ramp && entranceDirection.sqrMagnitude > 0.05f)
                 outward = entranceDirection.normalized;
-            forwardEdge = ProjectBoxExtent(volume, outward);
-            rightEdge = ProjectBoxExtent(volume, Vector3.Cross(Vector3.up, outward));
-            platform.y -= ProjectBoxExtent(volume, Vector3.up);
+            forwardEdge = RoundControls.ProjectBoxExtent(volume, outward);
+            rightEdge = RoundControls.ProjectBoxExtent(volume, Vector3.Cross(Vector3.up, outward));
+            platform.y -= RoundControls.ProjectBoxExtent(volume, Vector3.up);
         }
 
         var right = Vector3.Cross(Vector3.up, outward);
@@ -250,14 +245,6 @@ internal sealed class ManualExtraction
         if (SceneSpawning.FindBounds(prefab, rotation, scale) is { } bounds)
             edge += Vector3.up * (bounds.extents.y + 0.05f) - bounds.center;
         return (edge, rotation, scale);
-    }
-
-    private static float ProjectBoxExtent(BoxCollider box, Vector3 axis)
-    {
-        var half = box.size * 0.5f;
-        return Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.right * half.x)))
-            + Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.up * half.y)))
-            + Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.forward * half.z)));
     }
 
     private void RemoveButton()
