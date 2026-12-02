@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using HarmonyLib;
 using RoomTools.Game;
@@ -14,6 +15,8 @@ internal sealed class VehicleCargoRules
     internal const int MaximumCargoRangeMultiplier = 30;
 
     private static VehicleCargoRules? instance;
+    private readonly ConditionalWeakTable<PhysGrabObjectComponentInsideBoxChecker,
+        Dictionary<int, (Vector3 Center, Quaternion Rotation, float Time, int Multiplier)>> scanHistory = new();
     internal ConfigEntry<int> CargoRangeMultiplier { get; }
     internal ConfigEntry<bool> LimitSize { get; }
     internal ConfigEntry<bool> UseOriginalCargoValueLimit { get; }
@@ -47,11 +50,21 @@ internal sealed class VehicleCargoRules
 
     internal void Uninstall() => instance = null;
 
+    // 传送后从新位置开始扫描，避免把两个位置之间当成开车经过的路线。
+    internal static void ForgetScan(PhysGrabObject obj)
+    {
+        if (instance is { } rules && obj.TryGetComponent<ItemVehicle>(out var vehicle)
+            && vehicle.valuableBox && vehicle.valuableBox.boxChecker)
+            rules.scanHistory.Remove(vehicle.valuableBox.boxChecker);
+    }
+
     [HarmonyPatch(typeof(PhysGrabObjectComponentInsideBoxChecker), "Update")]
     private static class CargoRange
     {
         private const float MovingScanInterval = 0.04f;
         private const float GroundClearance = 0.55f;
+        private const float MaximumSweepDistance = 3f;
+        private const float MaximumSweepAge = 0.2f;
 
         private static ItemValuableBox? CargoFor(PhysGrabObjectComponentInsideBoxChecker checker)
         {
@@ -91,6 +104,7 @@ internal sealed class VehicleCargoRules
         private static float ScanInterval(float original, PhysGrabObjectComponentInsideBoxChecker checker) =>
             HostRules != null && CargoFor(checker) ? Mathf.Min(original, MovingScanInterval) : original;
 
+        // 车厢查询按帧采样。补扫最近一段位移，结果仍交给原版去重和货物筛选。
         private static Collider[] Scan(Vector3 center, Vector3 extents, Quaternion rotation, int mask,
             PhysGrabObjectComponentInsideBoxChecker checker)
         {
@@ -111,9 +125,29 @@ internal sealed class VehicleCargoRules
                     float depth = Mathf.Max(0f, Vector3.Dot(center, up) - floor + GroundClearance - extents.y);
                     center -= up * (depth * 0.5f);
                     extents.y += depth * 0.5f;
+                    return ScanTravel(rules, checker, center, extents, rotation, mask, multiplier);
                 }
             }
             return Physics.OverlapBox(center, extents, rotation, mask);
+        }
+
+        private static Collider[] ScanTravel(VehicleCargoRules rules, PhysGrabObjectComponentInsideBoxChecker checker,
+            Vector3 center, Vector3 extents, Quaternion rotation, int mask, int multiplier)
+        {
+            var overlaps = Physics.OverlapBox(center, extents, rotation, mask);
+            var scans = rules.scanHistory.GetOrCreateValue(checker);
+            bool hadPrevious = scans.TryGetValue(mask, out var previous);
+            float now = Time.time;
+            scans[mask] = (center, rotation, now, multiplier);
+            var travel = center - previous.Center;
+            float distance = travel.magnitude;
+            if (!hadPrevious || previous.Multiplier != multiplier || now - previous.Time > MaximumSweepAge
+                || distance <= 0.01f || distance > MaximumSweepDistance)
+                return overlaps;
+
+            var orientation = Quaternion.Slerp(previous.Rotation, rotation, 0.5f);
+            var hits = Physics.BoxCastAll(previous.Center, extents, travel / distance, orientation, distance, mask);
+            return hits.Length == 0 ? overlaps : hits.Select(hit => hit.collider).Concat(overlaps).Distinct().ToArray();
         }
 
         [HarmonyPatch(typeof(PhysGrabObjectComponentInsideBoxChecker), "MatchesValuableTypeFilter")]

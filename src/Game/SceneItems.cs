@@ -383,7 +383,10 @@ internal static class SceneItems
                 item.Teleport(position, facing);
             }
             if (movingVehicle)
+            {
                 VehicleRules.ForgetHover(obj.rb);
+                VehicleCargoRules.ForgetScan(obj);
+            }
             return true;
         }
 
