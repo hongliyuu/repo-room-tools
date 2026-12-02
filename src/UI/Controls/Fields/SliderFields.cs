@@ -19,7 +19,7 @@ internal static class SliderFields
 
     // 紧凑行和设置行共用滑条读数，固定读数空间以免位数变化时滑条跳动。
     internal static (SliderInt Slider, Label Readout) AddSliderWithReadout(VisualElement parent,
-        int initialValue, int minimum, int maximum, Func<int, string> format, Action<int> changed, int width)
+        int initialValue, int minimum, int maximum, Func<int, string> format, Action<int>? changed, int width)
     {
         var controls = MakeActionRow();
         controls.style.flexWrap = Wrap.NoWrap;

@@ -112,7 +112,7 @@ internal static class ChineseText
         ["upgrades"] = "共享升级",
         ["upgradeLevel"] = "等级",
         ["upgradeLimit"] = "上限",
-        ["upgradeCurrentLevel"] = "当前等级 {0}",
+        ["upgradeAttribute"] = "属性",
         ["upgradeReductions"] = "将下调等级 · {0}",
         ["upgradeUnlimited"] = "不限",
         ["upgradeApplyLevel"] = "应用到全队",

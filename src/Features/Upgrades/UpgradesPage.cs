@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using BepInEx.Logging;
 using RoomTools.Game;
 using RoomTools.Localization;
-using UnityEngine;
 using UnityEngine.UIElements;
 using UpgradeChange = System.ValueTuple<string, string, int, int, int, int>;
 using static RoomTools.UI.Controls.Buttons;
@@ -16,16 +15,19 @@ namespace RoomTools.Features.Upgrades;
 
 internal sealed class UpgradesPage : VisualElement
 {
+    private const int AttributeWidth = 136;
+    private const int EditorWidth = 160;
+    private const int WideTableWidth = AttributeWidth + 2 * EditorWidth + 48;
     private readonly UiText text;
     private readonly TeamUpgrades upgrades;
     private readonly RoomStateSync roomState;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
+    private readonly Action<string, bool> notify;
     private readonly Row[] rows;
     private readonly Toggle sharing;
     private readonly Label notice;
     private readonly Label preview;
-    private readonly Label feedback;
     private readonly Button apply;
     private bool editable;
     private bool hasPlayers;
@@ -34,28 +36,33 @@ internal sealed class UpgradesPage : VisualElement
 
     private sealed class Row
     {
+        internal VisualElement Line = null!;
         internal VisualElement Controls = null!;
+        internal Label LevelCaption = null!;
+        internal Label LimitCaption = null!;
         internal SliderInt Level = null!;
         internal SliderInt Limit = null!;
-        internal Label Current = null!;
-        internal Label Target = null!;
+        internal Label LevelValue = null!;
         internal Label Cap = null!;
+        internal string CurrentRange = "—";
         internal int? DraftLevel;
         internal bool LimitEdited;
         internal int Highest;
         internal int AppliedLimit;
 
-        // The last slider stop represents the existing zero-valued unlimited setting.
+        // 滑条最后一格对应配置中的 0，表示不限。
         internal int SelectedLimit => Limit.value == Limit.highValue ? 0 : Limit.value;
     }
 
-    internal UpgradesPage(UiText text, TeamUpgrades upgrades, RoomStateSync roomState, ManualLogSource logger, RoomActivity activity)
+    internal UpgradesPage(UiText text, TeamUpgrades upgrades, RoomStateSync roomState, ManualLogSource logger,
+        RoomActivity activity, Action<string, bool> notify)
     {
         this.text = text;
         this.upgrades = upgrades;
         this.roomState = roomState;
         this.logger = logger;
         this.activity = activity;
+        this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(MakePageTitle(text["upgrades"]));
@@ -65,6 +72,7 @@ internal sealed class UpgradesPage : VisualElement
             RefreshControls();
         });
         sharing.style.alignSelf = Align.FlexStart;
+        sharing.style.marginBottom = 8;
         Add(sharing);
 
         notice = MakeLabel(string.Empty, BodyText, Muted);
@@ -75,40 +83,46 @@ internal sealed class UpgradesPage : VisualElement
         scroll.style.flexBasis = 0;
         Add(scroll);
         var table = MakeCard();
+        table.style.flexShrink = 0;
         scroll.Add(table);
+        var header = MakeActionRow();
+        header.style.flexWrap = Wrap.NoWrap;
+        header.style.paddingLeft = header.style.paddingRight = 8;
+        StyleTableHeader(header);
+        header.Add(StyleAttribute(MakeTableHeaderLabel(text["upgradeAttribute"])));
+        var headerColumns = MakeActionRow();
+        headerColumns.style.flexWrap = Wrap.NoWrap;
+        headerColumns.style.flexGrow = 1;
+        headerColumns.style.flexBasis = 0;
+        headerColumns.style.minWidth = 0;
+        header.Add(headerColumns);
+        headerColumns.Add(StyleColumn(MakeTableHeaderLabel(text["upgradeLevel"])));
+        headerColumns.Add(StyleColumn(MakeTableHeaderLabel(text["upgradeLimit"])));
+        table.Add(header);
+
         rows = new Row[TeamUpgrades.Attributes.Length];
         for (int i = 0; i < rows.Length; i++)
         {
             var attribute = TeamUpgrades.Attributes[i];
             var item = new Row();
             rows[i] = item;
-            var line = MakeActionRow();
-            line.style.alignItems = Align.FlexStart;
-            line.style.paddingTop = line.style.paddingBottom = 4;
-            line.style.borderTopWidth = i == 0 ? 0 : 1;
-            line.style.borderTopColor = Divider;
+            var line = item.Line = MakeActionRow();
+            line.style.flexWrap = Wrap.NoWrap;
+            StyleObjectListRow(line);
             table.Add(line);
 
-            var name = MakeLabel(text["upgrade" + attribute.Name], BodyText, Ink);
-            name.style.width = 142;
-            name.style.minHeight = 25;
-            name.style.unityTextAlign = TextAnchor.MiddleLeft;
+            var name = StyleAttribute(MakeLabel(text["upgrade" + attribute.Name], BodyText, Ink));
             Truncate(name);
             name.tooltip = name.text;
             line.Add(name);
 
             item.Controls = MakeActionRow();
+            item.Controls.style.flexWrap = Wrap.NoWrap;
             item.Controls.style.flexGrow = 1;
-            item.Controls.style.flexBasis = 340;
-            item.Controls.style.maxWidth = Length.Percent(100);
+            item.Controls.style.minWidth = 0;
             line.Add(item.Controls);
-            (item.Level, item.Target) = AddSlider(item.Controls, text["upgradeLevel"], attribute.Maximum);
-            item.Current = MakeLabel("—", SmallText, Muted);
-            item.Current.style.minWidth = 42;
-            item.Current.style.marginRight = 9;
-            item.Level.parent.style.flexBasis = 188;
-            item.Level.parent.Add(item.Current);
-            (item.Limit, item.Cap) = AddSlider(item.Controls, text["upgradeLimit"], attribute.Maximum + 1, minimum: 1);
+            (item.Level, item.LevelValue, item.LevelCaption) = AddEditor(item.Controls, text["upgradeLevel"], 0, attribute.Maximum);
+            (item.Limit, item.Cap, item.LimitCaption) = AddEditor(item.Controls, text["upgradeLimit"], 1, attribute.Maximum + 1);
             item.Level.RegisterValueChangedCallback(change =>
             {
                 item.DraftLevel = change.newValue;
@@ -120,51 +134,86 @@ internal sealed class UpgradesPage : VisualElement
                 RefreshControls();
             });
         }
+        bool compactTable = true;
+        Arrange(compactTable);
+        table.RegisterCallback<GeometryChangedEvent>(evt =>
+        {
+            bool compact = evt.newRect.width < WideTableWidth;
+            if (compactTable == compact)
+                return;
+            compactTable = compact;
+            Arrange(compact);
+        });
 
         var footer = MakeActionRow();
         footer.style.justifyContent = Justify.SpaceBetween;
         footer.style.paddingTop = 6;
         footer.style.flexShrink = 0;
         Add(footer);
-        preview = MakeLabel(string.Empty, SmallText, Muted);
+        preview = MakeLabel(string.Empty, SmallText, Warning);
         preview.style.whiteSpace = WhiteSpace.Normal;
-        preview.style.flexShrink = 1;
+        preview.style.flexGrow = 1;
+        preview.style.flexBasis = 180;
         footer.Add(preview);
         apply = MakeButton(text["upgradeApplyLevel"], Apply, ButtonTone.Primary);
+        apply.style.marginLeft = StyleKeyword.Auto;
         footer.Add(apply);
-        feedback = MakeLabel(string.Empty, SmallText, Muted);
-        feedback.style.whiteSpace = WhiteSpace.Normal;
-        Add(feedback);
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         Refresh();
+
+        void Arrange(bool compact)
+        {
+            var basis = compact ? new StyleLength(StyleKeyword.Auto) : new StyleLength(0f);
+            headerColumns.style.display = compact ? DisplayStyle.None : DisplayStyle.Flex;
+            foreach (var row in rows)
+            {
+                row.Line.style.flexDirection = compact ? FlexDirection.Column : FlexDirection.Row;
+                row.Line.style.alignItems = compact ? Align.Stretch : Align.Center;
+                row.Controls.style.flexDirection = compact ? FlexDirection.Column : FlexDirection.Row;
+                row.Controls.style.alignItems = compact ? Align.Stretch : Align.Center;
+                row.Controls.style.flexBasis = basis;
+                row.LevelCaption.style.display = row.LimitCaption.style.display = compact ? DisplayStyle.Flex : DisplayStyle.None;
+                row.LevelCaption.parent.style.flexBasis = row.LimitCaption.parent.style.flexBasis = basis;
+            }
+        }
     }
 
-    private static (SliderInt Slider, Label Value) AddSlider(VisualElement parent, string caption, int maximum, int minimum = 0)
+    private static Label StyleAttribute(Label label)
     {
-        var group = MakeActionRow();
-        group.style.flexGrow = 1;
-        group.style.flexBasis = 152;
-        group.style.maxWidth = Length.Percent(100);
-        group.style.flexWrap = Wrap.NoWrap;
-        group.style.paddingRight = 8;
-        parent.Add(group);
+        label.style.width = AttributeWidth;
+        label.style.maxWidth = Length.Percent(100);
+        label.style.flexShrink = 0;
+        return label;
+    }
 
+    private static T StyleColumn<T>(T column) where T : VisualElement
+    {
+        column.style.flexGrow = 1;
+        column.style.flexBasis = 0;
+        column.style.minWidth = 0;
+        column.style.paddingRight = 8;
+        return column;
+    }
+
+    // 草稿需要在拖动期间实时更新，提交统一由页脚按钮处理。
+    private static (SliderInt Slider, Label Value, Label Caption) AddEditor(VisualElement parent, string caption, int minimum, int maximum)
+    {
+        var group = StyleColumn(MakeActionRow());
+        group.style.flexWrap = Wrap.NoWrap;
+        parent.Add(group);
         var label = MakeLabel(caption, SmallText, Muted);
-        label.style.marginRight = 5;
+        label.style.width = 52;
+        label.style.flexShrink = 0;
         group.Add(label);
-        var slider = MakeNumberControl(string.Empty, minimum, minimum, maximum);
-        slider.name = caption;
+        var (slider, value) = AddSliderWithReadout(group, minimum, minimum, maximum, amount => amount.ToString(),
+            changed: null, width: EditorWidth);
+        slider.parent.style.flexGrow = 1;
+        slider.parent.style.flexBasis = 0;
+        value.style.width = 86;
+        value.style.flexShrink = 0;
+        Truncate(value);
         slider.tooltip = caption;
-        slider.style.flexGrow = 1;
-        slider.style.minWidth = 38;
-        slider.style.marginTop = 0;
-        slider.labelElement.style.display = DisplayStyle.None;
-        group.Add(slider);
-        var value = MakeLabel(string.Empty, SmallText, Ink);
-        value.style.minWidth = 34;
-        value.style.marginLeft = 4;
-        group.Add(value);
-        return (slider, value);
+        return (slider, value, label);
     }
 
     internal void Refresh()
@@ -188,8 +237,7 @@ internal sealed class UpgradesPage : VisualElement
             hasPlayers |= range.Players > 0;
             row.Highest = range.High;
             row.AppliedLimit = localRules ? upgrades.GetRule(i).Limit : hostRules?[i + 1] ?? 0;
-            row.Current.text = range.Players == 0 ? "—" : range.Low == range.High ? $"{range.High}" : $"{range.Low}–{range.High}";
-            row.Current.tooltip = text.Format("upgradeCurrentLevel", row.Current.text);
+            row.CurrentRange = range.Players == 0 ? "—" : range.Low == range.High ? $"{range.High}" : $"{range.Low}–{range.High}";
             if (!row.LimitEdited)
                 row.Limit.SetValueWithoutNotify(row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
         }
@@ -224,7 +272,8 @@ internal sealed class UpgradesPage : VisualElement
             bool limitEdited = row.LimitEdited && limit != row.AppliedLimit;
             bool reducesLevel = row.DraftLevel.HasValue ? target < row.Highest
                 : limitEdited && limit > 0 && limit < row.Highest;
-            row.Target.text = row.DraftLevel.HasValue || reducesLevel ? $"{target} ←" : string.Empty;
+            row.LevelValue.text = row.DraftLevel.HasValue || reducesLevel ? $"{row.CurrentRange} → {target}" : row.CurrentRange;
+            row.LevelValue.tooltip = row.LevelValue.text;
             changed |= row.DraftLevel.HasValue || limitEdited;
             if (reducesLevel)
                 reductions.Add(text["upgrade" + TeamUpgrades.Attributes[i].Name]);
@@ -235,6 +284,7 @@ internal sealed class UpgradesPage : VisualElement
         SetControlEnabled(apply, changed && ready);
     }
 
+    // 只提交已经编辑的属性，并通过顶部短提示报告房主端的结果。
     private void Apply()
     {
         var edits = Array.ConvertAll(rows, row => (
@@ -276,8 +326,7 @@ internal sealed class UpgradesPage : VisualElement
         if (applied)
             ClearDraft();
         Refresh();
-        feedback.text = text[applied ? "upgradeRuleApplied" : "upgradeApplyFailed"];
-        feedback.style.color = applied ? Positive : Danger;
+        notify(text[applied ? "upgradeRuleApplied" : "upgradeApplyFailed"], applied);
     }
 
     private (int Low, int High, int Limit) ReadValues(int index)

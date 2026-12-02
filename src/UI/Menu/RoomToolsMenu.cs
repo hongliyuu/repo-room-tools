@@ -167,7 +167,7 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddUpgrades(TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
         AddPage<UpgradesPage>("upgrades", "arrow_up", (text, _) =>
         {
-            var page = new UpgradesPage(text, upgrades, roomSync, logger, activity);
+            var page = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
             Watch(page, page.Refresh);
             return page;
         });

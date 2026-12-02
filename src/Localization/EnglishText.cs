@@ -112,7 +112,7 @@ internal static class EnglishText
         ["upgrades"] = "Team Upgrades",
         ["upgradeLevel"] = "Level",
         ["upgradeLimit"] = "Cap",
-        ["upgradeCurrentLevel"] = "Current level {0}",
+        ["upgradeAttribute"] = "Attribute",
         ["upgradeReductions"] = "Levels to lower · {0}",
         ["upgradeUnlimited"] = "Unlimited",
         ["upgradeApplyLevel"] = "Apply to team",
