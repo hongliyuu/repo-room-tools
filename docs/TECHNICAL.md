@@ -73,7 +73,7 @@ repo-room-tools/
 
 ## 本地构建
 
-用 Visual Studio 的「文件 → 打开 → 项目/解决方案」打开 `RoomTools.csproj`，然后选择「生成解决方案」。命令行也可以在仓库根目录执行 `dotnet build -c Release`。
+用 Visual Studio 的「文件 → 打开 → 项目/解决方案」打开 `RoomTools.csproj`，然后选择「生成解决方案」。命令行也可以在仓库根目录执行 `dotnet build -c Release`。Release 产物直接输出到 `bin/Release/`。
 
 换电脑或移动游戏时，在项目同目录创建或修改 `RoomTools.local.props`，填入本机的两个引用路径。这个文件由 Git 忽略。
 
