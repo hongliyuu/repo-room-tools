@@ -3,3 +3,11 @@ obj/
 .vs/
 *.csproj.user
 RoomTools.local.props
+
+/assets/ui/Library/
+/assets/ui/Logs/
+/assets/ui/Temp/
+/assets/ui/UserSettings/
+/assets/ui/*.sln
+/assets/ui/*.slnx
+/assets/ui/*.csproj

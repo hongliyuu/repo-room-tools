@@ -6,6 +6,7 @@
     <LangVersion>10.0</LangVersion>
     <Nullable>enable</Nullable>
     <ManagedDir>$(GameDir)/REPO_Data/Managed</ManagedDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);assets/ui/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

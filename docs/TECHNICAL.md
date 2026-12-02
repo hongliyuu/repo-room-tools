@@ -14,9 +14,13 @@ repo-room-tools/
 │   ├── Features/           房间、玩家、物品、载具等功能模块
 │   ├── Game/               跨功能共用的游戏接入
 │   ├── UI/                 RoomTools 菜单、窗口、导航和公共控件
-│   └── Localization/       双语文案和游戏对象词表
+│   └── Localization/       语言登记、界面文案和游戏对象词表
 ├── assets/
-│   └── ui/                 新版 UI 的主题、字体、图标及来源许可
+│   └── ui/                 Unity 界面资源项目
+│       ├── Assets/         上游 DesignSystem 和 RoomTools 界面资源
+│       ├── Packages/       资源项目的 Unity 模块依赖
+│       ├── ProjectSettings/ 资源项目的 Unity 版本
+│       └── THIRD_PARTY/    上游提交与许可证
 └── docs/                   功能说明、技术约定和优化清单
 ```
 
@@ -41,9 +45,10 @@ repo-room-tools/
 ### 新版 UI 的落点
 
 - 页面和功能交互放在对应的 `Features` 模块。搜索框、分类下拉、按钮状态、行高和窄窗规则等需要跨页一致的部分，由 `UI` 提供。物品、载具和怪物页面各自负责列表字段和操作。
-- 主题、字体和图标源码放在 `assets/ui/`。采用第三方资源时，在同一目录保留来源和许可。主题由 `UI` 加载，资源包由构建流程嵌入 `RoomTools.dll`。
+- 上游设计系统固定在 `assets/ui/Assets/DesignSystem/`，RoomTools 自己的 UXML、USS、字体和图标放在 `assets/ui/Assets/RoomTools/`。用与游戏版本一致的 Unity Editor `6000.3.28f1` 打开 `assets/ui/`，用于导入资源和生成 AssetBundle。`RoomTools.csproj` 排除该资源项目的默认源码扫描，后续由构建流程显式嵌入 AssetBundle。 [资源来源](../assets/ui/THIRD_PARTY/DesignSystem.md)
+- 先验证 Unity UI Toolkit Design System 的平面界面资源能通过现有 `UIDocument` 加载。上游的 `PanelRenderer` 后端要求 Unity 6000.5+，本项目的游戏基线为 6000.3。 [上游版本要求](https://github.com/sinanata/unity-ui-toolkit-design-system#requirements)
 - 菜单按功能登记页面和刷新操作。列表在对应页面显示时更新。房间同步、自动复活和存档检查点各自按照游戏条件运行。样板前先验证菜单的打开、切页、切语言和热重载。
-- 新版公共窗口和「场上物品」样板同时调整物品模块的职责。样板验证单 DLL 加载、中英文、窗口缩放、搜索筛选和按钮操作，再按功能把页面改版和结构调整一起推进。 [实施顺序](OPTIMIZATION.md#实施顺序)
+- 设计系统接入验证通过后，用新版公共窗口和「场上物品」样板检查实际业务交互，同时调整物品模块的职责。后续按功能把页面改版和结构调整一起推进。 [实施顺序](OPTIMIZATION.md#实施顺序)
 
 ## 插件与游戏接口
 
@@ -57,7 +62,7 @@ repo-room-tools/
 - 在「场上物品」样板中验证资源加载、原版菜单的输入焦点、中文输入、窗口拖动和调整大小。切关、关闭面板和热重载后核对输入是否正确恢复。 [Unity 运行时输入](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui/uie-render-runtime-ui/uie-runtime-event-system)
 - 标题栏移动窗口，角落调整宽高，切页保留位置与尺寸。一级菜单在左侧，子标签在右侧顶部。玩家名单独立滚动，操作区在宽窗位于右侧，在窄窗移至上方。 [界面评审稿](DESIGN.md)
 - 存档使用 Unity `ListView` 提供固定行高、滚动和行复用。表格按存档、关卡、保存日期和备份数量分列。 [Carbon 数据表](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines)
-- 界面读取当前状态并提交操作。简中和英文用文本键与资源表，支持跟随游戏语言。日志保存事件与参数，打开时按当前语言显示。
+- 界面读取当前状态并提交操作。当前提供简中和英文，支持跟随游戏语言。新版 UI 基础阶段将语言选项、词表和字体回退集中管理，再用「场上物品」样板验证长文本布局。日志保存事件与参数，打开时按当前语言显示。 [多语言扩展计划](OPTIMIZATION.md#多语言扩展)
 
 ## 功能组织与数据
 
