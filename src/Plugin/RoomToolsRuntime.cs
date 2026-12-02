@@ -76,13 +76,13 @@ internal sealed class RoomToolsRuntime : IDisposable
         var shopStockPercentage = ConfigureRound(activity);
         var (itemProtection, orbRules, battery, station) = ConfigureItems();
         ConfigureVehicles();
-        ConfigureSaves(activity);
+        var (preventDeletion, restartAfterWipe) = ConfigureSaves(activity);
         // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config);
         lifetime.Add(roomStateSync.Dispose);
         menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, enemyHealthSync);
         lifetime.Add(menu.Dispose);
-        menu.AddRoom(activity, checkpoints);
+        menu.AddRoom(preventDeletion, restartAfterWipe);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
         menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
         menu.AddEnemies(enemySpawnMultiplier);
@@ -215,9 +215,13 @@ internal sealed class RoomToolsRuntime : IDisposable
         lifetime.Install("vehicle-cargo", vehicleCargoRules.Install, vehicleCargoRules.Uninstall);
     }
 
-    private void ConfigureSaves(RoomActivity activity)
+    // 两个存档开关即时控制补丁，团灭时仍先判断自动复活能否触发。
+    private (ConfigEntry<bool> PreventDeletion, ConfigEntry<bool> RestartAfterWipe) ConfigureSaves(RoomActivity activity)
     {
-        checkpoints = new RunCheckpoints(logger, lifetime.Install("saveprotection", SaveProtectionPatch.Install));
+        var preventDeletion = config.Bind("Saves", "PreventAutomaticDeletion", true, "Prevent automatic save deletion.");
+        var restartAfterWipe = config.Bind("Saves", "RestartAfterWipe", true, "Restart the current level from its checkpoint after a team wipe.");
+        checkpoints = new RunCheckpoints(logger, lifetime.Install("saveprotection",
+            harmony => SaveProtectionPatch.Install(harmony, preventDeletion), SaveProtectionPatch.Uninstall));
         lifetime.Install("publicroomsaves", harmony => PublicRoomSaves.Install(harmony, config, logger, activity, MenuText),
             PublicRoomSaves.Uninstall);
         lifetime.Install("wipe-restart", harmony =>
@@ -225,11 +229,14 @@ internal sealed class RoomToolsRuntime : IDisposable
             harmony.PatchAll(typeof(WipeRestartPatch));
             WipeRestartPatch.PollAutomaticRevival = playerActions.PollAutomaticRevival;
             WipeRestartPatch.RestoreCheckpoint = checkpoints.RestoreCheckpoint;
+            WipeRestartPatch.RestartAfterWipe = restartAfterWipe;
         }, () =>
         {
             WipeRestartPatch.PollAutomaticRevival = null;
             WipeRestartPatch.RestoreCheckpoint = null;
+            WipeRestartPatch.RestartAfterWipe = null;
         });
+        return (preventDeletion, restartAfterWipe);
     }
 
     private void InstallMenuPatches()

@@ -25,27 +25,64 @@ internal sealed class ShortcutCapture
 
     internal bool IsCapturing => active.HasValue || preview != null;
 
-    // 共用录入和取消流程，由调用方决定新键位的用途。
-    private void CaptureTransient(Button button, Action<KeyCode?> complete)
+    // 组件预览使用同一个键位框，录入结果只更新预览值。
+    internal VisualElement CreateFixedField(string tooltip, KeyboardShortcut initialValue, Action<KeyboardShortcut>? changed = null)
     {
-        Reset();
-        preview = complete;
-        BeginCapture(button);
+        var (control, shortcut, prompt) = MakeFixedField(tooltip);
+        shortcut.text = text.ShortcutCaption(initialValue, false);
+        shortcut.clicked += () =>
+        {
+            bool cancel = capturingButton == shortcut;
+            Reset();
+            if (cancel)
+                return;
+            preview = key =>
+            {
+                if (key is { } captured)
+                {
+                    var binding = new KeyboardShortcut(captured);
+                    shortcut.text = text.ShortcutCaption(binding, false);
+                    changed?.Invoke(binding);
+                }
+                SetListening(shortcut, prompt, false);
+            };
+            StartListening(shortcut, prompt);
+        };
+        return control;
     }
 
-    // 键位保留在固定宽度的按键内，录入提示悬浮显示。
-    internal VisualElement CreateFixedField(string tooltip, KeyboardShortcut initialValue, Action<KeyboardShortcut>? changed = null)
+    // 正式设置复用预览外观，并在保存前检查已登记的快捷键。
+    internal VisualElement CreateFixedField(string tooltip, ConfigEntry<KeyboardShortcut> setting, bool eitherAlt = false)
+    {
+        var (control, button, prompt) = MakeFixedField(tooltip);
+        var binding = new Binding(setting, button, prompt, eitherAlt);
+        bindings.Add(binding);
+        RestoreCaption(binding);
+        button.clicked += () =>
+        {
+            bool cancel = capturingButton == button;
+            Reset();
+            if (cancel)
+                return;
+            active = binding;
+            StartListening(button, prompt);
+        };
+        return control;
+    }
+
+    // 键位固定占宽，悬浮提示不会挤动设置行。
+    private static (VisualElement Field, Button Button, Label Prompt) MakeFixedField(string tooltip)
     {
         var control = new VisualElement();
         control.style.width = 72;
         control.style.flexShrink = 0;
-        var shortcut = new Button { text = text.ShortcutCaption(initialValue, false), tooltip = tooltip };
+        var shortcut = new Button { tooltip = tooltip, enableRichText = false };
         StyleFlatButton(shortcut, WindowBackground, Ink, Divider);
         shortcut.style.marginRight = 0;
         Truncate(shortcut);
         control.Add(shortcut);
 
-        var prompt = MakeLabel($"{text["pressKey"]} · {text["captureHint"]}", 12, Surface);
+        var prompt = MakeLabel(string.Empty, BodyText, Surface);
         prompt.style.position = Position.Absolute;
         prompt.style.right = 0;
         prompt.style.bottom = 36;
@@ -56,62 +93,21 @@ internal sealed class ShortcutCapture
         prompt.style.display = DisplayStyle.None;
         Round(prompt, 5);
         control.Add(prompt);
-
-        bool listening = false;
-        shortcut.clicked += () =>
-        {
-            if (listening)
-            {
-                Reset();
-                return;
-            }
-            CaptureTransient(shortcut, key =>
-            {
-                if (key is { } captured)
-                {
-                    var binding = new KeyboardShortcut(captured);
-                    shortcut.text = text.ShortcutCaption(binding, false);
-                    changed?.Invoke(binding);
-                }
-                SetListening(false);
-            });
-            SetListening(true);
-        };
-        return control;
-
-        void SetListening(bool active)
-        {
-            listening = active;
-            shortcut.style.backgroundColor = active ? AccentBackground : WindowBackground;
-            var edge = active ? Theme.Tint : Divider;
-            shortcut.style.borderTopColor = shortcut.style.borderBottomColor =
-                shortcut.style.borderLeftColor = shortcut.style.borderRightColor = edge;
-            prompt.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
-        }
+        return (control, shortcut, prompt);
     }
 
-    internal Button CreateButton(ConfigEntry<KeyboardShortcut> setting, Label hint, int width,
-        bool eitherAlt = false)
+    private void StartListening(Button button, Label prompt)
     {
-        var button = MakeButton(string.Empty, null, Surface, Accent);
-        button.style.width = width;
-        button.style.maxWidth = Length.Percent(100);
-        button.style.flexShrink = 0;
-        Truncate(button);
-        var binding = new Binding(setting, button, hint, eitherAlt);
-        bindings.Add(binding);
-        RestoreCaption(binding);
-        button.clicked += () =>
-        {
-            Reset();
-            active = binding;
-            button.text = text["pressKey"];
-            button.tooltip = string.Empty;
-            hint.text = text["captureHint"];
-            hint.style.display = DisplayStyle.Flex;
-            BeginCapture(button);
-        };
-        return button;
+        prompt.text = $"{text["pressKey"]} · {text["captureHint"]}";
+        SetListening(button, prompt, true);
+        BeginCapture(button);
+    }
+
+    private static void SetListening(Button button, Label prompt, bool listening)
+    {
+        button.style.backgroundColor = listening ? AccentBackground : WindowBackground;
+        SetOutlineColor(button, listening ? Theme.Tint : Divider);
+        prompt.style.display = listening ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     // 录入时让按钮持有焦点，另外捕获空白区域等不会转移焦点的点击。
@@ -152,7 +148,7 @@ internal sealed class ShortcutCapture
         foreach (var binding in bindings)
         {
             RestoreCaption(binding);
-            binding.Hint.style.display = DisplayStyle.None;
+            SetListening(binding.Button, binding.Prompt, false);
         }
     }
 
@@ -190,7 +186,7 @@ internal sealed class ShortcutCapture
 
             if (bindings.Exists(binding => binding.Setting != target.Setting && binding.Setting.Value.MainKey == key))
             {
-                target.Hint.text = text["labelsShortcutConflict"];
+                target.Prompt.text = text["labelsShortcutConflict"];
                 return true;
             }
             try
@@ -201,8 +197,8 @@ internal sealed class ShortcutCapture
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 Reset();
-                target.Hint.text = text["shortcutSaveFailed"];
-                target.Hint.style.display = DisplayStyle.Flex;
+                target.Prompt.text = text["shortcutSaveFailed"];
+                target.Prompt.style.display = DisplayStyle.Flex;
             }
             break;
         }
@@ -212,7 +208,6 @@ internal sealed class ShortcutCapture
     private void RestoreCaption(Binding binding)
     {
         binding.Button.text = text.ShortcutCaption(binding.Setting.Value, binding.EitherAlt);
-        binding.Button.tooltip = binding.Button.text;
     }
 
     private static bool IsBindableKey(KeyCode key, bool eitherAlt) =>
@@ -227,14 +222,14 @@ internal sealed class ShortcutCapture
     {
         internal readonly ConfigEntry<KeyboardShortcut> Setting;
         internal readonly Button Button;
-        internal readonly Label Hint;
+        internal readonly Label Prompt;
         internal readonly bool EitherAlt;
 
-        internal Binding(ConfigEntry<KeyboardShortcut> setting, Button button, Label hint, bool eitherAlt)
+        internal Binding(ConfigEntry<KeyboardShortcut> setting, Button button, Label prompt, bool eitherAlt)
         {
             Setting = setting;
             Button = button;
-            Hint = hint;
+            Prompt = prompt;
             EitherAlt = eitherAlt;
         }
     }

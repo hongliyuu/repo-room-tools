@@ -62,21 +62,19 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         var controls = MakeCard();
         controls.style.flexShrink = 0;
         controls.Add(MakeHeading(text["autoRevive"]));
-        var toggle = MakeSwitch(text["autoReviveEnable"], value =>
+        var toggle = AddCompactSwitch(controls, text["autoReviveEnable"], rules.AutoRevive.Value, value =>
         {
             if (ReviveRules.CanConfigure())
                 rules.AutoRevive.Value = value;
         });
-        controls.Add(toggle);
         var triggers = MakeActionRow();
         triggers.style.marginLeft = 8;
         triggers.style.marginBottom = 8;
         controls.Add(triggers);
-        var countdownCheck = MakeSwitch(text["reviveCountdown"], value => SetTriggers(value, rules.UsesDiscovery));
-        countdownCheck.style.marginRight = 16;
-        triggers.Add(countdownCheck);
-        var discoveryCheck = MakeSwitch(text["reviveDiscovered"], value => SetTriggers(rules.UsesCountdown, value));
-        triggers.Add(discoveryCheck);
+        var countdownCheck = AddCompactSwitch(triggers, text["reviveCountdown"], rules.UsesCountdown,
+            value => SetTriggers(value, rules.UsesDiscovery));
+        var discoveryCheck = AddCompactSwitch(triggers, text["reviveDiscovered"], rules.UsesDiscovery,
+            value => SetTriggers(rules.UsesCountdown, value));
         var (delayControl, delayValue) = AddSlider("reviveDelay", rules.Delay, 0, 60, text["reviveSecondSuffix"]);
         var locations = MakeControlRow(controls, text["reviveLocation"]);
         locations.style.flexDirection = FlexDirection.Column;
@@ -134,30 +132,13 @@ internal sealed class PlayerAbilitiesPage : VisualElement
 
         (SliderInt, Label) AddSlider(string caption, ConfigEntry<int> setting, int minimum, int maximum, string suffix)
         {
-            var row = MakeControlRow(controls, text[caption]);
-            var group = MakeActionRow();
-            group.style.flexWrap = Wrap.NoWrap;
-            group.style.width = 200;
-            group.style.maxWidth = Length.Percent(100);
-            group.style.marginLeft = StyleKeyword.Auto;
-            row.Add(group);
-            var slider = MakeNumberControl(string.Empty, setting.Value, minimum, maximum, value =>
+            var (slider, label) = AddSliderRow(controls, text[caption], setting.Value, minimum, maximum,
+                amount => $"{amount}{suffix}", value =>
             {
                 if (rules.CanEditOptions() && (setting != rules.Delay || rules.UsesCountdown))
                     setting.Value = value;
             });
             slider.tooltip = text[caption];
-            slider.style.flexGrow = 1;
-            slider.style.minWidth = 32;
-            slider.style.marginTop = 0;
-            slider.labelElement.style.display = DisplayStyle.None;
-            group.Add(slider);
-            var label = MakeLabel($"{slider.value}{suffix}", BodyText, Ink);
-            label.style.minWidth = 40;
-            label.style.marginLeft = 8;
-            label.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
-            group.Add(label);
-            slider.RegisterValueChangedCallback(evt => label.text = $"{evt.newValue}{suffix}");
             return (slider, label);
         }
 

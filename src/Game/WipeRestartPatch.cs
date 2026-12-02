@@ -1,4 +1,5 @@
 using System;
+using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace RoomTools.Game;
@@ -8,6 +9,8 @@ internal static class WipeRestartPatch
 {
     internal static Func<bool>? PollAutomaticRevival;
     internal static Action<RunManager>? RestoreCheckpoint;
+    internal static ConfigEntry<bool>? RestartAfterWipe;
+    internal static bool Available => RestartAfterWipe != null;
     internal static bool RestartingAfterWipe { get; private set; }
 
     // 团灭时先等仍有机会触发的自动复活，否则尝试读档并让原版重开本关。
@@ -21,6 +24,9 @@ internal static class WipeRestartPatch
 
         if (PollAutomaticRevival?.Invoke() == true)
             return false;
+
+        if (RestartAfterWipe?.Value != true)
+            return true;
 
         RestoreCheckpoint?.Invoke(__instance);
         // 清掉失败标记，让原版通过正常切场景流程重新载入当前地图。

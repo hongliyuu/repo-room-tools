@@ -28,9 +28,6 @@ internal static class LabelPages
         AddSwitch(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
         {
-            var hint = MakeLabel(string.Empty, SmallText, Muted);
-            hint.style.whiteSpace = WhiteSpace.Normal;
-            hint.style.display = DisplayStyle.None;
             var options = MakeActionRow();
             options.style.maxWidth = Length.Percent(100);
             header.Add(options);
@@ -43,7 +40,7 @@ internal static class LabelPages
             Truncate(shortcutLabel);
             shortcutLabel.style.marginRight = 8;
             shortcutRow.Add(shortcutLabel);
-            shortcutRow.Add(shortcutCapture.CreateButton(settings.ScanShortcut, hint, 72));
+            shortcutRow.Add(shortcutCapture.CreateFixedField(text["labelsScanShortcut"], settings.ScanShortcut));
             var durationRow = MakeActionRow();
             durationRow.style.flexWrap = Wrap.NoWrap;
             durationRow.style.height = headerRowHeight;
@@ -54,7 +51,6 @@ internal static class LabelPages
             var duration = AddSlider(durationRow, text, settings.ScanDuration, 1, 15, "labelsSeconds", 132);
             duration.style.minWidth = 100;
             options.Add(durationRow);
-            controls.Add(hint);
         }
         var categories = MakeCard();
         categories.style.flexShrink = 0;

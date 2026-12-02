@@ -101,11 +101,14 @@ internal sealed class LateJoining
         logger.LogInfo($"Late joining enabled={value}.");
     }
 
+    // 总开关和支持状态同时约束界面的编辑入口与设置写入。
+    internal bool CanSetStage(Room? current, Stage stage) => Enabled && IsSupported && CanConfigure(current)
+        && (stage != Stage.Level || LateJoinLevel.IsSupported);
+
     internal void SetStage(Room current, Stage stage, bool enabled)
     {
         RefreshRoom();
-        if (!IsSupported || current != room || !CanConfigure(current)
-            || (stage == Stage.Level && !LateJoinLevel.IsSupported))
+        if (current != room || !CanSetStage(current, stage))
             return;
 
         allowedStages[stage].Value = enabled;
@@ -145,22 +148,6 @@ internal sealed class LateJoining
         nextAccessAttempt = 0;
     }
 
-    internal string? ClosedReason(Room current)
-    {
-        if (current != room || current != RoomControls.HostRoom || current.IsOpen || !RunManager.instance
-            || !RunManager.instance.levelCurrent || GetStage(RunManager.instance.levelCurrent) is not { } stage)
-            return null;
-        if (!IsSupported || (stage == Stage.Level && !LateJoinLevel.IsSupported))
-            return "midRunUnsupported";
-        if (!CanConfigure(current))
-            return "roomSteamUnavailable";
-        if (!Enabled)
-            return "midRunTurnOn";
-        if (!Allows(stage))
-            return "midRunEnableHere";
-        return lastAccessError ?? "midRunPreparing";
-    }
-
     private static bool IsCurrentStage(LevelGenerator? scene)
     {
         var run = RunManager.instance;
@@ -175,11 +162,11 @@ internal sealed class LateJoining
         && scene.PhotonView && scene.PhotonView.ViewID == prefabCacheView;
 
     // 阶段开关、场景缓存和房间公告都就绪后，才开放中途加入。
-    internal void RefreshAccess(float now)
+    internal void RefreshAccess(float now, bool immediate = false)
     {
         RefreshRoom();
         var current = room;
-        if (current == null || now < nextAccessAttempt)
+        if (current == null || (!immediate && now < nextAccessAttempt))
             return;
 
         var scene = LevelGenerator.Instance;
@@ -192,8 +179,9 @@ internal sealed class LateJoining
             Stage.Shop => ShopManager.instance,
             _ => true
         };
-        bool shouldOpen = hasSceneCache && stageReady && PhotonNetwork.AutomaticallySyncScene
-            && IsAdvertisedScene(current, scene!.gameObject.scene);
+        bool sceneSync = PhotonNetwork.AutomaticallySyncScene;
+        bool advertised = scene && IsAdvertisedScene(current, scene.gameObject.scene);
+        bool shouldOpen = hasSceneCache && stageReady && sceneSync && advertised;
         if (shouldOpen && managesAccess && current.IsOpen && scene == admissionScene && CanConfigure(current))
         {
             if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
@@ -204,14 +192,16 @@ internal sealed class LateJoining
         if (!shouldOpen && !managesAccess)
         {
             lastAccessError = null;
-            if (requested && !hasSceneCache)
-                lastAccessError = cachePreparationFailed ? "midRunCacheFailed" : "midRunNeedsSceneLoad";
-            else if (requested && stage == Stage.Level && !stageReady)
-                lastAccessError = "midRunLevelWaiting";
-            return;
         }
+        else
+            SetAccess(current, shouldOpen ? scene : null, now);
 
-        SetAccess(current, shouldOpen ? scene : null, now);
+        // 手动应用人数时记录关闭原因所需的条件，避免每次轮询写日志。
+        if (immediate && !current.IsOpen)
+            logger.LogInfo($"Room remains closed after capacity change: players={current.PlayerCount}/{current.MaxPlayers}, "
+                + $"enabled={Enabled}, stage={stage?.ToString() ?? "none"}, requested={requested}, "
+                + $"sceneCache={hasSceneCache}, cacheFailed={cachePreparationFailed}, stageReady={stageReady}, "
+                + $"sceneSync={sceneSync}, advertised={advertised}, steamOwner={CanConfigure(current)}, error={lastAccessError ?? "none"}.");
     }
 
     private static bool IsAdvertisedScene(Room current, Scene scene) =>
@@ -426,8 +416,10 @@ internal sealed class LateJoining
             || FindArrival(scene!, player) != null)
             return;
 
-        var completed = GetStage(scene!.Level) == Stage.Level ? LateJoinLevel.CompletedExtractions() : null;
-        arrivals.Add(new Arrival(player, scene, Time.unscaledTime, completed));
+        bool inLevel = GetStage(scene!.Level) == Stage.Level;
+        var completed = inLevel ? LateJoinLevel.CompletedExtractions() : null;
+        int active = inLevel ? LateJoinLevel.ActiveExtractionViewId() : 0;
+        arrivals.Add(new Arrival(player, scene, Time.unscaledTime, completed, active));
         logger.LogInfo($"Late join entered: actor={player.ActorNumber}, phase={RoomControls.PhaseKey()}.");
     }
 
@@ -498,7 +490,13 @@ internal sealed class LateJoining
                     {
                         TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
                         if (GetStage(arrival.Scene.Level) == Stage.Level)
-                            LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
+                        {
+                            LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player);
+                            if (arrival.ActiveExtraction != 0)
+                                LateJoinLevel.SyncActiveExtraction(arrival.Scene, arrival.Player, arrival.ActiveExtraction);
+                            else
+                                LateJoinLevel.SyncCompletedExtractions(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
+                        }
                         RoomInventory.Instance?.SyncEquippedItems(arrival.Scene, arrival.Player);
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
                         logger.LogInfo($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
@@ -559,7 +557,12 @@ internal sealed class LateJoining
             if (SemiFunc.RunIsShop())
                 SyncShop(arrival);
             else if (inLevel)
+            {
                 LateJoinLevel.SyncBeforeSpawn(arrival.Scene, arrival.Player);
+                // 已完成点位的结束逻辑会解锁其他点位。先补发完成状态，生成确认后再同步当前点位。
+                if (arrival.ActiveExtraction != 0)
+                    LateJoinLevel.SyncCompletedExtractions(arrival.Scene, arrival.Player, arrival.CompletedExtractions);
+            }
 
             foreach (var teammate in director.PlayerList)
             {
@@ -617,18 +620,20 @@ internal sealed class LateJoining
         internal readonly LevelGenerator Scene;
         internal readonly float Started;
         internal readonly int[]? CompletedExtractions;
+        internal readonly int ActiveExtraction;
         internal PlayerAvatar? Avatar;
         internal string Stage = "midRunAwaitAvatar";
         internal bool ReportedDelay;
         internal bool SpawnSent;
         internal bool PreparationFailed;
 
-        internal Arrival(Player player, LevelGenerator scene, float started, int[]? completedExtractions)
+        internal Arrival(Player player, LevelGenerator scene, float started, int[]? completedExtractions, int activeExtraction)
         {
             Player = player;
             Scene = scene;
             Started = started;
             CompletedExtractions = completedExtractions;
+            ActiveExtraction = activeExtraction;
         }
     }
 }

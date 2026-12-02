@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
+using BepInEx.Configuration;
 using HarmonyLib;
 using RoomTools.Features.Saves;
 using UnityEngine;
@@ -13,10 +14,13 @@ internal static class SaveProtectionPatch
     private static readonly FieldInfo? ActiveSave = AccessTools.Field(typeof(StatsManager), "saveFileCurrent");
     private static readonly FieldInfo? LobbyType = AccessTools.Field(typeof(GameManager), "lobbyType");
     private static readonly FieldInfo? PreviousLevel = AccessTools.Field(typeof(RunManager), "levelPrevious");
+    private static ConfigEntry<bool>? preventDeletion;
+
+    internal static bool Available => preventDeletion != null;
 
     internal static string? ActiveSlot(StatsManager stats) => ActiveSave?.GetValue(stats) as string;
 
-    internal static void Install(Harmony harmony)
+    internal static void Install(Harmony harmony, ConfigEntry<bool> preference)
     {
         if (ActiveSave == null || LobbyType == null || PreviousLevel == null)
             throw new MissingFieldException("Save slot, lobby type or previous level field unavailable.");
@@ -24,13 +28,16 @@ internal static class SaveProtectionPatch
         harmony.PatchAll(typeof(CheckpointWrite));
         harmony.PatchAll(typeof(KeepCheckpointCharge));
         harmony.PatchAll(typeof(SeparateRunAfterArena));
+        preventDeletion = preference;
     }
+
+    internal static void Uninstall() => preventDeletion = null;
 
     // 拦截原版自动删档检查。手动删除走独立入口。
     [HarmonyPatch(typeof(DataDirector), "SaveDeleteCheck", typeof(bool))]
     private static class PreventAutomaticDeletion
     {
-        private static bool Prefix() => false;
+        private static bool Prefix() => preventDeletion?.Value != true;
     }
 
     [HarmonyPatch(typeof(RunManager), "ResetProgress")]

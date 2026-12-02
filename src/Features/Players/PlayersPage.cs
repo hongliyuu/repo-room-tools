@@ -79,20 +79,21 @@ internal sealed class PlayersPage : VisualElement
         personalTitle.style.paddingTop = personalTitle.style.paddingBottom = 0;
         personalTitle.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
         controls.Add(personalTitle);
-        stamina = MakeSwitch(text["playerUnlimitedStamina"], value =>
+        stamina = AddCompactSwitch(controls, text["playerUnlimitedStamina"], abilities.Stamina.Value, value =>
         {
             if (abilities.CanConfigure)
                 abilities.Stamina.Value = value;
         });
-        invincible = MakeSwitch(text["playerInvincible"], value =>
+        invincible = AddCompactSwitch(controls, text["playerInvincible"], abilities.Invincible.Value, value =>
         {
             if (abilities.CanConfigure)
                 abilities.Invincible.Value = value;
         });
-        stamina.style.marginRight = invincible.style.marginRight = 14;
-        controls.Add(stamina);
-        controls.Add(invincible);
-        flight = MakeSwitch(text["playerFlightToggle"], enabled =>
+        var flightControls = MakeActionRow();
+        flightControls.style.flexWrap = Wrap.NoWrap;
+        flightControls.style.flexShrink = 0;
+        flightControls.style.maxWidth = Length.Percent(100);
+        flight = AddCompactSwitch(flightControls, text["playerFlightToggle"], abilities.IsFlying, enabled =>
         {
             if (enabled == abilities.IsFlying)
                 return;
@@ -102,19 +103,10 @@ internal sealed class PlayersPage : VisualElement
                 : "playerActionUnavailable"], changed);
             RefreshPersonalAbilities();
         });
-        var flightControls = MakeActionRow();
-        flightControls.style.flexWrap = Wrap.NoWrap;
-        flightControls.style.flexShrink = 0;
-        var flightHint = MakeLabel(string.Empty, SmallText, Muted);
-        flightHint.style.whiteSpace = WhiteSpace.Normal;
-        flightHint.style.display = DisplayStyle.None;
-        var flightKey = shortcutCapture.CreateButton(abilities.FlightShortcut, flightHint, 104);
-        flightKey.style.height = SwitchHeight;
-        flightKey.style.marginLeft = 6;
-        flightControls.Add(flight);
-        flightControls.Add(flightKey);
+        flight.style.marginRight = 6;
+        flight.style.flexShrink = 1;
+        flightControls.Add(shortcutCapture.CreateFixedField(text["playerFlightToggle"], abilities.FlightShortcut));
         controls.Add(flightControls);
-        personal.Add(flightHint);
         Add(personal);
         RegisterCallback<AttachToPanelEvent>(_ => RefreshPersonalAbilities());
 

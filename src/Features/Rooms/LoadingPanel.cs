@@ -92,20 +92,16 @@ internal sealed class LoadingPanel : VisualElement
 
         var columns = MakeActionRow();
         columns.style.flexWrap = Wrap.NoWrap;
-        columns.style.height = 28;
         columns.style.paddingLeft = columns.style.paddingRight = RowInset;
-        columns.style.backgroundColor = WindowBackground;
         columns.style.borderBottomWidth = 1;
         columns.style.borderBottomColor = Divider;
-        columns.Add(MakeColumn(text["guest"], 0));
-        columns.Add(MakeColumn(text["loadRole"], RoleWidth));
-        columns.Add(MakeColumn(text["labelsStatus"], 0));
-        columns.Add(MakeReadout(text["loadDistance"], DistanceWidth));
-        columns.Add(MakeReadout(text["loadPing"], PingWidth));
-        var kickColumn = MakeColumn(text["loadKick"], KickWidth);
-        kickColumn.style.marginRight = 0;
-        kickColumn.style.unityTextAlign = TextAnchor.MiddleCenter;
-        columns.Add(kickColumn);
+        StyleTableHeader(columns);
+        AddColumn(text["guest"], 0);
+        AddColumn(text["loadRole"], RoleWidth);
+        AddColumn(text["labelsStatus"], 0);
+        AddColumn(text["loadDistance"], DistanceWidth);
+        AddColumn(text["loadPing"], PingWidth);
+        AddColumn(text["loadKick"], KickWidth).style.marginRight = 0;
         Add(columns);
 
         list = MakeScrollView();
@@ -116,6 +112,14 @@ internal sealed class LoadingPanel : VisualElement
             columns.style.paddingRight = RowInset + Mathf.Max(0, list.layout.width - evt.newRect.xMax));
         Add(list);
         style.display = DisplayStyle.None;
+
+        Label AddColumn(string caption, int width)
+        {
+            var label = MakeTableHeaderLabel(caption);
+            SizeColumn(label, width);
+            columns.Add(label);
+            return label;
+        }
     }
 
     internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
@@ -329,16 +333,10 @@ internal sealed class LoadingPanel : VisualElement
         return true;
     }
 
-    private static Label MakeColumn(string caption, int width)
+    private static Label MakeReadout(string caption, int width)
     {
         var label = MakeLabel(caption, SmallText, Muted);
         SizeColumn(label, width);
-        return label;
-    }
-
-    private static Label MakeReadout(string caption, int width)
-    {
-        var label = MakeColumn(caption, width);
         label.style.unityTextAlign = TextAnchor.MiddleLeft;
         Truncate(label);
         return label;
@@ -358,18 +356,6 @@ internal sealed class LoadingPanel : VisualElement
             column.style.width = width;
             column.style.flexShrink = 0;
         }
-    }
-
-    private static Label MakeBadge()
-    {
-        var label = MakeLabel("", SmallText, Muted);
-        Truncate(label);
-        label.style.alignSelf = Align.FlexStart;
-        label.style.maxWidth = Length.Percent(100);
-        label.style.paddingLeft = label.style.paddingRight = 5;
-        label.style.paddingTop = label.style.paddingBottom = 2;
-        Round(label, 4);
-        return label;
     }
 
     private sealed class Row
@@ -398,12 +384,12 @@ internal sealed class LoadingPanel : VisualElement
             Root.Add(Name);
             var role = new VisualElement();
             SizeColumn(role, RoleWidth);
-            Identity = MakeBadge();
+            Identity = MakeStatusBadge();
             role.Add(Identity);
             Root.Add(role);
             var status = new VisualElement();
             SizeColumn(status, 0);
-            Stage = MakeBadge();
+            Stage = MakeStatusBadge();
             status.Add(Stage);
             Time = MakeLabel(string.Empty, SmallText, Muted);
             Truncate(Time);

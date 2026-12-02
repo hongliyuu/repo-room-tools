@@ -96,12 +96,9 @@ internal sealed class SettingsPage : VisualElement
             }
         });
 
-        var hint = MakeLabel(string.Empty, BodyText, Muted);
-        hint.style.marginTop = 6;
-        hint.style.whiteSpace = WhiteSpace.Normal;
-        hint.style.display = DisplayStyle.None;
-        AddShortcut("toggleShortcut", shortcut).name = "edit-shortcut";
-        input.Add(hint);
+        var shortcutField = shortcutCapture.CreateFixedField(text["toggleShortcut"], shortcut);
+        shortcutField.name = "edit-shortcut";
+        AddSetting(input, "toggleShortcut").Add(shortcutField);
 
         var voice = AddSection("playerVoiceGroup");
         var musicModeToggle = MakeSwitch(text["microphoneMusicMode"], enabled => microphoneMusicMode.Value = enabled);
@@ -135,14 +132,6 @@ internal sealed class SettingsPage : VisualElement
             label.style.flexBasis = 120;
             label.style.flexShrink = 1;
             return row;
-        }
-
-        Button AddShortcut(string caption, ConfigEntry<KeyboardShortcut> setting)
-        {
-            var row = AddSetting(input, caption);
-            var button = shortcutCapture.CreateButton(setting, hint, controlWidth);
-            row.Add(button);
-            return button;
         }
 
         void ChooseLanguage(string code)

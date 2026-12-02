@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using ExitGames.Client.Photon;
 using Photon.Pun;
@@ -18,13 +17,6 @@ internal sealed class RoomStateSync : IDisposable
     {
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
         "Items", "ChargingStation", "Vehicles", "CartShrink",
-    };
-    private static readonly ConfigDefinition[] CarryRules =
-    {
-        new("C.Timers", "Interact Hold Duration (s)"),
-        new("D.Rules", "Max Carry Count"),
-        new("D.Rules", "Carry Height"),
-        new("D.Rules", "Carry Position"),
     };
     internal static RoomStateSync? Instance { get; private set; }
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
@@ -178,20 +170,13 @@ internal sealed class RoomStateSync : IDisposable
         return valid;
     }
 
+    // 背负总开关是本机偏好，只登记双方兼容的四项房间参数。
     private void RegisterCarryRules()
     {
-        if (carryRulesRegistered || !Chainloader.PluginInfos.TryGetValue(TeammateCarryPage.CarryFriendId, out var plugin)
-            || !plugin.Instance)
+        if (carryRulesRegistered || CarryFriendSettings.Read(out _) is not { } carry)
             return;
-        foreach (var definition in CarryRules)
-        {
-            if (plugin.Instance.Config.ContainsKey(definition))
-            {
-                var entry = plugin.Instance.Config[definition];
-                if (IsSharedValueType(entry.SettingType))
-                    settings.Add(Key(definition), entry);
-            }
-        }
+        foreach (var entry in carry.SharedRules)
+            settings.Add(Key(entry.Definition), entry);
         carryRulesRegistered = true;
     }
 

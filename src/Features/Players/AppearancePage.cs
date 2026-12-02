@@ -33,12 +33,8 @@ internal sealed class AppearancePage : VisualElement
                 view.Enabled.Value = enabled;
         });
         controls.Add(toggle);
-        var captureHint = MakeLabel(string.Empty, SmallText, Muted);
-        captureHint.style.whiteSpace = WhiteSpace.Normal;
-        captureHint.style.display = DisplayStyle.None;
-        var shortcut = shortcutCapture.CreateButton(view.Shortcut, captureHint, 128);
+        var shortcut = shortcutCapture.CreateFixedField(text["thirdPerson"], view.Shortcut);
         controls.Add(shortcut);
-        card.Add(captureHint);
 
         var row = MakeControlRow(card, text["thirdPersonDistance"]);
         var distanceControls = MakeActionRow();

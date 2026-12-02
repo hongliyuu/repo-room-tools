@@ -12,8 +12,6 @@ internal static class RoomControls
     internal const string PublicRoomNameKey = "server_name";
     private static readonly FieldInfo? CurrentLobby =
         AccessTools.Field(typeof(SteamLobbyManager), "currentLobby");
-    private static readonly FieldInfo? WaitingForJoin =
-        AccessTools.Field(typeof(MenuPageLobby), "joiningPlayer");
     private static readonly FieldInfo? LobbyType = AccessTools.Field(typeof(GameManager), "lobbyType");
 
     internal static Room? CurrentRoom => PhotonNetwork.InRoom ? PhotonNetwork.CurrentRoom : null;
@@ -53,20 +51,6 @@ internal static class RoomControls
         if (joinable && RoomTypeKey(room) == "roomPrivate" && !lobby.SetFriendsOnly())
             return false;
         return lobby.SetJoinable(joinable);
-    }
-
-    internal static bool CanStart(Room room) => IsLobby(room)
-        && RunManager.instance.levelCurrent
-        && SteamLobbyManager.instance
-        && WaitingForJoin?.GetValue(MenuPageLobby.instance) is false;
-
-    internal static bool Start(Room room)
-    {
-        if (!CanStart(room))
-            return false;
-
-        MenuPageLobby.instance.ButtonStart();
-        return true;
     }
 
     internal static string RoomTypeKey(Room room)

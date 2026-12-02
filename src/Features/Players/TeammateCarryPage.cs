@@ -1,9 +1,6 @@
 using System;
 using System.Globalization;
 using System.Linq;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
 using RoomTools.Game;
 using RoomTools.Localization;
 using UnityEngine;
@@ -18,8 +15,6 @@ namespace RoomTools.Features.Players;
 
 internal sealed class TeammateCarryPage : VisualElement
 {
-    internal const string CarryFriendId = "zichen.carryfriend";
-
     internal TeammateCarryPage(UiText text)
     {
         style.flexGrow = 1;
@@ -28,50 +23,37 @@ internal sealed class TeammateCarryPage : VisualElement
         var scroll = MakeScrollView(page: true);
         Add(scroll);
 
-        if (!Chainloader.PluginInfos.TryGetValue(CarryFriendId, out var plugin) || !plugin.Instance)
+        var carry = CarryFriendSettings.Read(out bool installed);
+        if (carry == null)
         {
-            AddHint(Section("carryTitle"), "carryFriendMissing");
-            return;
-        }
-
-        var config = plugin.Instance.Config;
-        if (Entry(config, "B.Global", "Mod Enabled") is not ConfigEntry<bool> enabled
-            || Entry(config, "C.Timers", "Interact Hold Duration (s)") is not ConfigEntry<float> hold
-            || Entry(config, "D.Rules", "Max Carry Count") is not ConfigEntry<int> capacity
-            || Entry(config, "D.Rules", "Carry Height") is not ConfigEntry<float> height
-            || Entry(config, "D.Rules", "Carry Position") is not { SettingType.IsEnum: true } pose)
-        {
-            AddHint(Section("carryTitle"), "carryFriendConfigUnavailable");
+            AddHint(Section("carryTitle"), installed ? "carryFriendConfigUnavailable" : "carryFriendMissing");
             return;
         }
 
         var general = Section("carryLocalSettings");
-        bool carryInitialized = Harmony.HasAnyPatches(CarryFriendId);
-        var toggle = MakeSwitch(text["carryEnable"], value =>
-        {
-            if (value || RoomControls.CurrentRoom == null)
-                enabled.Value = value;
-        });
-        general.Add(toggle);
+        bool carryInitialized = CarryFriendSettings.IsInitialized;
+        var toggle = AddCompactSwitch(general, text["carryEnable"], carry.Enabled.Value, carry.SetEnabled);
         var enableHint = AddHint(general, "carryEnableHint");
 
         var rules = Section("carryRules");
         var refreshHold = AddSlider(rules, "carryHold", 1, 50,
-            () => RoomStateSync.Read(hold) is float value ? RoundTenths(value, 1, 50) : null,
-            value => hold.Value = value / 10f, value => Unit("carrySeconds", value / 10m));
-        var refreshCapacity = AddSlider(rules, "carryCapacity", 1, 20, () => RoomStateSync.Read(capacity), value => capacity.Value = value,
+            () => RoomStateSync.Read(carry.Hold) is float value ? RoundTenths(value, 1, 50) : null,
+            value => carry.Hold.Value = value / 10f, value => Unit("carrySeconds", value / 10m));
+        var refreshCapacity = AddSlider(rules, "carryCapacity", 1, 20, () => RoomStateSync.Read(carry.Capacity),
+            value => carry.Capacity.Value = value,
             value => value == 20 ? text["carryUnlimited"] : text.Format("carryPeople", value));
+        var pose = carry.Pose;
         var poseNames = Enum.GetNames(pose.SettingType);
         var posePicker = MakeDropdown(poseNames.Select(PoseCaption).ToList(), 0, 150);
         MakeControlRow(rules, text["carryPose"]).Add(posePicker);
         posePicker.RegisterValueChangedCallback(_ =>
         {
-            if (CanEditRules() && posePicker.index >= 0)
+            if (CarryFriendSettings.CanEditRules && posePicker.index >= 0)
                 pose.BoxedValue = Enum.Parse(pose.SettingType, poseNames[posePicker.index]);
         });
         var refreshHeight = AddSlider(rules, "carryHeight", 1, 200,
-            () => RoomStateSync.Read(height) is float value ? RoundTenths(value, 1, 200) : null,
-            value => height.Value = value / 10f, value => Unit("carryMeters", value / 10m));
+            () => RoomStateSync.Read(carry.Height) is float value ? RoundTenths(value, 1, 200) : null,
+            value => carry.Height.Value = value / 10f, value => Unit("carryMeters", value / 10m));
         var ruleHint = AddHint(rules, "midRunHostOnly");
 
         var shortcuts = Section("settingsShortcuts");
@@ -86,15 +68,13 @@ internal sealed class TeammateCarryPage : VisualElement
         schedule.Execute(Refresh).Every(500);
         Refresh();
 
-        bool CanEditRules() => !RoomStateSync.IsGuest;
-
         void Refresh()
         {
-            bool canEditRules = CanEditRules();
-            SetSwitchValue(toggle, enabled.Value);
-            bool canToggle = !enabled.Value || RoomControls.CurrentRoom == null;
+            bool canEditRules = CarryFriendSettings.CanEditRules;
+            SetSwitchValue(toggle, carry.Enabled.Value);
+            bool canToggle = carry.CanToggle;
             SetControlEnabled(toggle, canToggle);
-            enableHint.text = text[enabled.Value && !carryInitialized ? "carryRestartRequired"
+            enableHint.text = text[carry.Enabled.Value && !carryInitialized ? "carryRestartRequired"
                 : !canToggle ? "carryDisableInMenu" : "carryEnableHint"];
             rules.SetEnabled(canEditRules);
             var currentPose = RoomStateSync.Read(pose);
@@ -141,37 +121,15 @@ internal sealed class TeammateCarryPage : VisualElement
         Action AddSlider(VisualElement section, string key, int minimum, int maximum, Func<int?> read, Action<int> write,
             Func<int, string> format)
         {
-            var row = MakeControlRow(section, text[key], first: section.childCount == 1);
-            var controls = MakeActionRow();
-            controls.style.width = 225;
-            controls.style.maxWidth = Length.Percent(100);
-            controls.style.flexWrap = Wrap.NoWrap;
-            row.Add(controls);
-            var slider = MakeNumberControl(string.Empty, read() ?? minimum, minimum, maximum, value =>
+            var (slider, valueLabel) = AddSliderRow(section, text[key], read() ?? minimum, minimum, maximum, format, value =>
             {
-                if (CanEditRules() && value != read())
+                if (CarryFriendSettings.CanEditRules && value != read())
                     write(value);
-            });
-            slider.labelElement.style.display = DisplayStyle.None;
-            slider.style.flexGrow = 1;
-            slider.style.marginTop = 0;
-            controls.Add(slider);
-            var valueLabel = MakeLabel(format(slider.value), BodyText, Ink);
-            valueLabel.style.width = 72;
-            valueLabel.style.flexShrink = 0;
-            valueLabel.style.unityTextAlign = TextAnchor.MiddleRight;
-            controls.Add(valueLabel);
-            slider.RegisterValueChangedCallback(evt => valueLabel.text = format(evt.newValue));
+            }, first: section.childCount == 1);
             return () => SetSliderReadout(slider, valueLabel, read(), format);
         }
     }
 
     private static int RoundTenths(float value, int minimum, int maximum) =>
         Mathf.RoundToInt(Mathf.Clamp(value * 10f, minimum, maximum));
-
-    private static ConfigEntryBase? Entry(ConfigFile config, string section, string key)
-    {
-        var definition = new ConfigDefinition(section, key);
-        return config.ContainsKey(definition) ? config[definition] : null;
-    }
 }

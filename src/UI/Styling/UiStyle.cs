@@ -43,6 +43,18 @@ internal static class UiStyle
         return label;
     }
 
+    internal static Label MakeStatusBadge()
+    {
+        var label = MakeLabel(string.Empty, SmallText, Muted);
+        Truncate(label);
+        label.style.alignSelf = Align.FlexStart;
+        label.style.maxWidth = Length.Percent(100);
+        label.style.paddingLeft = label.style.paddingRight = 5;
+        label.style.paddingTop = label.style.paddingBottom = 2;
+        Round(label, 4);
+        return label;
+    }
+
     internal static Label MakeHeading(string caption, int size = SectionTitle)
     {
         var heading = MakeLabel(caption, size, Ink);
