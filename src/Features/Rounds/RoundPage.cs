@@ -112,7 +112,7 @@ internal sealed class RoundPage : VisualElement
         var manualRow = MakeActionRow();
         manualRow.style.marginTop = 8;
         extraction.Add(manualRow);
-        manualExtractionToggle = MakeCheckbox(text["manualExtraction"], enabled =>
+        manualExtractionToggle = MakeSwitch(text["manualExtraction"], enabled =>
         {
             if (manualExtraction.BlockReason == null)
                 manualExtraction.Enabled.Value = enabled;
@@ -214,7 +214,7 @@ internal sealed class RoundPage : VisualElement
     {
         string? blocked = manualExtraction.BlockReason;
         SetControlEnabled(manualExtractionToggle, blocked == null);
-        SetCheckboxValue(manualExtractionToggle, RoomStateSync.Read(manualExtraction.Enabled));
+        SetSwitchValue(manualExtractionToggle, RoomStateSync.Read(manualExtraction.Enabled));
         manualExtractionToggle.tooltip = text[blocked ?? "manualExtractionHelp"];
     }
 

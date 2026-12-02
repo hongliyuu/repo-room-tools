@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
 using RoomTools.UI.Controls.Fields;
@@ -11,7 +12,6 @@ using static RoomTools.UI.Controls.Fields.DropdownFields;
 using static RoomTools.UI.Controls.Fields.TextFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
 using static RoomTools.UI.Controls.ListControls;
-using static RoomTools.UI.Controls.SegmentedTabs;
 using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.UI.Menu;
@@ -146,19 +146,15 @@ internal sealed class ComponentPreviewPage : VisualElement
     private VisualElement BuildSwitches()
     {
         var section = Section("previewSwitches");
-        var enabled = MakeSwitch(text["labelsEnableAlways"], true);
-        section.Add(MakeSegmentedTabs(168, index => enabled.text = text[index == 0 ? "labelsEnableAlways" : "labelsEnableScan"],
-            text["labelsAlways"], text["labelsScan"]));
-        var throughWalls = MakeSwitch(text["labelsThroughWalls"], false);
-        var disabled = MakeSwitch(text["labelsHealth"], false);
-        SetControlEnabled(disabled, false);
         var switches = MakeActionRow();
         switches.style.marginTop = 10;
-        foreach (var toggle in new[] { enabled, throughWalls, disabled })
-        {
-            toggle.style.marginRight = 12;
-            switches.Add(toggle);
-        }
+        var enabled = AddCompactSwitch(switches, text["labelsEnableAlways"], true);
+        section.Add(new TabStrip(0, index => enabled.text = text[index == 0 ? "labelsEnableAlways" : "labelsEnableScan"],
+            text["labelsAlways"], text["labelsScan"]));
+        AddCompactSwitch(switches, text["labelsThroughWalls"], false);
+        var disabled = AddCompactSwitch(switches, text["labelsHealth"], false);
+        SetSwitchValue(disabled, null);
+        SetControlEnabled(disabled, false);
         section.Add(switches);
 
         section.Add(colorPicker);
@@ -245,19 +241,12 @@ internal sealed class ComponentPreviewPage : VisualElement
 
     private VisualElement Section(string caption)
     {
-        var section = new VisualElement();
+        var section = MakeCard();
         section.style.flexBasis = 340;
         section.style.flexGrow = 1;
         section.style.minWidth = 0;
         section.style.maxWidth = Length.Percent(100);
         section.style.marginRight = 8;
-        section.style.marginBottom = 8;
-        section.style.paddingLeft = section.style.paddingRight = 13;
-        section.style.paddingTop = 9;
-        section.style.paddingBottom = 9;
-        section.style.backgroundColor = Surface;
-        Round(section, 10);
-        Outline(section);
         var title = MakeLabel(text[caption], 14, Ink);
         title.style.unityFontStyleAndWeight = FontStyle.Bold;
         title.style.marginBottom = 6;

@@ -74,17 +74,17 @@ internal sealed class PlayersPage : VisualElement
         personal.Add(controls);
         var personalTitle = MakeLabel(text["playerPersonalAbilities"], BodyText, Ink);
         personalTitle.style.marginRight = 16;
-        personalTitle.style.height = CheckboxHeight;
+        personalTitle.style.height = SwitchHeight;
         personalTitle.style.marginTop = personalTitle.style.marginBottom = 0;
         personalTitle.style.paddingTop = personalTitle.style.paddingBottom = 0;
         personalTitle.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
         controls.Add(personalTitle);
-        stamina = MakeCheckbox(text["playerUnlimitedStamina"], value =>
+        stamina = MakeSwitch(text["playerUnlimitedStamina"], value =>
         {
             if (abilities.CanConfigure)
                 abilities.Stamina.Value = value;
         });
-        invincible = MakeCheckbox(text["playerInvincible"], value =>
+        invincible = MakeSwitch(text["playerInvincible"], value =>
         {
             if (abilities.CanConfigure)
                 abilities.Invincible.Value = value;
@@ -92,7 +92,7 @@ internal sealed class PlayersPage : VisualElement
         stamina.style.marginRight = invincible.style.marginRight = 14;
         controls.Add(stamina);
         controls.Add(invincible);
-        flight = MakeCheckbox(text["playerFlightToggle"], enabled =>
+        flight = MakeSwitch(text["playerFlightToggle"], enabled =>
         {
             if (enabled == abilities.IsFlying)
                 return;
@@ -109,7 +109,7 @@ internal sealed class PlayersPage : VisualElement
         flightHint.style.whiteSpace = WhiteSpace.Normal;
         flightHint.style.display = DisplayStyle.None;
         var flightKey = shortcutCapture.CreateButton(abilities.FlightShortcut, flightHint, 104);
-        flightKey.style.height = CheckboxHeight;
+        flightKey.style.height = SwitchHeight;
         flightKey.style.marginLeft = 6;
         flightControls.Add(flight);
         flightControls.Add(flightKey);
@@ -478,11 +478,11 @@ internal sealed class PlayersPage : VisualElement
 
     private void RefreshPersonalAbilities()
     {
-        SetCheckboxValue(stamina, abilities.Stamina.Value);
-        SetCheckboxValue(invincible, abilities.Invincible.Value);
+        SetSwitchValue(stamina, abilities.Stamina.Value);
+        SetSwitchValue(invincible, abilities.Invincible.Value);
         SetControlEnabled(stamina, abilities.CanConfigure);
         SetControlEnabled(invincible, abilities.CanConfigure);
-        SetCheckboxValue(flight, abilities.IsFlying);
+        SetSwitchValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
         flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
     }

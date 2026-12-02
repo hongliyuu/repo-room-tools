@@ -20,6 +20,7 @@ internal static class UiStyle
     internal static Color Accent => Theme.Accent;
     internal static Color AccentBackground => Theme.Selection;
     internal static readonly Color Divider = new Color32(226, 232, 240, 255);
+    internal static Color SelectionOutline => Color.Lerp(Divider, Accent, 0.45f);
     internal static readonly Color PositiveBackground = new Color32(224, 244, 235, 255);
     internal static readonly Color Positive = new Color32(17, 105, 81, 255);
     internal static readonly Color Danger = new Color32(155, 42, 52, 255);

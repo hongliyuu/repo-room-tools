@@ -1,23 +1,16 @@
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using HarmonyLib;
+using RoomTools.Game;
 using UnityEngine;
 
-namespace RoomTools.Game;
+namespace RoomTools.Features.Items;
 
 internal sealed class SceneItemProtection
 {
-    private sealed class MoveProtection
-    {
-        internal float Until;
-    }
-
-    private static readonly ConditionalWeakTable<GameObject, MoveProtection> MovedItems = new();
     private readonly ConditionalWeakTable<GameObject, object> individuallyProtected = new();
-    private static readonly System.Reflection.FieldInfo? NativeProtectionTime =
-        AccessTools.Field(typeof(PhysGrabObject), "timerAlterIndestructible");
 
-    internal static SceneItemProtection? Instance { private get; set; }
+    private static SceneItemProtection? instance;
 
     internal ConfigEntry<bool> Valuables { get; }
     internal ConfigEntry<bool> Orbs { get; }
@@ -30,47 +23,57 @@ internal sealed class SceneItemProtection
         CosmeticBoxes = config.Bind("Items", "ProtectCosmeticBoxes", false, "Prevent damage to cosmetic boxes.");
     }
 
-    internal bool Available => Instance == this;
-    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    private bool Available => instance == this;
+    internal string? ConfigurationBlockReason => !Available ? "sceneItemProtectionUnavailable"
+        : RoomControls.CurrentRoom != null && RoomControls.HostRoom == null ? "midRunHostOnly" : null;
 
     internal bool IsIndividuallyProtected(PhysGrabObject? obj) =>
         obj != null && individuallyProtected.TryGetValue(obj.gameObject, out _);
 
-    internal bool CanSetIndividualProtection(PhysGrabObject? obj) =>
-        Available && SceneItems.CanMoveItems && obj != null && obj.isActiveAndEnabled
-        && SceneItems.Classify(obj, out _) is SceneItems.Kind.Valuable or SceneItems.Kind.Orb or SceneItems.Kind.CosmeticBox;
-
-    internal bool SetIndividualProtection(PhysGrabObject obj, bool enabled)
+    internal string? IndividualProtectionBlockReason(PhysGrabObject obj)
     {
-        if (!CanSetIndividualProtection(obj))
-            return false;
+        if (!Available)
+            return "sceneItemProtectionUnavailable";
+        if (!SceneItems.CanMoveItems)
+            return "sceneItemMoveUnavailable";
+        if (!obj || obj.dead || !obj.isActiveAndEnabled)
+            return "sceneItemGone";
+        return SceneItems.Classify(obj, out _) is SceneItems.Kind.Valuable or SceneItems.Kind.Orb or SceneItems.Kind.CosmeticBox
+            ? null : "sceneItemProtectionUnavailable";
+    }
+
+    // 单件保护只作用于当前场景实例。分类保护由独立的配置项决定。
+    internal string? SetIndividualProtection(PhysGrabObject obj, bool enabled)
+    {
+        if (IndividualProtectionBlockReason(obj) is { } reason)
+            return reason;
         if (enabled)
             individuallyProtected.GetOrCreateValue(obj.gameObject);
         else
             individuallyProtected.Remove(obj.gameObject);
-        return true;
+        return null;
     }
 
-    internal static void ProtectAfterMove(PhysGrabObject obj)
-    {
-        if (NativeProtectionTime?.GetValue(obj) is float current && current < 1f)
-            obj.OverrideIndestructible(1f);
-        MovedItems.GetOrCreateValue(obj.gameObject).Until = Time.time + 1f;
-    }
-
+    // 两处损坏路径均成功安装后才开放物品保护开关。
     internal void Install(Harmony harmony)
     {
         harmony.PatchAll(typeof(ValuableDamage));
         harmony.PatchAll(typeof(BoxDamage));
-        Instance = this;
+        instance = this;
+    }
+
+    internal void Uninstall()
+    {
+        if (instance == this)
+            instance = null;
     }
 
     private static bool Protects(Component target)
     {
-        var rules = Instance;
+        var rules = instance;
         if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
             return false;
-        if (MovedItems.TryGetValue(target.gameObject, out var moved) && Time.time < moved.Until)
+        if (SceneItems.IsProtectedAfterMove(target.gameObject))
             return true;
         if (rules == null)
             return false;
@@ -95,7 +98,7 @@ internal sealed class SceneItemProtection
         private static bool Prefix(PhysGrabObjectImpactDetector __instance) => !Protects(__instance);
     }
 
-    // Cosmetic boxes use object health in addition to the valuable damage path.
+    // 装饰箱还会通过独立的碰撞扣血流程受损。
     [HarmonyPatch(typeof(NotValuableObject), nameof(NotValuableObject.Impact))]
     private static class BoxDamage
     {

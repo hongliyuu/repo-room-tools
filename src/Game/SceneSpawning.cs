@@ -213,7 +213,7 @@ internal static class SceneSpawning
                 || centers.Any(other => SpawnBoxesOverlap(inverseRotation * (other - center), extents * 2f))
                 || Physics.CheckBox(center, extents, rotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                 || Physics.OverlapBox(center, extents, rotation, Physics.AllLayers,
-                    QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger))
+                    QueryTriggerInteraction.Collide).Any(SceneItems.IsPitTrigger))
                 return;
             centers.Add(center);
             positions.Add(center - centerOffset);

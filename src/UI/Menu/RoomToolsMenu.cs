@@ -8,6 +8,7 @@ using Photon.Realtime;
 using RoomTools.Features.Display;
 using RoomTools.Features.Enemies;
 using RoomTools.Features.Items;
+using RoomTools.Features.Vehicles;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
 using RoomTools.Features.Rounds;
@@ -137,29 +138,25 @@ internal sealed class RoomToolsMenu : IDisposable
         return Tabs(text, "spawnEnemies", previous, (text["enemyList"], enemiesPage), (text["spawnMonsters"], spawn));
     });
 
-    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, ItemUtilityRules utilities)
+    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, BatteryRules battery, ChargingStationRules station) =>
+        AddPage<ItemsPage>("items", "treasure", (text, previous) =>
     {
-        SpawnPage? spawn = null;
-        AddPage<PageTabs>("items", "treasure", (text, previous) =>
-        {
-            var items = new SceneItemsPage(text, protection, config, logger, Notify, orbRules: orbs);
-            var spawnPage = new SpawnPage(text, spawn?.Kind ?? SpawnCatalog.Kind.Equipment, logger, Notify);
-            spawn = spawnPage;
-            Watch(items, items.Refresh, items.Reset, items.ResetConfirmation);
-            Watch(spawnPage, () => spawnPage.Refresh());
-            return Tabs(text, "items", previous, (text["sceneItems"], items), (text["spawnItems"], spawnPage),
-                (text["itemBattery"], ItemUtilityPages.Battery(text, utilities)));
-        });
-    }
+        var page = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, previous);
+        Watch(page.SceneList, page.SceneList.Refresh, page.SceneList.Reset, page.SceneList.ResetConfirmation);
+        Watch(page.Protection, page.Protection.Refresh);
+        Watch(page.Power, page.Power.Refresh);
+        Watch(page.Spawn, () => page.Spawn.Refresh());
+        return page;
+    });
 
-    internal void AddVehicles(SceneItemProtection protection, ItemUtilityRules utilities, CartCargoScaling scaling) =>
+    internal void AddVehicles(VehicleRules vehiclesRules, BatteryRules battery, CartCargoScaling scaling) =>
         AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
         {
-            var vehicles = new SceneItemsPage(text, protection, config, logger, Notify, vehiclesOnly: true);
+            var vehicles = new SceneObjectsList(text, logger, Notify);
             Watch(vehicles, vehicles.Refresh, vehicles.Reset, vehicles.ResetConfirmation);
             return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
-                (text["vehicleSettings"], ItemUtilityPages.Vehicles(text, utilities)),
-                (text["itemCartSettings"], ItemUtilityPages.Cart(text, scaling)));
+                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehiclesRules, battery)),
+                (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
         });
 
     internal void AddAppearance(ThirdPersonCamera camera) =>

@@ -5,6 +5,7 @@ using BepInEx.Logging;
 using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Buttons;
@@ -77,7 +78,7 @@ internal sealed class SpawnPage : VisualElement
         list = new ListView
         {
             itemsSource = matches,
-            fixedItemHeight = 32,
+            fixedItemHeight = ObjectListRowHeight,
             selectionType = SelectionType.Single,
             makeItem = MakeRow,
             bindItem = BindRow
@@ -89,21 +90,12 @@ internal sealed class SpawnPage : VisualElement
 
         if (kind != SpawnCatalog.Kind.Enemies)
         {
-            var kinds = MakeActionRow();
-            kinds.style.flexWrap = Wrap.NoWrap;
-            kinds.style.flexShrink = 0;
+            var kinds = new TabStrip(kind == SpawnCatalog.Kind.Equipment ? 0 : 1,
+                index => SelectKind(index == 0 ? SpawnCatalog.Kind.Equipment : SpawnCatalog.Kind.Valuables),
+                text["sceneItemsEquipment"], text["sceneItemsValuables"]);
             kinds.style.marginRight = 8;
             kinds.style.marginBottom = 4;
             toolbar.Insert(0, kinds);
-            var equipment = MakeButton(text["sceneItemsEquipment"], null, Surface, Ink);
-            var valuables = MakeButton(text["sceneItemsValuables"], null, Surface, Ink);
-            equipment.style.flexShrink = valuables.style.flexShrink = 0;
-            equipment.style.marginRight = 4;
-            kinds.Add(equipment);
-            kinds.Add(valuables);
-            equipment.clicked += () => SelectKind(SpawnCatalog.Kind.Equipment);
-            valuables.clicked += () => SelectKind(SpawnCatalog.Kind.Valuables);
-            StyleKinds();
 
             void SelectKind(SpawnCatalog.Kind next)
             {
@@ -112,16 +104,9 @@ internal sealed class SpawnPage : VisualElement
                 this.kind = next;
                 selection = null;
                 category.SetValueWithoutNotify(category.choices[0]);
-                StyleKinds();
                 Refresh(reloadCatalog: true);
                 if (matches.Count > 0)
                     list.ScrollToItem(0);
-            }
-
-            void StyleKinds()
-            {
-                SetButtonSelected(equipment, this.kind == SpawnCatalog.Kind.Equipment, Surface, AccentBackground);
-                SetButtonSelected(valuables, this.kind == SpawnCatalog.Kind.Valuables, Surface, AccentBackground);
             }
         }
 
@@ -192,7 +177,7 @@ internal sealed class SpawnPage : VisualElement
                 selection = matches[list.selectedIndex].Entries[enemyVariant.index];
             RefreshControls();
         });
-        list.selectionChanged += selected =>
+        list.selectionChanged += _ =>
         {
             SelectMatch(list.selectedIndex, null);
             list.RefreshItems();
@@ -206,14 +191,9 @@ internal sealed class SpawnPage : VisualElement
     {
         var row = MakeActionRow();
         row.style.flexWrap = Wrap.NoWrap;
-        row.style.paddingLeft = row.style.paddingRight = 8;
-        row.style.height = 30;
-        row.style.borderBottomWidth = 1;
-        row.style.borderBottomColor = Divider;
-        Round(row, 4);
+        StyleObjectListRow(row);
         var title = MakeLabel(string.Empty, BodyText, Ink);
-        title.style.flexGrow = 1;
-        Truncate(title);
+        StyleObjectListName(title);
         row.Add(title);
         var type = MakeLabel(string.Empty, SmallText, Muted);
         type.style.marginLeft = 8;

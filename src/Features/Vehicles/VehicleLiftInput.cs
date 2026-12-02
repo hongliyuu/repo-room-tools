@@ -5,9 +5,10 @@ using ExitGames.Client.Photon;
 using Photon.Pun;
 using Photon.Realtime;
 using RoomTools.Features.Players;
+using RoomTools.Game;
 using UnityEngine;
 
-namespace RoomTools.Game;
+namespace RoomTools.Features.Vehicles;
 
 internal sealed class VehicleLiftInput : IDisposable
 {
@@ -15,7 +16,7 @@ internal sealed class VehicleLiftInput : IDisposable
     private const string Protocol = "hongliyuu.roomtools.vehicleLift.1";
     private const float SendInterval = 0.12f;
     private const float InputTimeout = 0.6f;
-    private readonly ItemUtilityRules rules;
+    private readonly VehicleRules rules;
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
     private readonly Dictionary<int, (Room Room, ItemVehicle Vehicle, int Direction, float Expires)> remote = new();
     private ItemVehicle? localVehicle;
@@ -25,7 +26,7 @@ internal sealed class VehicleLiftInput : IDisposable
     private int sentHost;
     private float nextSend;
 
-    internal VehicleLiftInput(ItemUtilityRules rules) => this.rules = rules;
+    internal VehicleLiftInput(VehicleRules rules) => this.rules = rules;
 
     internal void Install() => client.EventReceived += Receive;
 

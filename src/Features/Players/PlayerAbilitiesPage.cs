@@ -62,7 +62,7 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         var controls = MakeCard();
         controls.style.flexShrink = 0;
         controls.Add(MakeHeading(text["autoRevive"]));
-        var toggle = MakeCheckbox(text["autoReviveEnable"], value =>
+        var toggle = MakeSwitch(text["autoReviveEnable"], value =>
         {
             if (ReviveRules.CanConfigure())
                 rules.AutoRevive.Value = value;
@@ -72,10 +72,10 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         triggers.style.marginLeft = 8;
         triggers.style.marginBottom = 8;
         controls.Add(triggers);
-        var countdownCheck = MakeCheckbox(text["reviveCountdown"], value => SetTriggers(value, rules.UsesDiscovery));
+        var countdownCheck = MakeSwitch(text["reviveCountdown"], value => SetTriggers(value, rules.UsesDiscovery));
         countdownCheck.style.marginRight = 16;
         triggers.Add(countdownCheck);
-        var discoveryCheck = MakeCheckbox(text["reviveDiscovered"], value => SetTriggers(rules.UsesCountdown, value));
+        var discoveryCheck = MakeSwitch(text["reviveDiscovered"], value => SetTriggers(rules.UsesCountdown, value));
         triggers.Add(discoveryCheck);
         var (delayControl, delayValue) = AddSlider("reviveDelay", rules.Delay, 0, 60, text["reviveSecondSuffix"]);
         var locations = MakeControlRow(controls, text["reviveLocation"]);
@@ -166,10 +166,10 @@ internal sealed class PlayerAbilitiesPage : VisualElement
             bool allowed = ReviveRules.CanConfigure();
             bool editable = allowed && rules.Automatic;
             var displayedMode = RoomStateSync.Read(rules.TriggerMode);
-            SetCheckboxValue(toggle, RoomStateSync.Read(rules.AutoRevive));
+            SetSwitchValue(toggle, RoomStateSync.Read(rules.AutoRevive));
             SetControlEnabled(toggle, allowed);
-            SetCheckboxValue(countdownCheck, displayedMode.HasValue ? displayedMode is ReviveRules.Mode.Countdown or ReviveRules.Mode.Either : (bool?)null);
-            SetCheckboxValue(discoveryCheck, displayedMode.HasValue ? displayedMode is ReviveRules.Mode.Discovered or ReviveRules.Mode.Either : (bool?)null);
+            SetSwitchValue(countdownCheck, displayedMode.HasValue ? displayedMode is ReviveRules.Mode.Countdown or ReviveRules.Mode.Either : (bool?)null);
+            SetSwitchValue(discoveryCheck, displayedMode.HasValue ? displayedMode is ReviveRules.Mode.Discovered or ReviveRules.Mode.Either : (bool?)null);
             SetControlEnabled(countdownCheck, editable);
             SetControlEnabled(discoveryCheck, editable);
             SetControlEnabled(delayControl, editable && rules.UsesCountdown);

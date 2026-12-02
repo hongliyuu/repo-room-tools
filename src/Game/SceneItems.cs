@@ -1,14 +1,27 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Photon.Pun;
 using RoomTools.Features.Players;
+using RoomTools.Features.Vehicles;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace RoomTools.Game;
 
 internal static class SceneItems
 {
+    private sealed class MoveProtection
+    {
+        internal float Until;
+    }
+
+    private static readonly ConditionalWeakTable<GameObject, MoveProtection> MovedItems = new();
+    private static readonly System.Reflection.FieldInfo? NativeProtectionTime =
+        AccessTools.Field(typeof(PhysGrabObject), "timerAlterIndestructible");
+
     internal enum Kind { Equipment, Valuable, Orb, CosmeticBox, Vehicle }
 
     private static readonly System.Reflection.FieldInfo? EquipState =
@@ -21,14 +34,11 @@ internal static class SceneItems
         AccessTools.Field(typeof(CosmeticWorldObject), "inExtraction");
     private static readonly System.Reflection.FieldInfo? ForSale =
         AccessTools.Field(typeof(ItemAttributes), "shopItem");
-    private static readonly System.Reflection.FieldInfo? InstanceName =
-        AccessTools.Field(typeof(ItemAttributes), "instanceName");
     private static readonly System.Reflection.FieldInfo? CartVolume = AccessTools.Field(typeof(PhysGrabCart), "inCart");
     private static readonly System.Reflection.FieldInfo? CurrentCart =
         AccessTools.Field(typeof(PhysGrabObjectImpactDetector), "currentCart");
     private static readonly System.Reflection.FieldInfo? TruckRoomCheck = AccessTools.Field(typeof(PhysGrabObject), "roomVolumeCheck");
     private static readonly System.Reflection.FieldInfo? InTruck = AccessTools.Field(typeof(RoomVolumeCheck), "inTruck");
-    private static readonly System.Reflection.FieldInfo? OriginalValue = AccessTools.Field(typeof(ValuableObject), "dollarValueOriginal");
     private static readonly System.Reflection.FieldInfo? CurrentValue = AccessTools.Field(typeof(ValuableObject), "dollarValueCurrent");
     private static readonly System.Reflection.FieldInfo? DestroyedVehicle = AccessTools.Field(typeof(ItemVehicle), "isFullyDestroyed");
 
@@ -159,7 +169,7 @@ internal static class SceneItems
     internal static Transform? GetCartVolume(PhysGrabCart cart) =>
         CartVolume?.GetValue(cart) is Transform volume && volume ? volume : null;
 
-    private static bool IsInPhysicalCart(PhysGrabObject obj) =>
+    internal static bool IsInPhysicalCart(PhysGrabObject obj) =>
         Object.FindObjectsByType<PhysGrabCart>(FindObjectsSortMode.None).Any(cart => ObjectsIn(cart).Contains(obj));
 
     private static string? VehicleBlockReason(PhysGrabObject obj)
@@ -223,27 +233,9 @@ internal static class SceneItems
     private static string? CartCargoBlockReason(PhysGrabObject item) => !CanSyncMove(item)
         ? "sceneVehicleCargoBlocked" : MoveBlockReason(item, asCargo: true);
 
-    internal static bool CanRestoreValue(PhysGrabObject obj) =>
-        obj && obj.TryGetComponent<ValuableObject>(out var valuable)
-        && OriginalValue?.GetValue(valuable) is float original && CurrentValue?.GetValue(valuable) is float current
-        && current < original && obj.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector) && detector.isValuable;
-
     internal static int? ReadValue(PhysGrabObject obj) =>
         obj && obj.TryGetComponent<ValuableObject>(out var valuable) && CurrentValue?.GetValue(valuable) is float value
             ? Mathf.RoundToInt(value) : null;
-
-    internal static string? TryRestoreValue(PhysGrabObject obj)
-    {
-        if (!CanMoveItems)
-            return "sceneItemMoveUnavailable";
-        if (MoveBlockReason(obj) is { } reason)
-            return reason;
-        Physics.SyncTransforms();
-        if (IsInPhysicalCart(obj))
-            return "sceneItemInCart";
-        return CanRestoreValue(obj) && obj.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector)
-            && detector.Heal(1f, obj.transform.position) > 0f ? null : "sceneItemValueFull";
-    }
 
     internal static string? RechargeBlockReason(PhysGrabObject? obj, out ItemBattery? battery)
     {
@@ -266,67 +258,52 @@ internal static class SceneItems
     {
         if (RechargeBlockReason(obj, out var battery) is { } reason)
             return reason;
-        ItemUtilityRules.RefillBattery(battery!);
+        RefillBattery(battery!);
         return null;
     }
+
+    // 手动充电和无限电量共用原版同步入口。
+    internal static void RefillBattery(ItemBattery battery)
+    {
+        battery.batteryLife = 100f;
+        BatterySync.SetFull(battery, battery.batteryBars, false, false);
+    }
+
+    private static class BatterySync
+    {
+        internal static readonly Action<ItemBattery, int, bool, bool> SetFull =
+            AccessTools.MethodDelegate<Action<ItemBattery, int, bool, bool>>(
+                AccessTools.DeclaredMethod(typeof(ItemBattery), "BatteryFullPercentChange"));
+    }
+
+    internal static bool IsPitTrigger(Collider collider) => collider && collider.isTrigger
+        && (collider.GetComponentInParent<HurtCollider>() is { deathPit: true, isActiveAndEnabled: true }
+            || collider.GetComponentInParent<DeathPitForce>() is { isActiveAndEnabled: true });
 
     internal static bool CanMoveItems => CanRead && RoundControls.CanEdit &&
         (!SemiFunc.RunIsShop() || RoundControls.CanSetShopCurrency);
 
-    internal static string? DeleteEquipmentBlockReason(PhysGrabObject? obj)
-    {
-        if (!CanMoveItems || !StatsManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
-            return "sceneItemMoveUnavailable";
-        if (obj == null || obj.dead)
-            return "sceneItemGone";
-        if (MoveBlockReason(obj) is { } blocked)
-            return blocked;
-        if (GameManager.Multiplayer() && (!PunManager.instance
-            || !obj.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0))
-            return "sceneItemMoveUnavailable";
-        return obj.TryGetComponent<ItemAttributes>(out var attributes)
-            && Classify(obj, out _) == Kind.Equipment
-            && InstanceName?.GetValue(attributes) is string name && !string.IsNullOrEmpty(name)
-            && StatsManager.instance.item.ContainsKey(name) ? null : "sceneEquipmentNotRegistered";
-    }
-
-    // 同时移除场上实体和装备记录，避免下一关再次生成该装备。
-    internal static string? TryDeleteEquipment(PhysGrabObject obj)
-    {
-        if (DeleteEquipmentBlockReason(obj) is { } blocked)
-            return blocked;
-        Physics.SyncTransforms();
-        if (IsInPhysicalCart(obj))
-            return "sceneItemInCart";
-
-        var attributes = obj.GetComponent<ItemAttributes>();
-        string name = (string)InstanceName!.GetValue(attributes)!;
-        obj.DestroyPhysGrabObject();
-        StatsManager.instance.ItemRemove(name);
-        if (ItemManager.instance)
-            ItemManager.instance.spawnedItems.Remove(attributes);
-        if (GameManager.Multiplayer())
-            PunManager.instance.SyncAllDictionariesDelta();
-        return null;
-    }
-
-    // 传送前重新检查物品状态。传送带货推车时，先把车和可随车移动的货物一起纳入落点检查。
-    internal static string? TryMoveToHost(PhysGrabObject obj)
+    // 界面和执行入口共用基础条件。实际落点只在发起传送时搜索。
+    internal static string? MoveToHostBlockReason(PhysGrabObject obj)
     {
         if (!CanMoveItems)
             return "sceneItemMoveUnavailable";
         var host = SemiFunc.PlayerAvatarLocal();
         if (!host || PlayerRoster.GetLife(host) != PlayerLife.Alive)
             return "sceneItemMoveUnavailable";
+        return MoveBlockReason(obj) ?? (CanSyncMove(obj) ? null : "sceneItemMoveUnavailable");
+    }
+
+    // 传送带货推车时，把车和可随车移动的货物一起纳入落点检查。
+    internal static string? TryMoveToHost(PhysGrabObject obj)
+    {
         Physics.SyncTransforms();
-        if (MoveBlockReason(obj) is { } reason)
+        if (MoveToHostBlockReason(obj) is { } reason)
             return reason;
+        var host = SemiFunc.PlayerAvatarLocal();
         bool movingVehicle = Classify(obj, out _) == Kind.Vehicle;
         if (!movingVehicle && IsInPhysicalCart(obj))
             return "sceneItemInCart";
-        if (!CanSyncMove(obj))
-            return "sceneItemMoveUnavailable";
-
         if (MoveBounds(obj) is not { } objectBounds)
             return "sceneItemNoSpace";
         var movers = new List<(PhysGrabObject Item, Bounds Bounds)> { (obj, objectBounds) };
@@ -396,10 +373,11 @@ internal static class SceneItems
             {
                 item.rb.linearVelocity = Vector3.zero;
                 item.rb.angularVelocity = Vector3.zero;
-                SceneItemProtection.ProtectAfterMove(item);
+                ProtectAfterMove(item);
                 item.Teleport(position, facing);
             }
-            ItemUtilityRules.ForgetHover(obj.rb);
+            if (movingVehicle)
+                VehicleRules.ForgetHover(obj.rb);
             return true;
         }
 
@@ -411,15 +389,26 @@ internal static class SceneItems
             foreach (var collider in Physics.OverlapBox(center, shape.extents, Quaternion.identity,
                 Physics.AllLayers, QueryTriggerInteraction.Collide))
             {
-                if (ItemUtilityRules.IsPitTrigger(collider)
+                if (IsPitTrigger(collider)
                     || (!collider.isTrigger && (solidLayers & (1 << collider.gameObject.layer)) != 0
                         && !movingBodies.Contains(collider.attachedRigidbody)))
                     return true;
             }
             return lift > 0f && Physics.OverlapBox(center - drop, shape.extents + drop, Quaternion.identity,
-                Physics.AllLayers, QueryTriggerInteraction.Collide).Any(ItemUtilityRules.IsPitTrigger);
+                Physics.AllLayers, QueryTriggerInteraction.Collide).Any(IsPitTrigger);
         }
     }
+
+    // 传送只补足一秒原版保护，并记录同一时间窗供物品损坏补丁查询。
+    private static void ProtectAfterMove(PhysGrabObject obj)
+    {
+        if (NativeProtectionTime?.GetValue(obj) is float current && current < 1f)
+            obj.OverrideIndestructible(1f);
+        MovedItems.GetOrCreateValue(obj.gameObject).Until = Time.time + 1f;
+    }
+
+    internal static bool IsProtectedAfterMove(GameObject target) =>
+        MovedItems.TryGetValue(target, out var moved) && Time.time < moved.Until;
 
     internal static string PrefabName(PhysGrabObject obj)
     {

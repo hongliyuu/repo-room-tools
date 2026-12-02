@@ -145,7 +145,7 @@ internal sealed class RoomInventory
             point = hit.point + Vector3.up * 0.55f;
             return !Physics.CheckSphere(point, 0.2f, terrain, QueryTriggerInteraction.Ignore)
                 && !Physics.OverlapSphere(point, 0.2f, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                    .Any(ItemUtilityRules.IsPitTrigger);
+                    .Any(SceneItems.IsPitTrigger);
         }
     }
 }

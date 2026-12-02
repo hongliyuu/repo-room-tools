@@ -47,7 +47,7 @@ internal sealed class TeammateCarryPage : VisualElement
 
         var general = Section("carryLocalSettings");
         bool carryInitialized = Harmony.HasAnyPatches(CarryFriendId);
-        var toggle = MakeCheckbox(text["carryEnable"], value =>
+        var toggle = MakeSwitch(text["carryEnable"], value =>
         {
             if (value || RoomControls.CurrentRoom == null)
                 enabled.Value = value;
@@ -91,7 +91,7 @@ internal sealed class TeammateCarryPage : VisualElement
         void Refresh()
         {
             bool canEditRules = CanEditRules();
-            SetCheckboxValue(toggle, enabled.Value);
+            SetSwitchValue(toggle, enabled.Value);
             bool canToggle = !enabled.Value || RoomControls.CurrentRoom == null;
             SetControlEnabled(toggle, canToggle);
             enableHint.text = text[enabled.Value && !carryInitialized ? "carryRestartRequired"

@@ -7,6 +7,41 @@ namespace RoomTools.UI.Controls.Fields;
 
 internal static class SliderFields
 {
+    // 设置行共用滑条和右侧读数，空间不足时整组控件换行。
+    internal static (SliderInt Slider, Label Readout) AddSliderRow(VisualElement parent, string caption,
+        int initialValue, int minimum, int maximum, Func<int, string> format, Action<int> changed, bool first = false)
+    {
+        var row = MakeControlRow(parent, caption, first);
+        var (slider, readout) = AddSliderWithReadout(row, initialValue, minimum, maximum, format, changed, width: 224);
+        readout.style.unityTextAlign = TextAnchor.MiddleRight;
+        return (slider, readout);
+    }
+
+    // 紧凑行和设置行共用滑条读数，固定读数空间以免位数变化时滑条跳动。
+    internal static (SliderInt Slider, Label Readout) AddSliderWithReadout(VisualElement parent,
+        int initialValue, int minimum, int maximum, Func<int, string> format, Action<int> changed, int width)
+    {
+        var controls = MakeActionRow();
+        controls.style.flexWrap = Wrap.NoWrap;
+        controls.style.width = width;
+        controls.style.minWidth = 0;
+        controls.style.maxWidth = Length.Percent(100);
+        parent.Add(controls);
+        var slider = MakeNumberControl(string.Empty, initialValue, minimum, maximum, changed);
+        slider.style.flexGrow = 1;
+        slider.style.minWidth = 0;
+        slider.style.marginTop = 0;
+        slider.labelElement.style.display = DisplayStyle.None;
+        controls.Add(slider);
+        var readout = MakeLabel(format(slider.value), BodyText, Ink);
+        readout.style.minWidth = 70;
+        readout.style.marginLeft = 8;
+        readout.style.unityTextAlign = TextAnchor.MiddleLeft;
+        controls.Add(readout);
+        slider.RegisterValueChangedCallback(change => readout.text = format(change.newValue));
+        return (slider, readout);
+    }
+
     internal static void SetSliderReadout(SliderInt slider, Label label, int? value, Func<int, string> format)
     {
         if (slider.enabledInHierarchy

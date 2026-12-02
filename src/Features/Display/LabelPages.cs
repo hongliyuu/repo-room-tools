@@ -17,7 +17,7 @@ internal static class LabelPages
     internal static ScrollView Build(UiText text, LabelSettings settings, ShortcutCapture shortcutCapture, bool scanning)
     {
         const int headerRowHeight = 36;
-        int singleRowWidth = text.IsChinese ? 460 : 560;
+        int singleRowWidth = text.IsChinese ? 478 : 578;
         int optionsRowWidth = text.IsChinese ? 360 : 390;
         var mode = scanning ? settings.Scan : settings.Always;
         var page = MakeScrollView(page: true);
@@ -30,7 +30,7 @@ internal static class LabelPages
         header.style.height = headerRowHeight;
         header.style.flexShrink = 0;
         controls.Add(header);
-        var enabled = AddCheckbox(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
+        var enabled = AddSwitch(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         enabled.style.height = headerRowHeight;
         VisualElement? options = null;
         if (scanning)
@@ -90,9 +90,9 @@ internal static class LabelPages
         categories.Add(MakeHeading(text["labelsTargets"]));
         var filters = MakeActionRow();
         categories.Add(filters);
-        var hideTruck = AddCheckbox(filters, text["labelsHideTruckItems"], mode.HideTruckItems);
+        var hideTruck = AddSwitch(filters, text["labelsHideTruckItems"], mode.HideTruckItems);
         hideTruck.style.marginRight = 12;
-        AddCheckbox(filters, text["labelsHideCartItems"], mode.HideCartItems);
+        AddSwitch(filters, text["labelsHideCartItems"], mode.HideCartItems);
         var palette = new LabelColorPalette(text);
         for (int index = 0; index < mode.Categories.Length; index++)
             AddCategory(categories, text, mode.Categories[index], (LabelSettings.Kind)index, palette, first: index == 0);
@@ -102,10 +102,10 @@ internal static class LabelPages
     private static void AddCategory(VisualElement parent, UiText text, LabelSettings.Category category,
         LabelSettings.Kind kind, LabelColorPalette palette, bool first)
     {
-        int categoryWidth = text.IsChinese ? 68 : 120;
-        int toggleWidth = categoryWidth + (text.IsChinese ? 87 : 106);
-        int distanceOptionWidth = text.IsChinese ? 84 : 108;
-        int extraOptionWidth = text.IsChinese ? 61 : 72;
+        int categoryWidth = SwitchTrackWidth + (text.IsChinese ? 52 : 104);
+        int toggleWidth = categoryWidth + SwitchTrackWidth + (text.IsChinese ? 71 : 90);
+        int distanceOptionWidth = SwitchTrackWidth + (text.IsChinese ? 68 : 92);
+        int extraOptionWidth = SwitchTrackWidth + (text.IsChinese ? 45 : 56);
         int detailsWidth = distanceOptionWidth + 2 * extraOptionWidth;
         const int rangeWidth = 140;
         const int colorWidth = 194;
@@ -135,12 +135,12 @@ internal static class LabelPages
         toggles.style.height = lineHeight;
         toggles.style.flexShrink = 0;
         row.Add(toggles);
-        var enabled = AddCheckbox(toggles, text[category.Caption], category.Enabled);
+        var enabled = AddSwitch(toggles, text[category.Caption], category.Enabled);
         enabled.style.width = categoryWidth;
         enabled.style.marginRight = 0;
         enabled.style.flexShrink = 0;
         enabled.style.minWidth = 0;
-        var walls = AddCheckbox(toggles, text["labelsThroughWalls"], category.ThroughWalls);
+        var walls = AddSwitch(toggles, text["labelsThroughWalls"], category.ThroughWalls);
         walls.style.minWidth = 0;
         walls.style.marginRight = 0;
         var details = MakeActionRow();
@@ -160,13 +160,11 @@ internal static class LabelPages
                 LabelSettings.Detail.Battery => "itemBattery",
                 _ => "labelsDistance"
             };
-            var option = AddCheckbox(details, text[caption], setting);
+            var option = AddSwitch(details, text[caption], setting);
             option.style.width = field == LabelSettings.Detail.Distance ? distanceOptionWidth : extraOptionWidth;
             option.style.marginRight = 0;
             option.style.paddingLeft = option.style.paddingRight = 0;
             option.style.flexShrink = 0;
-            if (option.Q<Label>(className: Toggle.textUssClassName) is { } label)
-                label.style.whiteSpace = WhiteSpace.NoWrap;
             if (kind == LabelSettings.Kind.Enemy && field == LabelSettings.Detail.Health)
                 option.tooltip = text["labelsEnemyHealthHint"];
         }
@@ -272,10 +270,10 @@ internal static class LabelPages
         }
     }
 
-    private static Toggle AddCheckbox(VisualElement parent, string caption, ConfigEntry<bool> setting)
+    private static Toggle AddSwitch(VisualElement parent, string caption, ConfigEntry<bool> setting)
     {
-        var toggle = MakeCheckbox(caption, value => setting.Value = value);
-        SetCheckboxValue(toggle, setting.Value);
+        var toggle = MakeSwitch(caption, value => setting.Value = value);
+        SetSwitchValue(toggle, setting.Value);
         toggle.style.marginRight = 10;
         parent.Add(toggle);
         return toggle;

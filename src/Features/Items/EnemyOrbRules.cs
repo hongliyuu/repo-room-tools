@@ -6,10 +6,11 @@ using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using RoomTools.Game;
 using Photon.Pun;
 using UnityEngine;
 
-namespace RoomTools.Game;
+namespace RoomTools.Features.Items;
 
 internal sealed class EnemyOrbRules
 {
@@ -30,6 +31,7 @@ internal sealed class EnemyOrbRules
         RemoveDropCap = config.Bind("Items", "RemoveEnemyOrbDropCap", false, "Remove each enemy's orb drop limit.");
     }
 
+    // 合并与解除掉落上限使用不同补丁，安装结果分别用于对应开关。
     internal void Install(Harmony harmony, ManualLogSource logger)
     {
         mergeInstalled = CurrentValue?.FieldType == typeof(float) && Committed?.FieldType == typeof(bool)

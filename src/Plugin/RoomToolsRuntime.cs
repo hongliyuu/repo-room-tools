@@ -4,8 +4,10 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Realtime;
 using RoomTools.Features.Display;
+using RoomTools.Features.Items;
 using RoomTools.Features.Players;
 using RoomTools.Features.Saves;
+using RoomTools.Features.Vehicles;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Menu;
@@ -27,7 +29,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private RoomAdmins roomAdmins = null!;
     private RunCheckpoints checkpoints = null!;
     private ManualExtraction manualExtraction = null!;
-    private ItemUtilityRules itemUtility = null!;
+    private VehicleRules vehicleRules = null!;
     private CartCargoScaling cartCargoScaling = null!;
     private ShopDrawRules shopDrawRules = null!;
     private LabelSettings labelSettings = null!;
@@ -71,7 +73,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         var enemySpawnMultiplier = ConfigureEnemies();
         var voiceSetting = ConfigurePlayers(activity);
         var shopStockPercentage = ConfigureRound(activity);
-        var (itemProtection, orbRules) = ConfigureItems();
+        var (itemProtection, orbRules, battery, station) = ConfigureItems();
+        ConfigureVehicles();
         ConfigureSaves(activity);
         // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config);
@@ -82,8 +85,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
         menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
         menu.AddEnemies(enemySpawnMultiplier);
-        menu.AddItems(itemProtection, orbRules, itemUtility);
-        menu.AddVehicles(itemProtection, itemUtility, cartCargoScaling);
+        menu.AddItems(itemProtection, orbRules, battery, station);
+        menu.AddVehicles(vehicleRules, battery, cartCargoScaling);
         menu.AddAppearance(thirdPerson);
         menu.AddLabels();
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
@@ -186,22 +189,27 @@ internal sealed class RoomToolsRuntime : IDisposable
         return shopStockPercentage;
     }
 
-    private (SceneItemProtection Protection, EnemyOrbRules Orbs) ConfigureItems()
+    // 配置在房间同步启动前全部绑定，各功能独立安装和卸载补丁。
+    private (SceneItemProtection Protection, EnemyOrbRules Orbs, BatteryRules Battery, ChargingStationRules Station) ConfigureItems()
     {
         var sceneItemProtection = new SceneItemProtection(config);
-        lifetime.Install("item-protection", sceneItemProtection.Install, () => SceneItemProtection.Instance = null);
+        lifetime.Install("item-protection", sceneItemProtection.Install, sceneItemProtection.Uninstall);
         var enemyOrbRules = new EnemyOrbRules(config);
         lifetime.Install("orbs", harmony => enemyOrbRules.Install(harmony, logger), enemyOrbRules.Uninstall);
-        itemUtility = new ItemUtilityRules(config);
+        var battery = new BatteryRules(config);
+        lifetime.Install("battery", battery.Install, battery.Uninstall);
+        var station = new ChargingStationRules(config);
+        lifetime.Install("charging-station", station.Install, station.Uninstall);
+        return (sceneItemProtection, enemyOrbRules, battery, station);
+    }
+
+    // 载具在自身补丁组安装驾驶输入，购物车缩放使用单独的装卸周期。
+    private void ConfigureVehicles()
+    {
+        vehicleRules = new VehicleRules(config);
         cartCargoScaling = new CartCargoScaling(config, logger);
         lifetime.Install("cart-scale", cartCargoScaling.Install, cartCargoScaling.Uninstall);
-        lifetime.Install("item-utility", itemUtility.Install, () =>
-        {
-            itemUtility.LiftInput.Dispose();
-            ItemUtilityRules.Instance = null;
-        });
-
-        return (sceneItemProtection, enemyOrbRules);
+        lifetime.Install("vehicles", vehicleRules.Install, vehicleRules.Uninstall);
     }
 
     private void ConfigureSaves(RoomActivity activity)
@@ -314,7 +322,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         NativePlayerListLayout.Instance?.Refresh(page);
         // 先确认菜单或加载看板是否接管输入，再处理飞行、载具升降等对局快捷键。
         var (gameplay, acceptsGameplayInput) = menu.UpdateInput(page, refreshRoom);
-        itemUtility.LiftInput.Read(Application.isFocused && acceptsGameplayInput);
+        vehicleRules.LiftInput.Read(Application.isFocused && acceptsGameplayInput);
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
@@ -347,7 +355,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     // 退出旧场景时清理关联的飞行、载具、复活和名单状态，下一帧重新检查房间。
     internal void ResetScene()
     {
-        itemUtility.LiftInput.Reset();
+        vehicleRules.LiftInput.Reset();
         EnemyControls.ResetProtection();
         EnemyControls.ResetFreezes();
         EnemyControls.ResetMenuKills();

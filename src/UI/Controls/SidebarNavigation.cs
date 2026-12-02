@@ -151,7 +151,7 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
         button.style.backgroundColor = active ? AccentBackground : hovered ? SidebarBackground : Surface;
         var border = compact ? Color.clear : Divider;
         if (active)
-            border = Color.Lerp(Divider, Accent, 0.45f);
+            border = SelectionOutline;
         if (focused)
             border = Accent;
         SetOutlineColor(button, border);

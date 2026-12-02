@@ -59,7 +59,7 @@ internal sealed class UpgradesPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(MakePageTitle(text["upgrades"]));
-        sharing = MakeCheckbox(text["upgradeShareItem"], _ =>
+        sharing = MakeSwitch(text["upgradeShareItem"], _ =>
         {
             sharingEdited = sharing!.value != upgrades.Shared;
             RefreshControls();
@@ -179,8 +179,7 @@ internal sealed class UpgradesPage : VisualElement
         if (reset)
             ClearDraft();
         if (!sharingEdited)
-            SetCheckboxValue(sharing, localRules ? upgrades.Shared : hostRules?[0] == 1);
-        sharing.showMixedValue = !rulesKnown;
+            SetSwitchValue(sharing, localRules ? upgrades.Shared : hostRules == null ? null : hostRules[0] == 1);
 
         for (int i = 0; i < rows.Length; i++)
         {

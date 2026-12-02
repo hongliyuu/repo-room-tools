@@ -129,7 +129,7 @@ internal sealed class RoomPage : VisualElement
         midRunNotice.style.whiteSpace = WhiteSpace.Normal;
         midRunNotice.style.marginBottom = 7;
         rules.Add(midRunNotice);
-        lateJoiningToggle = MakeCheckbox(text["midRunEnable"], enabled =>
+        lateJoiningToggle = MakeSwitch(text["midRunEnable"], enabled =>
         {
             if (room is { } current)
                 lateJoining.SetEnabled(current, enabled);
@@ -176,7 +176,7 @@ internal sealed class RoomPage : VisualElement
         capacityCard.Add(capacityFeedback);
         SetFeedback(capacityFeedback, string.Empty);
 
-        roomNamePrefix = MakeCheckbox(text["midRunShowRoomNamePrefix"],
+        roomNamePrefix = MakeSwitch(text["midRunShowRoomNamePrefix"],
             enabled =>
             {
                 if (!RoomStateSync.IsGuest)
@@ -186,8 +186,8 @@ internal sealed class RoomPage : VisualElement
         capacityCard.Add(roomNamePrefix);
 
         var display = AddJoinSection("roomInGameDisplay");
-        var roomStatusDisplay = MakeCheckbox(text["roomHudToggle"], setRoomStatusDisplay);
-        SetCheckboxValue(roomStatusDisplay, showRoomStatus);
+        var roomStatusDisplay = MakeSwitch(text["roomHudToggle"], setRoomStatusDisplay);
+        SetSwitchValue(roomStatusDisplay, showRoomStatus);
         display.Add(roomStatusDisplay);
 
         var shortcutHint = MakeLabel(string.Empty, SmallText, Muted);
@@ -200,13 +200,13 @@ internal sealed class RoomPage : VisualElement
         rosterRow.style.borderTopWidth = 1;
         rosterRow.style.borderTopColor = Divider;
         rosterRow.style.marginTop = 6;
-        var rosterToggle = MakeCheckbox(text["roomRosterEnabled"], enabled =>
+        var rosterToggle = MakeSwitch(text["roomRosterEnabled"], enabled =>
         {
             rosterEnabled.Value = enabled;
             shortcutCapture.Reset();
             SetControlEnabled(shortcutButton, enabled);
         });
-        SetCheckboxValue(rosterToggle, rosterEnabled.Value);
+        SetSwitchValue(rosterToggle, rosterEnabled.Value);
         SetControlEnabled(shortcutButton, rosterEnabled.Value);
         rosterRow.Add(rosterToggle);
         rosterRow.Add(shortcutButton);
@@ -231,15 +231,15 @@ internal sealed class RoomPage : VisualElement
 
         (LateJoining.Stage, Toggle) AddStage(LateJoining.Stage stage, string key)
         {
-            var checkbox = MakeCheckbox(text[key], enabled =>
+            var toggle = MakeSwitch(text[key], enabled =>
             {
                 if (room is { } current)
                     lateJoining.SetStage(current, stage, enabled);
                 Refresh(RoomControls.CurrentRoom);
             });
-            checkbox.style.marginRight = 16;
-            stages.Add(checkbox);
-            return (stage, checkbox);
+            toggle.style.marginRight = 16;
+            stages.Add(toggle);
+            return (stage, toggle);
         }
 
         void AddOverviewCaption(VisualElement parent, string key)
@@ -344,8 +344,8 @@ internal sealed class RoomPage : VisualElement
     {
         bool canConfigure = LateJoining.IsSupported && LateJoining.CanConfigure(current);
         SetControlEnabled(lateJoiningToggle, canConfigure);
-        SetCheckboxValue(lateJoiningToggle, lateJoining.DisplayEnabled);
-        SetCheckboxValue(roomNamePrefix, RoomStateSync.Read(lateJoining.PrefixPublicRoomName));
+        SetSwitchValue(lateJoiningToggle, lateJoining.DisplayEnabled);
+        SetSwitchValue(roomNamePrefix, RoomStateSync.Read(lateJoining.PrefixPublicRoomName));
         SetControlEnabled(roomNamePrefix, !RoomStateSync.IsGuest);
         foreach (var (stage, check) in stageChecks)
         {
@@ -353,7 +353,7 @@ internal sealed class RoomPage : VisualElement
             SetControlEnabled(check, canConfigure && available);
             if (stage == LateJoining.Stage.Level)
                 check.tooltip = text[available ? "midRunLevelHint" : "midRunUnsupported"];
-            SetCheckboxValue(check, lateJoining.DisplayAllows(stage));
+            SetSwitchValue(check, lateJoining.DisplayAllows(stage));
         }
         midRunNotice.text = text[(current == null ? null : lateJoining.ClosedReason(current)) ?? (current == null ? "noHostedRoom"
             : current != RoomControls.HostRoom ? (RoomStateSync.HasHostSettings ? "midRunHostOnly" : "roomSettingsPending")

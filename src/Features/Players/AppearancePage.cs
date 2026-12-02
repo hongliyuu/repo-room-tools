@@ -27,7 +27,7 @@ internal sealed class AppearancePage : VisualElement
         var controls = MakeActionRow();
         controls.style.justifyContent = Justify.SpaceBetween;
         card.Add(controls);
-        var toggle = MakeCheckbox(text["thirdPerson"], enabled =>
+        var toggle = MakeSwitch(text["thirdPerson"], enabled =>
         {
             if (view.Available)
                 view.Enabled.Value = enabled;
@@ -72,7 +72,7 @@ internal sealed class AppearancePage : VisualElement
         SetControlEnabled(shortcut, view.Available);
         RegisterCallback<AttachToPanelEvent>(_ =>
         {
-            SetCheckboxValue(toggle, view.Enabled.Value);
+            SetSwitchValue(toggle, view.Enabled.Value);
             SetSliderReadout(slider, readout, view.Distance.Value, FormatDistance);
         });
     }

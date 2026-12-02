@@ -174,7 +174,7 @@ internal sealed class ShopPage : ScrollView
         drawQuantityValue.style.unityTextAlign = TextAnchor.MiddleRight;
         quantityRow.Add(drawQuantityValue);
         drawQuantity.RegisterValueChangedCallback(change => drawQuantityValue.text = change.newValue.ToString());
-        unlimitedDraws = MakeCheckbox(text["shopDrawUnlimited"], value =>
+        unlimitedDraws = MakeSwitch(text["shopDrawUnlimited"], value =>
         {
             if (drawRules.CanConfigure)
                 drawRules.Unlimited.Value = value;
@@ -237,7 +237,7 @@ internal sealed class ShopPage : ScrollView
         var quantity = RoomStateSync.Read(drawRules.Quantity);
         var token = RoomStateSync.Read(drawRules.Token);
         bool free = roomFree ?? drawRules.UnlimitedForLocal;
-        SetCheckboxValue(unlimitedDraws, roomFree ?? (free ? true : (bool?)null));
+        SetSwitchValue(unlimitedDraws, roomFree ?? (free ? true : (bool?)null));
         SetControlEnabled(unlimitedDraws, canConfigure);
         drawCurrency.SetValueWithoutNotify(payment is { } currency && (uint)currency < drawCurrency.choices.Count
             ? drawCurrency.choices[(int)currency] : "—");

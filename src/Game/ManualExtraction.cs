@@ -300,7 +300,7 @@ internal sealed class ManualExtraction
                 if (Physics.CheckBox(center, clearance, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                     || OverlapsExtraction(center, clearance)
                     || Physics.OverlapBox(center, clearance, Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(ItemUtilityRules.IsPitTrigger))
+                        .Any(SceneItems.IsPitTrigger))
                     continue;
 
                 var standingProbe = floor.point + approach.Direction * (margin + 0.45f);
@@ -315,7 +315,7 @@ internal sealed class ManualExtraction
                 var lower = feet + Vector3.up * 0.35f;
                 if (Physics.CheckCapsule(lower, upper, 0.32f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                     || Physics.OverlapCapsule(lower, upper, 0.32f, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(ItemUtilityRules.IsPitTrigger)
+                        .Any(SceneItems.IsPitTrigger)
                     || Physics.Linecast(upper, center, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                     continue;
 

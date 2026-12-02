@@ -48,6 +48,7 @@ repo-room-tools/
 
 - 页面和功能交互放在对应的 `Features` 模块。搜索框、分类下拉、按钮状态、行高和窄窗规则等需要跨页一致的部分，由 `UI` 提供。物品、载具和怪物页面各自负责列表字段和操作。
 - 通过 C# 实现共用的按钮、页签和胶囊开关样式。在「设置 → 界面」的主题色系下拉框中切换浅蓝、青绿和雾紫，默认浅蓝。色系使用同一套控件尺寸与布局，样式随 `RoomTools.dll` 一起编译。
+- `PageTabs` 管理子页装卸，与生成页的类别切换、组件预览共用 `TabStrip`。`ToggleFields` 提供开、关及同步未知三种胶囊外观。应用按钮、写入配置和权限判断由功能页和业务入口负责。
 - 样式参考工作区的 `D:\WorkSpace\repo\unity-ui-toolkit-design-system-main`。从 `Assets/DesignSystem/Resources/UI/Styles/DesignSystem/` 查看配色、尺寸及交互状态。 [上游设计系统](https://github.com/sinanata/unity-ui-toolkit-design-system)
 - `Controls/SidebarNavigation.cs` 管理左侧导航的选中态和紧凑模式。导航图标取自上游 MIT 图标集，转换为 PNG 后与许可证一起放在本仓库的 `assets/menu-icons/`，编译时嵌入 `RoomTools.dll`。
 - 菜单按功能登记页面和刷新操作。列表在对应页面显示时更新。房间同步、自动复活和存档检查点各自按照游戏条件运行。样板前先验证菜单的打开、切页、切语言和热重载。
@@ -65,7 +66,7 @@ repo-room-tools/
 - 在「场上物品」样板中验证原版菜单的输入焦点、中文输入、窗口拖动和调整大小。切关、关闭面板和热重载后核对输入是否正确恢复。 [Unity 运行时输入](https://docs.unity.com/en-us/engine/6000.3/manual/uitoolkits/uielements/uie-support-for-runtime-ui/uie-render-runtime-ui/uie-runtime-event-system)
 - 标题栏移动窗口，角落调整宽高，切页保留位置与尺寸。一级菜单在左侧，子标签在右侧顶部。玩家名单独立滚动，操作区在宽窗位于右侧，在窄窗移至上方。 [界面评审稿](DESIGN.md)
 - 存档使用 Unity `ListView` 提供固定行高、滚动和行复用。表格按存档、关卡、保存日期和备份数量分列。 [Carbon 数据表](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines)
-- 界面读取当前状态并提交操作。当前提供简中和英文，支持跟随游戏语言。新版 UI 基础阶段将语言选项、词表和字体回退集中管理，再用「场上物品」样板验证长文本布局。日志保存事件与参数，打开时按当前语言显示。 [多语言扩展计划](OPTIMIZATION.md#多语言扩展)
+- 界面读取当前状态并提交操作。当前提供简中和英文，支持跟随游戏语言。物品页改版后，集中管理语言选项、词表和字体回退，并在物品页验证长文本布局。日志保存事件与参数，打开时按当前语言显示。 [多语言扩展计划](OPTIMIZATION.md#多语言扩展)
 
 ## 功能组织与数据
 

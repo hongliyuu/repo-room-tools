@@ -104,8 +104,8 @@ internal sealed class SettingsPage : VisualElement
         input.Add(hint);
 
         var voice = AddSection("playerVoiceGroup");
-        var musicModeToggle = MakeCheckbox(text["microphoneMusicMode"], enabled => microphoneMusicMode.Value = enabled);
-        SetCheckboxValue(musicModeToggle, microphoneMusicMode.Value);
+        var musicModeToggle = MakeSwitch(text["microphoneMusicMode"], enabled => microphoneMusicMode.Value = enabled);
+        SetSwitchValue(musicModeToggle, microphoneMusicMode.Value);
         voice.Add(musicModeToggle);
         var musicModeScope = MakeLabel(text["microphoneMusicModeScope"], SmallText, Muted);
         musicModeScope.style.whiteSpace = WhiteSpace.Normal;

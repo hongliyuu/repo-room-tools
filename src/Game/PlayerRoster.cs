@@ -318,7 +318,7 @@ internal static class PlayerRoster
         int solidLayers = Physics.DefaultRaycastLayers;
         foreach (var collider in Physics.OverlapCapsule(lower, upper, 0.3f, Physics.AllLayers, QueryTriggerInteraction.Collide))
         {
-            if (ItemUtilityRules.IsPitTrigger(collider)
+            if (SceneItems.IsPitTrigger(collider)
                 || (!collider.isTrigger && (solidLayers & (1 << collider.gameObject.layer)) != 0
                     && collider.GetComponentInParent<PlayerAvatar>() != mover
                     && (!localBody || collider.attachedRigidbody != localBody)))

@@ -3,18 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
-using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
-using RoomTools.Features.Players;
+using RoomTools.Game;
 using UnityEngine;
 
-namespace RoomTools.Game;
+namespace RoomTools.Features.Vehicles;
 
-internal sealed class ItemUtilityRules
+internal sealed class VehicleRules
 {
-    internal const int MinimumHealingPerSecond = 1;
-    internal const int MaximumHealingPerSecond = 100;
     internal const int MaximumCargoRangeMultiplier = 30;
     private const float LandingProbeDepth = 6f;
     private const float LandingProbeLift = 0.35f;
@@ -35,38 +32,21 @@ internal sealed class ItemUtilityRules
     private const float HoverHeightGain = 9f;
     private const float DeepGroundCheckDrop = 1.5f;
     private static readonly int TerrainLayer = LayerMask.NameToLayer("Default");
-    private static readonly Action<ItemBattery, int, bool, bool> SyncBattery =
-        AccessTools.MethodDelegate<Action<ItemBattery, int, bool, bool>>(
-            AccessTools.DeclaredMethod(typeof(ItemBattery), "BatteryFullPercentChange"));
     private readonly RaycastHit[] landingHits = new RaycastHit[24];
     private readonly Collider[] landingOverlaps = new Collider[24];
     private readonly ConditionalWeakTable<Rigidbody, HoverState> hoverStates = new();
     internal VehicleLiftInput LiftInput { get; }
-    private ChargingStation? healingStation;
-    private double nextHealingAt;
-
-    internal static ItemUtilityRules? Instance { private get; set; }
-    internal ConfigEntry<bool> Tools { get; }
-    internal ConfigEntry<bool> Weapons { get; }
-    internal ConfigEntry<bool> Drones { get; }
-    internal ConfigEntry<bool> Vehicles { get; }
+    private static VehicleRules? Instance { get; set; }
     internal ConfigEntry<bool> HoverCarts { get; }
     internal ConfigEntry<bool> HoverVehicles { get; }
     internal ConfigEntry<bool> DrivingLift { get; }
     internal ConfigEntry<int> CargoRangeMultiplier { get; }
     internal ConfigEntry<bool> LimitSize { get; }
     internal ConfigEntry<bool> UseOriginalCargoValueLimit { get; }
-    internal ConfigEntry<bool> FreeCharging { get; }
-    internal ConfigEntry<bool> StationHealing { get; }
-    internal ConfigEntry<int> HealingPerSecond { get; }
 
-    internal ItemUtilityRules(ConfigFile config)
+    internal VehicleRules(ConfigFile config)
     {
         LiftInput = new VehicleLiftInput(this);
-        Tools = config.Bind("Items", "UnlimitedToolBattery", false, "Keep tool batteries charged.");
-        Weapons = config.Bind("Items", "UnlimitedWeaponBattery", false, "Keep weapon batteries charged.");
-        Drones = config.Bind("Items", "UnlimitedDroneBattery", false, "Keep drone batteries charged.");
-        Vehicles = config.Bind("Vehicles", "UnlimitedBattery", false, "Keep vehicle batteries charged.");
         HoverCarts = config.Bind("Vehicles", "HoverCarts", false, "Keep hand carts hovering over gaps.");
         HoverVehicles = config.Bind("Vehicles", "HoverVehicles", false, "Keep driveable vehicles hovering over gaps.");
         DrivingLift = config.Bind("Vehicles", "DrivingLift", false, "Hold Space to rise and Ctrl to descend while driving.");
@@ -75,68 +55,16 @@ internal sealed class ItemUtilityRules
                 new AcceptableValueRange<int>(1, MaximumCargoRangeMultiplier)));
         LimitSize = config.Bind("Vehicles", "LimitCargoSize", true, "Use original cargo size checks.");
         UseOriginalCargoValueLimit = config.Bind("Vehicles", "UseOriginalCargoValueLimit", true, "Use the original cargo value limit.");
-        FreeCharging = config.Bind("ChargingStation", "FreeCharging", false, "Recharge items without spending station charge.");
-        StationHealing = config.Bind("ChargingStation", "HealPlayers", false, "Heal players in the charging area.");
-        HealingPerSecond = config.Bind("ChargingStation", "HealingPerSecond", 10,
-            new ConfigDescription("Health restored per second to each player in the charging area.",
-                new AcceptableValueRange<int>(MinimumHealingPerSecond, MaximumHealingPerSecond)));
     }
 
     internal bool Available => Instance == this;
     internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
-    private static ItemUtilityRules? HostRules => Instance != null && GameManager.instance
+    private static VehicleRules? HostRules => Instance != null && GameManager.instance
         && SemiFunc.IsMasterClientOrSingleplayer() ? Instance : null;
 
-    private void HealAtStation(ChargingStation station, Transform area)
-    {
-        if (station != ChargingStation.instance)
-            return;
-
-        if (!StationHealing.Value || !area || !RoundControls.CanEdit || SemiFunc.RunIsShop())
-        {
-            healingStation = null;
-            return;
-        }
-
-        double now = Time.timeAsDouble;
-        if (healingStation != station)
-        {
-            healingStation = station;
-            nextHealingAt = now + 1d;
-        }
-        if (now < nextHealingAt)
-            return;
-        nextHealingAt = now + 1d;
-
-        Vector3 size = area.lossyScale;
-        var bounds = new Bounds(Vector3.zero, new Vector3(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z)));
-        Quaternion inverse = Quaternion.Inverse(area.rotation);
-        Vector3 up = inverse * Vector3.up;
-        int rate = HealingPerSecond.Value;
-        foreach (var player in SemiFunc.PlayerGetAll())
-        {
-            if (!player)
-                continue;
-
-            // Test the player's body above their feet against the raised charging volume.
-            Vector3 feet = inverse * (player.transform.position - area.position);
-            bool inArea = bounds.Contains(feet)
-                || (bounds.IntersectRay(new Ray(feet, up), out float height) && height <= 1.2f);
-            if (!inArea || PlayerRoster.GetLife(player) != PlayerLife.Alive
-                || PlayerRoster.TryReadHealth(player) is not { } health || health.Current <= 0 || health.Current >= health.Max)
-                continue;
-
-            player.playerHealth.HealOther(Mathf.Min(rate, health.Max - health.Current), false);
-        }
-    }
-
+    // 安装悬浮和货舱补丁后再接收驾驶输入，卸载时配对解除订阅。
     internal void Install(Harmony harmony)
     {
-        harmony.PatchAll(typeof(Battery));
-        harmony.PatchAll(typeof(BatteryDrain));
-        harmony.PatchAll(typeof(RevolverBattery));
-        harmony.PatchAll(typeof(DuckBattery));
-        harmony.PatchAll(typeof(VehicleBattery));
         harmony.PatchAll(typeof(CartHover));
         harmony.PatchAll(typeof(VehicleHover));
         harmony.PatchAll(typeof(HoverGroundCheck));
@@ -148,9 +76,14 @@ internal sealed class ItemUtilityRules
         harmony.PatchAll(typeof(CargoIntake.KeepHatchOpen));
         harmony.PatchAll(typeof(CargoCompletion));
         harmony.PatchAll(typeof(CargoFull));
-        harmony.PatchAll(typeof(Station));
         LiftInput.Install();
         Instance = this;
+    }
+
+    internal void Uninstall()
+    {
+        LiftInput.Dispose();
+        Instance = null;
     }
 
     private sealed class HoverState
@@ -366,9 +299,9 @@ internal sealed class ItemUtilityRules
             Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Collide);
         if (count == landingOverlaps.Length)
             return Physics.OverlapBox(hullCenter, midline, Quaternion.identity,
-                Physics.AllLayers, QueryTriggerInteraction.Collide).Any(IsPitTrigger);
+                Physics.AllLayers, QueryTriggerInteraction.Collide).Any(SceneItems.IsPitTrigger);
         for (int index = 0; index < count; index++)
-            if (IsPitTrigger(landingOverlaps[index]))
+            if (SceneItems.IsPitTrigger(landingOverlaps[index]))
                 return true;
         return false;
     }
@@ -452,7 +385,7 @@ internal sealed class ItemUtilityRules
             var collider = hit.collider;
             if (collider.isTrigger)
             {
-                if (IsPitTrigger(collider))
+                if (SceneItems.IsPitTrigger(collider))
                     pitDistance = Mathf.Min(pitDistance, hit.distance);
             }
             else if (collider.gameObject.layer == TerrainLayer && !hit.rigidbody
@@ -472,10 +405,6 @@ internal sealed class ItemUtilityRules
         }
         return (float.IsPositiveInfinity(pitDistance) ? Landing.Gap : Landing.Pit, float.NaN);
     }
-
-    internal static bool IsPitTrigger(Collider collider) => collider && collider.isTrigger
-        && (collider.GetComponentInParent<HurtCollider>() is { deathPit: true, isActiveAndEnabled: true }
-            || collider.GetComponentInParent<DeathPitForce>() is { isActiveAndEnabled: true });
 
     private bool IsHovering(Rigidbody body) =>
         body && !body.isKinematic && hoverStates.TryGetValue(body, out var state) && state.Suspended;
@@ -563,126 +492,6 @@ internal sealed class ItemUtilityRules
         body.AddTorque(new Vector3(-queuedTorque.x, 0f, -queuedTorque.z), ForceMode.Force);
         var leveling = Vector3.Cross(body.rotation * Vector3.up, Vector3.up) * HoverLevelSpeed;
         body.angularVelocity = leveling + Vector3.up * body.angularVelocity.y;
-    }
-
-    private static bool UnlimitedBattery(ItemBattery battery, ItemAttributes attributes)
-    {
-        var rules = HostRules;
-        if (rules == null)
-            return false;
-        if (battery.TryGetComponent<ItemRubberDuck>(out _))
-            return rules.Weapons.Value;
-        if (!attributes || !attributes.item)
-            return false;
-
-        return attributes.item.itemType switch
-        {
-            SemiFunc.itemType.drone => rules.Drones.Value,
-            SemiFunc.itemType.gun or SemiFunc.itemType.melee or SemiFunc.itemType.launcher => rules.Weapons.Value,
-            SemiFunc.itemType.vehicle or SemiFunc.itemType.pocket_cart or SemiFunc.itemType.cart => rules.Vehicles.Value,
-            SemiFunc.itemType.tool or SemiFunc.itemType.tracker or SemiFunc.itemType.orb => rules.Tools.Value,
-            _ => false
-        };
-    }
-
-    internal static void RefillBattery(ItemBattery battery)
-    {
-        battery.batteryLife = 100f;
-        SyncBattery(battery, battery.batteryBars, false, false);
-    }
-
-    [HarmonyPatch]
-    private static class Battery
-    {
-        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
-        {
-            yield return AccessTools.DeclaredMethod(typeof(ItemBattery), "Update");
-            yield return AccessTools.DeclaredMethod(typeof(ItemBattery), "BatteryStateUpdate");
-        }
-
-        private static void Prefix(ItemBattery __instance, ItemAttributes ___itemAttributes, int ___batteryLifeInt)
-        {
-            if ((__instance.batteryLife < 100f || ___batteryLifeInt != __instance.batteryBars)
-                && LevelGenerator.Instance && LevelGenerator.Instance.Generated && UnlimitedBattery(__instance, ___itemAttributes))
-                RefillBattery(__instance);
-        }
-    }
-
-    [HarmonyPatch]
-    private static class BatteryDrain
-    {
-        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
-        {
-            yield return AccessTools.DeclaredMethod(typeof(ItemBattery), "DrainContinuous");
-            yield return AccessTools.DeclaredMethod(typeof(ItemBattery), nameof(ItemBattery.RemoveFullBar));
-        }
-
-        private static bool Prefix(ItemBattery __instance, ItemAttributes ___itemAttributes) =>
-            !UnlimitedBattery(__instance, ___itemAttributes);
-    }
-
-    [HarmonyPatch(typeof(ItemRubberDuck), "Quack")]
-    private static class DuckBattery
-    {
-        private static void Prefix(ItemBattery ___itemBattery, out bool __state)
-        {
-            __state = false;
-            if (!___itemBattery || HostRules?.Weapons.Value != true)
-                return;
-
-            __state = true;
-            if (___itemBattery.batteryLife < 100f)
-                RefillBattery(___itemBattery);
-        }
-
-        private static void Postfix(ItemBattery ___itemBattery, bool __state)
-        {
-            // Quack subtracts directly from batteryLife instead of calling ItemBattery's drain methods.
-            if (__state && ___itemBattery)
-                ___itemBattery.batteryLife = 100f;
-        }
-    }
-
-    [HarmonyPatch(typeof(ItemGunRevolver), "TriggerPull")]
-    private static class RevolverBattery
-    {
-        private static void Prefix(ref int ___previousBatteryRounds, int ___loadedChambers)
-        {
-            if (HostRules?.Weapons.Value == true && ___loadedChambers != 0b111111)
-                ___previousBatteryRounds = -1;
-        }
-
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> source)
-        {
-            var field = AccessTools.Field(typeof(RoundDirector), "debugInfiniteBattery");
-            var read = AccessTools.Method(typeof(RevolverBattery), nameof(KeepChamberLoaded));
-            foreach (var instruction in source)
-            {
-                if (instruction.LoadsField(field))
-                {
-                    instruction.opcode = OpCodes.Call;
-                    instruction.operand = read;
-                }
-                yield return instruction;
-            }
-        }
-
-        private static readonly AccessTools.FieldRef<RoundDirector, bool> NativeInfinite =
-            AccessTools.FieldRefAccess<RoundDirector, bool>("debugInfiniteBattery");
-
-        private static bool KeepChamberLoaded(RoundDirector director) =>
-            NativeInfinite(director) || HostRules?.Weapons.Value == true;
-    }
-
-    [HarmonyPatch(typeof(ItemVehicle), "UpdateDestructionState")]
-    private static class VehicleBattery
-    {
-        private static void Prefix(ItemBattery ___itemBattery, bool ___isFullyDestroyed)
-        {
-            if (!___isFullyDestroyed && ___itemBattery && ___itemBattery.batteryLife < 100f
-                && LevelGenerator.Instance && LevelGenerator.Instance.Generated && HostRules?.Vehicles.Value == true)
-                RefillBattery(___itemBattery);
-        }
     }
 
     [HarmonyPatch(typeof(PhysGrabCart), "FixedUpdate")]
@@ -964,33 +773,6 @@ internal sealed class ItemUtilityRules
         {
             if (HostRules?.UseOriginalCargoValueLimit.Value == false)
                 SetState?.Invoke(__instance, new object[] { ItemValuableBox.State.Idle });
-        }
-    }
-
-    [HarmonyPatch(typeof(ChargingStation), "ChargeAreaCheck")]
-    private static class Station
-    {
-        private static void Prefix(ref float ___chargeFloat, ref float ___batteryChargeCost,
-            out (float Charge, float Cost)? __state)
-        {
-            __state = null;
-            if (HostRules?.FreeCharging.Value != true)
-                return;
-
-            __state = (___chargeFloat, ___batteryChargeCost);
-            // ChargeItems uses the reserve as its lower bound before computing the charge.
-            ___chargeFloat = Mathf.Max(___chargeFloat, 0.0001f);
-            ___batteryChargeCost = 0f;
-        }
-
-        private static void Postfix(ChargingStation __instance, Transform ___chargeArea) =>
-            HostRules?.HealAtStation(__instance, ___chargeArea);
-
-        private static void Finalizer(ref float ___chargeFloat, ref float ___batteryChargeCost,
-            (float Charge, float Cost)? __state)
-        {
-            if (__state is { } original)
-                (___chargeFloat, ___batteryChargeCost) = original;
         }
     }
 }
