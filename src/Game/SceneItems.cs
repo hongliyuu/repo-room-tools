@@ -100,7 +100,12 @@ internal static class SceneItems
         return obj.TryGetComponent<ValuableObject>(out _) ? Kind.Valuable : null;
     }
 
-    internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false, bool allowHeld = false)
+    internal static bool IsShopItem(ItemAttributes item) =>
+        SemiFunc.RunIsShop() && ForSale?.GetValue(item) is true;
+
+    // 直接操作可移动待售商品。货舱等其他入口继续使用默认检查。
+    internal static string? MoveBlockReason(PhysGrabObject obj, bool asCargo = false, bool allowHeld = false,
+        bool allowShopItem = false)
     {
         if (!obj || obj.dead || !obj.isActiveAndEnabled || !obj.rb)
             return "sceneItemGone";
@@ -117,7 +122,8 @@ internal static class SceneItems
         if ((obj.TryGetComponent<ValuableObject>(out var valuable) && InHaul?.GetValue(valuable) is not false)
             || (obj.TryGetComponent<CosmeticWorldObject>(out var box) && BoxInExtraction?.GetValue(box) is not false))
             return "sceneItemExtracting";
-        if (SemiFunc.RunIsShop() && obj.TryGetComponent<ItemAttributes>(out var item) && ForSale?.GetValue(item) is not false)
+        if (SemiFunc.RunIsShop() && obj.TryGetComponent<ItemAttributes>(out var item)
+            && ForSale?.GetValue(item) is not false && (!allowShopItem || ForSale == null))
             return "sceneItemForSale";
         if (obj.rb.isKinematic)
             return "sceneItemFixed";
@@ -291,7 +297,7 @@ internal static class SceneItems
         var host = SemiFunc.PlayerAvatarLocal();
         if (!host || PlayerRoster.GetLife(host) != PlayerLife.Alive)
             return "sceneItemMoveUnavailable";
-        return MoveBlockReason(obj) ?? (CanSyncMove(obj) ? null : "sceneItemMoveUnavailable");
+        return MoveBlockReason(obj, allowShopItem: true) ?? (CanSyncMove(obj) ? null : "sceneItemMoveUnavailable");
     }
 
     // 传送带货推车时，把车和可随车移动的货物一起纳入落点检查。

@@ -22,6 +22,7 @@ internal static class SceneSpawning
 
     internal static int Maximum(SpawnCatalog.Kind kind) => kind == SpawnCatalog.Kind.Enemies ? 5 : 10;
 
+    // 装备沿用可读取物品的场景范围，贵重物和怪物仍需要普通关卡。
     internal static string? BlockReason(SpawnCatalog.Kind kind)
     {
         if (RoomControls.CurrentRoom != null && RoomControls.HostRoom == null)
@@ -36,8 +37,8 @@ internal static class SceneSpawning
             return "spawnEnemiesUnavailable";
         if (kind == SpawnCatalog.Kind.Valuables && !ValuableDirector.instance)
             return "spawnLevelOnly";
-        if (kind == SpawnCatalog.Kind.Equipment ? !SemiFunc.RunIsLevel() && !SemiFunc.RunIsLobby() : !SemiFunc.RunIsLevel())
-            return kind == SpawnCatalog.Kind.Equipment ? "spawnOutside" : "spawnLevelOnly";
+        if (kind != SpawnCatalog.Kind.Equipment && !SemiFunc.RunIsLevel())
+            return "spawnLevelOnly";
         return null;
     }
 

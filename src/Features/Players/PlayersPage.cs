@@ -43,8 +43,6 @@ internal sealed class PlayersPage : VisualElement
     private readonly RoomActivity activity;
     private readonly RoomAdmins admins;
     private readonly Button copyOutfit;
-    private readonly InlineConfirmation kickConfirmation;
-    private readonly Label kickPrompt;
     private readonly PlayerActions playerActions;
     private readonly Action<string, bool> notify;
     private readonly List<PlayerSummary> roster = new();
@@ -63,7 +61,6 @@ internal sealed class PlayersPage : VisualElement
         this.activity = activity;
         this.admins = admins;
         this.abilities = abilities;
-        kickConfirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
 
@@ -206,13 +203,6 @@ internal sealed class PlayersPage : VisualElement
         kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
         banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
         banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);
-        kickPrompt = MakeLabel(string.Empty, BodyText, Danger);
-        kickPrompt.style.whiteSpace = WhiteSpace.Normal;
-        kickPrompt.style.marginBottom = 6;
-        kickPrompt.style.display = DisplayStyle.None;
-        moderationSection.Add(kickPrompt);
-
-        RegisterCallback<DetachFromPanelEvent>(_ => HideKickConfirmation());
         ApplyLayout(false);
         columns.RegisterCallback<GeometryChangedEvent>(evt =>
         {
@@ -220,7 +210,6 @@ internal sealed class PlayersPage : VisualElement
             if (wide != (evt.oldRect.width >= TwoColumnMinimum))
                 ApplyLayout(wide);
         });
-        HideKickConfirmation();
         RenderRows();
         RefreshActions();
 
@@ -464,8 +453,12 @@ internal sealed class PlayersPage : VisualElement
         volumeValue.text = gain is int percent ? $"{percent}%" : "—";
         SetControlEnabled(volume, gain.HasValue);
         if (!canKick)
-            HideKickConfirmation();
-
+            ConfirmationOverlay.Dismiss(kick);
+        if (!canBan)
+        {
+            ConfirmationOverlay.Dismiss(banRoom);
+            ConfirmationOverlay.Dismiss(banPermanent);
+        }
     }
 
     private void RefreshPersonalAbilities()
@@ -516,26 +509,22 @@ internal sealed class PlayersPage : VisualElement
 
     private void AskKick()
     {
-        if (kickConfirmation.TryConfirm(kick))
-            return;
         if (selection is not { } player || (!PlayerRoster.CanKick(player) && !admins.CanAct(player, RoomAdmins.Action.Kick)))
             return;
-        kickConfirmation.Arm(kick, text["confirmKick"], KickSelected, kickPrompt,
+        ConfirmationOverlay.Show(kick, text["confirmKick"], () => Kick(player),
             text.Format("kickPrompt", $"{DisplayName(player)} · #{player.ActorNumber}"));
     }
 
-    internal void HideKickConfirmation() => kickConfirmation.Reset();
+    private void HideKickConfirmation() => ConfirmationOverlay.Dismiss(this);
 
     private void AskBan(bool permanent)
     {
         var button = permanent ? banPermanent : banRoom;
-        if (kickConfirmation.TryConfirm(button))
-            return;
         if (selection is not { } player || !bans.CanBan(player))
             return;
 
-        kickConfirmation.Arm(button, text["banConfirm"], () => NotifyResult(bans.Ban(player, permanent), "banApplied"),
-            kickPrompt, text.Format(permanent ? "banConfirmPermanent" : "banConfirmRoom", DisplayName(player)));
+        ConfirmationOverlay.Show(button, text["banConfirm"], () => NotifyResult(bans.Ban(player, permanent), "banApplied"),
+            text.Format(permanent ? "banConfirmPermanent" : "banConfirmRoom", DisplayName(player)));
     }
 
     private void ToggleMute()
@@ -557,16 +546,13 @@ internal sealed class PlayersPage : VisualElement
         RefreshActions();
     }
 
-    private void KickSelected()
+    // 确认后操作发起时选中的玩家，房主管理和协管请求各走原有校验。
+    private void Kick(PlayerSummary player)
     {
-        HideKickConfirmation();
-        if (selection is { } player)
-        {
-            if (admins.CanRequest)
-                NotifyResult(admins.Send(player, RoomAdmins.Action.Kick), "adminRequestSent");
-            else
-                NotifyResult(playerActions.Kick(player) ? "kickSent" : "playerActionUnavailable", "kickSent");
-        }
+        if (admins.CanRequest)
+            NotifyResult(admins.Send(player, RoomAdmins.Action.Kick), "adminRequestSent");
+        else
+            NotifyResult(playerActions.Kick(player) ? "kickSent" : "playerActionUnavailable", "kickSent");
     }
 
     private void NotifyResult(string result, string success) => notify(text[result], result == success);

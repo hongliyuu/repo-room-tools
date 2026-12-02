@@ -110,9 +110,9 @@ internal sealed class RoomToolsMenu : IDisposable
         playersPage.RegisterCallback<AttachToPanelEvent>(_ => InvalidatePlayers());
         var rescue = new PlayerAbilitiesPage(text, rules, actions, Notify);
         var bansPage = new BansPage(text, bans, admins, Notify);
-        Watch(playersPage, reset: playersPage.ClearSelection, close: playersPage.HideKickConfirmation);
-        Watch(rescue, rescue.Refresh, rescue.ResetConfirmation, rescue.ResetConfirmation);
-        Watch(bansPage, bansPage.Refresh, close: bansPage.ResetConfirmation);
+        Watch(playersPage, reset: playersPage.ClearSelection);
+        Watch(rescue, rescue.Refresh, rescue.ResetConfirmation);
+        Watch(bansPage, bansPage.Refresh);
         return Tabs(text, "players", previous,
             (text["playersOnline"], playersPage), (text["playerAbilities"], rescue), (text["playersBans"], bansPage));
     });
@@ -120,9 +120,9 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddRound(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction, RoomActivity activity) =>
         AddPage<RoundPage>("round", "store", (text, previous) =>
         {
-            var page = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity), extraction, activity, Notify);
+            var page = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
             page.Tabs.Select(previous?.Tabs.Selected ?? 0);
-            Watch(page, page.Refresh, page.Reset, page.ResetConfirmation);
+            Watch(page, page.Refresh, page.Reset);
             return page;
         });
 
@@ -130,7 +130,7 @@ internal sealed class RoomToolsMenu : IDisposable
     {
         enemiesPage = new EnemiesPage(text, multiplier, enemyHealthSync, logger, Notify);
         var spawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
-        Watch(enemiesPage, enemiesPage.Refresh, close: enemiesPage.ResetConfirmation);
+        Watch(enemiesPage, enemiesPage.Refresh);
         Watch(spawn, () => spawn.Refresh());
         return Tabs(text, "spawnEnemies", previous, (text["enemyList"], enemiesPage), (text["spawnMonsters"], spawn));
     });
@@ -139,7 +139,7 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<ItemsPage>("items", "treasure", (text, previous) =>
     {
         var page = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, previous);
-        Watch(page.SceneList, page.SceneList.Refresh, page.SceneList.Reset, page.SceneList.ResetConfirmation);
+        Watch(page.SceneList, page.SceneList.Refresh, page.SceneList.Reset);
         Watch(page.Protection, page.Protection.Refresh);
         Watch(page.Power, page.Power.Refresh);
         Watch(page.Spawn, () => page.Spawn.Refresh());
@@ -150,7 +150,7 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
         {
             var vehicles = new SceneObjectsList(text, logger, Notify);
-            Watch(vehicles, vehicles.Refresh, vehicles.Reset, vehicles.ResetConfirmation);
+            Watch(vehicles, vehicles.Refresh, vehicles.Reset);
             return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
                 (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)),
                 (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
@@ -323,13 +323,18 @@ internal sealed class RoomToolsMenu : IDisposable
     {
         var window = this.window!;
         if (!window.IsOpen)
+        {
+            if (window.LoadingOwnsInput && UnityInput.Current.GetKeyDown(KeyCode.Escape))
+                window.DismissConfirmation();
             return;
+        }
 
         window.BlocksMouseInput();
         NativeMenu.ShowRoomToolsCursor();
         if (!capturedInput && UnityInput.Current.GetKeyDown(KeyCode.Escape))
         {
-            window.Close();
+            if (!window.DismissConfirmation())
+                window.Close();
             return;
         }
 

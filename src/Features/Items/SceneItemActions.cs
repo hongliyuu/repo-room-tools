@@ -9,6 +9,8 @@ internal static class SceneItemActions
 {
     private static readonly System.Reflection.FieldInfo? InstanceName =
         AccessTools.Field(typeof(ItemAttributes), "instanceName");
+    private static readonly System.Reflection.FieldInfo? BlockExtraction =
+        AccessTools.Field(typeof(ItemAttributes), "blockExtraction");
     private static readonly System.Reflection.FieldInfo? OriginalValue =
         AccessTools.Field(typeof(ValuableObject), "dollarValueOriginal");
     private static readonly System.Reflection.FieldInfo? CurrentValue =
@@ -35,24 +37,31 @@ internal static class SceneItemActions
             && detector.Heal(1f, obj.transform.position) > 0f ? null : "sceneItemValueFull";
     }
 
+    // 已登记的装备和待售商品都有删除入口，商店条件包含结算状态检查。
     internal static string? DeleteEquipmentBlockReason(PhysGrabObject? obj)
     {
         if (!SceneItems.CanMoveItems || !StatsManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
             return "sceneItemMoveUnavailable";
         if (obj == null || obj.dead)
             return "sceneItemGone";
-        if (SceneItems.MoveBlockReason(obj) is { } blocked)
+        if (SceneItems.MoveBlockReason(obj, allowShopItem: true) is { } blocked)
             return blocked;
         if (GameManager.Multiplayer() && (!PunManager.instance
             || !obj.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0))
             return "sceneItemMoveUnavailable";
-        return obj.TryGetComponent<ItemAttributes>(out var attributes)
-            && SceneItems.Classify(obj, out _) == SceneItems.Kind.Equipment
-            && InstanceName?.GetValue(attributes) is string name && !string.IsNullOrEmpty(name)
-            && StatsManager.instance.item.ContainsKey(name) ? null : "sceneEquipmentNotRegistered";
+        if (!obj.TryGetComponent<ItemAttributes>(out var attributes)
+            || SceneItems.Classify(obj, out _) != SceneItems.Kind.Equipment)
+            return "sceneEquipmentNotRegistered";
+        if (SceneItems.IsShopItem(attributes))
+            return BlockExtraction != null ? null : "sceneItemMoveUnavailable";
+        return RegisteredName(attributes) != null ? null : "sceneEquipmentNotRegistered";
     }
 
-    // 同时移除场上实体和装备记录，避免下一关再次生成该装备。
+    private static string? RegisteredName(ItemAttributes attributes) =>
+        InstanceName?.GetValue(attributes) is string name && !string.IsNullOrEmpty(name)
+        && StatsManager.instance.item.ContainsKey(name) ? name : null;
+
+    // 待售商品先从原版结算清单移除。已登记的装备同时清掉跨关记录。
     internal static string? TryDeleteEquipment(PhysGrabObject obj)
     {
         if (DeleteEquipmentBlockReason(obj) is { } blocked)
@@ -62,13 +71,22 @@ internal static class SceneItemActions
             return "sceneItemInCart";
 
         var attributes = obj.GetComponent<ItemAttributes>();
-        string name = (string)InstanceName!.GetValue(attributes)!;
+        string? name = RegisteredName(attributes);
+        if (SceneItems.IsShopItem(attributes))
+        {
+            // Unity 会延迟销毁实体。阻止商品在销毁前重新加入结算清单。
+            BlockExtraction!.SetValue(attributes, true);
+            ShopManager.instance.ShoppingListItemRemove(attributes);
+        }
         obj.DestroyPhysGrabObject();
-        StatsManager.instance.ItemRemove(name);
         if (ItemManager.instance)
             ItemManager.instance.spawnedItems.Remove(attributes);
-        if (GameManager.Multiplayer())
-            PunManager.instance.SyncAllDictionariesDelta();
+        if (name != null)
+        {
+            StatsManager.instance.ItemRemove(name);
+            if (GameManager.Multiplayer())
+                PunManager.instance.SyncAllDictionariesDelta();
+        }
         return null;
     }
 }

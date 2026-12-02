@@ -35,16 +35,14 @@ internal sealed class ShopPage : ScrollView
     private readonly Label balance;
     private readonly TextField targetBalance;
     private readonly Button applyBalance;
-    private readonly Label balanceFeedback;
     private readonly SliderInt stock;
+    private readonly Label stockValue;
     private readonly ConfigEntry<int> stockPercentage;
     private readonly DropdownField shopPicker;
-    private readonly InlineConfirmation reloadConfirmation;
     private readonly Button reload;
-    private readonly Label reloadPrompt;
-    private readonly Label hint;
     private readonly ShopDrawRules drawRules;
     private readonly RoomActivity activity;
+    private readonly Action<string, bool> notify;
     private readonly DropdownField drawCurrency;
     private readonly DropdownField drawToken;
     private readonly SliderInt drawQuantity;
@@ -54,142 +52,104 @@ internal sealed class ShopPage : ScrollView
     private Level[] shops = Array.Empty<Level>();
 
     internal ShopPage(UiText text, ManualLogSource logger, ConfigEntry<int> stockPercentage, ShopDrawRules drawRules,
-        RoomActivity activity)
+        RoomActivity activity, Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
         this.stockPercentage = stockPercentage;
         this.drawRules = drawRules;
         this.activity = activity;
-        reloadConfirmation = new InlineConfirmation(text["cancel"]);
+        this.notify = notify;
         StyleScrollView(this, page: true);
-        var card = MakeCard();
-        card.style.paddingTop = 2;
-        Add(card);
-
-        balance = MakeLabel("—", BodyText, Ink);
-        MakeControlRow(card, text["shopBalance"], first: true).Add(balance);
-
-        var balanceActions = AddActions("shopSetBalance", 230);
-        balanceActions.style.flexWrap = Wrap.NoWrap;
-        targetBalance = MakeTextField(110, TextAnchor.MiddleRight);
-        targetBalance.style.minWidth = 0;
-        targetBalance.style.flexShrink = 1;
-        targetBalance.tooltip = text["shopBalanceInputHint"];
-        balanceActions.Add(targetBalance);
-        applyBalance = AddAction(balanceActions, "applyCapacityShort", ApplyBalance, ButtonTone.Primary);
-        balanceFeedback = MakeLabel(string.Empty, SmallText, Muted);
-        balanceFeedback.style.whiteSpace = WhiteSpace.Normal;
-        balanceFeedback.style.display = DisplayStyle.None;
-        card.Add(balanceFeedback);
-        targetBalance.RegisterValueChangedCallback(_ =>
-        {
-            ResetBalanceFeedback();
-            RefreshBalanceEditor();
-        });
-
-        var stockActions = AddActions("shopStock", 200);
-        var group = MakeActionRow();
-        group.style.flexWrap = Wrap.NoWrap;
-        group.style.width = 200;
-        group.style.maxWidth = Length.Percent(100);
-        stockActions.Add(group);
-        stock = MakeNumberControl(string.Empty, ShopStock.ToMultiplier(stockPercentage.Value), 1, ShopStock.MaximumMultiplier, value =>
-        {
-            if (CanConfigure())
-                stockPercentage.Value = value * ShopStock.PercentPerMultiplier;
-        });
-        stock.tooltip = text["shopStock"];
-        stock.style.flexGrow = 1;
-        stock.style.minWidth = 32;
-        stock.style.marginTop = 0;
-        stock.labelElement.style.display = DisplayStyle.None;
-        group.Add(stock);
-        var multiplier = MakeLabel(FormatMultiplier(stock.value), BodyText, Ink);
-        multiplier.style.minWidth = 44;
-        multiplier.style.marginLeft = 8;
-        multiplier.style.unityTextAlign = TextAnchor.MiddleRight;
-        group.Add(multiplier);
-        stock.RegisterValueChangedCallback(change =>
-        {
-            multiplier.text = FormatMultiplier(change.newValue);
-            ResetConfirmation();
-        });
-        stock.schedule.Execute(() => SetSliderReadout(stock, multiplier,
-            RoomStateSync.Read(stockPercentage) is int percent ? ShopStock.ToMultiplier(percent) : null,
-            FormatMultiplier)).Every(500);
-
-        var shopActions = AddActions("shopMap", 320);
-        shopPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 192);
-        shopPicker.style.flexShrink = 1;
-        shopActions.Add(shopPicker);
-        reload = AddAction(shopActions, "shopReload", AskReload, ButtonTone.Caution);
-        reloadPrompt = MakeLabel(string.Empty, SmallText, Warning);
-        reloadPrompt.style.whiteSpace = WhiteSpace.Normal;
-        reloadPrompt.style.display = DisplayStyle.None;
-        card.Add(reloadPrompt);
-        shopPicker.RegisterValueChangedCallback(_ => UpdateReloadButton());
-
-        hint = MakeLabel(string.Empty, SmallText, Muted);
-        hint.style.whiteSpace = WhiteSpace.Normal;
-        card.Add(hint);
-
         var drawCard = MakeCard();
+        drawCard.style.flexShrink = 0;
         Add(drawCard);
-        drawCard.Add(MakeHeading(text["shopDrawRules"]));
-        drawCurrency = MakeDropdown(new List<string> { text["shopDrawTokens"], text["shopBalance"] },
-            (int)drawRules.Payment.Value, 160);
-        MakeControlRow(drawCard, text["shopDrawCurrency"], first: true).Add(drawCurrency);
-        drawCurrency.RegisterValueChangedCallback(_ =>
-        {
-            if (drawRules.CanConfigure)
-                drawRules.Payment.Value = (ShopDrawRules.Currency)drawCurrency.index;
-            RefreshDrawRules();
-        });
-        drawToken = MakeDropdown(TokenTypes.Select(token => ShopDrawRules.TokenName(text, token)).ToList(),
-            Math.Max(0, Array.IndexOf(TokenTypes, drawRules.Token.Value)), 160);
-        MakeControlRow(drawCard, text["shopDrawTokenType"]).Add(drawToken);
-        drawToken.RegisterValueChangedCallback(_ =>
-        {
-            if (drawRules.CanConfigure && drawToken.index >= 0)
-                drawRules.Token.Value = TokenTypes[drawToken.index];
-        });
-        var quantityRow = MakeActionRow();
-        quantityRow.style.width = 200;
-        quantityRow.style.maxWidth = Length.Percent(100);
-        quantityRow.style.flexWrap = Wrap.NoWrap;
-        MakeControlRow(drawCard, text["shopDrawQuantity"]).Add(quantityRow);
-        drawQuantity = MakeNumberControl(string.Empty, drawRules.Quantity.Value, 1, ShopDrawRules.MaximumQuantity, value =>
-        {
-            if (drawRules.CanConfigure)
-                drawRules.Quantity.Value = value;
-        });
-        drawQuantity.style.flexGrow = 1;
-        drawQuantity.style.minWidth = 32;
-        drawQuantity.style.marginTop = 0;
-        drawQuantity.labelElement.style.display = DisplayStyle.None;
-        quantityRow.Add(drawQuantity);
-        drawQuantityValue = MakeLabel(string.Empty, SmallText, Ink);
-        drawQuantityValue.style.width = 45;
-        drawQuantityValue.style.unityTextAlign = TextAnchor.MiddleRight;
-        quantityRow.Add(drawQuantityValue);
-        drawQuantity.RegisterValueChangedCallback(change => drawQuantityValue.text = change.newValue.ToString());
-        unlimitedDraws = MakeSwitch(text["shopDrawUnlimited"], value =>
+        var drawHeader = MakeActionRow();
+        drawHeader.style.justifyContent = Justify.SpaceBetween;
+        drawHeader.style.marginBottom = 6;
+        var drawHeading = MakeHeading(text["shopDrawRules"]);
+        drawHeading.style.marginBottom = 0;
+        drawHeading.style.marginRight = 12;
+        drawHeader.Add(drawHeading);
+        drawCard.Add(drawHeader);
+        unlimitedDraws = AddCompactSwitch(drawHeader, text["shopDrawUnlimited"], drawRules.Unlimited.Value, value =>
         {
             if (drawRules.CanConfigure)
                 drawRules.Unlimited.Value = value;
             RefreshDrawRules();
         });
-        unlimitedDraws.SetValueWithoutNotify(drawRules.Unlimited.Value);
-        drawCard.Add(unlimitedDraws);
-        var drawHint = MakeLabel(text["shopDrawHint"], SmallText, Muted);
-        drawHint.style.whiteSpace = WhiteSpace.Normal;
-        drawCard.Add(drawHint);
+        unlimitedDraws.style.marginRight = 0;
+        (drawQuantity, drawQuantityValue) = AddSliderRow(drawCard, text["shopDrawQuantity"],
+            drawRules.Quantity.Value, 1, ShopDrawRules.MaximumQuantity, amount => amount.ToString(), value =>
+        {
+            if (drawRules.CanConfigure)
+                drawRules.Quantity.Value = value;
+        });
+        drawCurrency = MakeDropdown(new List<string> { text["shopDrawTokens"], text["shopBalance"] },
+            (int)drawRules.Payment.Value, 224);
+        MakeControlRow(drawCard, text["shopDrawCurrency"]).Add(drawCurrency);
+        drawCurrency.RegisterValueChangedCallback(_ =>
+        {
+            if (drawRules.CanConfigure && !drawRules.Unlimited.Value && drawCurrency.index >= 0)
+                drawRules.Payment.Value = (ShopDrawRules.Currency)drawCurrency.index;
+            RefreshDrawRules();
+        });
+        drawToken = MakeDropdown(TokenTypes.Select(token => ShopDrawRules.TokenName(text, token)).ToList(),
+            Math.Max(0, Array.IndexOf(TokenTypes, drawRules.Token.Value)), 224);
+        MakeControlRow(drawCard, text["shopDrawTokenType"]).Add(drawToken);
+        drawToken.RegisterValueChangedCallback(_ =>
+        {
+            if (drawRules.CanConfigure && !drawRules.Unlimited.Value
+                && drawRules.Payment.Value == ShopDrawRules.Currency.Tokens && drawToken.index >= 0)
+                drawRules.Token.Value = TokenTypes[drawToken.index];
+        });
+        drawCurrency.tooltip = text["shopDrawHint"];
+
+        var balanceCard = MakeCard();
+        balanceCard.style.flexShrink = 0;
+        Add(balanceCard);
+        var balanceHeader = MakeActionRow();
+        balanceHeader.style.justifyContent = Justify.SpaceBetween;
+        balanceHeader.style.marginBottom = 6;
+        var balanceHeading = MakeHeading(text["shopBalance"]);
+        balanceHeading.style.marginBottom = 0;
+        balanceHeading.style.marginRight = 12;
+        balanceHeader.Add(balanceHeading);
+        balance = MakeLabel("—", SectionTitle, Ink);
+        balanceHeader.Add(balance);
+        balanceCard.Add(balanceHeader);
+        var balanceActions = AddActions(balanceCard, "shopSetBalance", 224);
+        balanceActions.style.flexWrap = Wrap.NoWrap;
+        targetBalance = MakeTextField(104, TextAnchor.MiddleRight);
+        targetBalance.style.minWidth = 0;
+        targetBalance.style.flexShrink = 1;
+        targetBalance.tooltip = text["shopBalanceInputHint"];
+        balanceActions.Add(targetBalance);
+        applyBalance = AddAction(balanceActions, "applyCapacityShort", ApplyBalance, ButtonTone.Primary);
+        targetBalance.RegisterValueChangedCallback(_ => RefreshBalanceEditor());
+
+        var inventoryCard = MakeCard();
+        inventoryCard.style.flexShrink = 0;
+        inventoryCard.Add(MakeHeading(text["shopInventoryAndMap"]));
+        Add(inventoryCard);
+        (stock, stockValue) = AddSliderRow(inventoryCard, text["shopStock"], ShopStock.ToMultiplier(stockPercentage.Value),
+            1, ShopStock.MaximumMultiplier, FormatMultiplier, value =>
+        {
+            if (CanConfigure())
+                stockPercentage.Value = value * ShopStock.PercentPerMultiplier;
+        }, first: true);
+        stock.RegisterValueChangedCallback(_ => ResetConfirmation());
+
+        var shopActions = AddActions(inventoryCard, "shopMap", 320);
+        shopPicker = MakeDropdown(new List<string> { text["noMaps"] }, 0, 192);
+        shopPicker.style.flexShrink = 1;
+        shopActions.Add(shopPicker);
+        reload = AddAction(shopActions, "shopReload", AskReload, ButtonTone.Caution);
+        shopPicker.RegisterValueChangedCallback(_ => UpdateReloadButton());
 
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
-        RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
-        VisualElement AddActions(string key, int width)
+        VisualElement AddActions(VisualElement card, string key, int width)
         {
             var actions = MakeActionRow();
             actions.style.justifyContent = Justify.FlexEnd;
@@ -213,19 +173,23 @@ internal sealed class ShopPage : ScrollView
         }
     }
 
+    // 同步设置的读数和可编辑状态一起更新，拖动中的滑条交给公共控件保护。
     internal void Refresh()
     {
         balance.text = RoundControls.Currency is { } amount
             ? text.Format("shopBalanceAmount", SemiFunc.DollarGetString(amount)) : "—";
         RefreshBalanceEditor();
-        SetControlEnabled(stock, CanConfigure());
+        bool canConfigureStock = CanConfigure();
+        SetControlEnabled(stock, canConfigureStock);
+        stock.tooltip = text[!ShopStock.Available ? "shopStockUnavailable" : !canConfigureStock ? "midRunHostOnly" : "shopStockHint"];
+        SetSliderReadout(stock, stockValue,
+            RoomStateSync.Read(stockPercentage) is int percent ? ShopStock.ToMultiplier(percent) : null, FormatMultiplier);
         RefreshShops();
         bool canReload = RoundControls.CanReloadShop && SelectedShop;
         SetControlEnabled(shopPicker, canReload && shops.Length > 1);
         SetControlEnabled(reload, canReload);
         if (!canReload)
             ResetConfirmation();
-        hint.text = text[!ShopStock.Available ? "shopStockUnavailable" : !CanConfigure() ? "midRunHostOnly" : "shopStockHint"];
         RefreshDrawRules();
     }
 
@@ -319,15 +283,13 @@ internal sealed class ShopPage : ScrollView
 
         if (applied)
             targetBalance.SetValueWithoutNotify(string.Empty);
-        balanceFeedback.text = text[applied ? "shopBalanceApplied" : "shopBalanceRejected"];
-        balanceFeedback.style.color = applied ? Positive : Danger;
-        balanceFeedback.style.display = DisplayStyle.Flex;
+        notify(text[applied ? "shopBalanceApplied" : "shopBalanceRejected"], applied);
         Refresh();
     }
 
     private void AskReload()
     {
-        if (reloadConfirmation.TryConfirm(reload) || !RoundControls.CanReloadShop)
+        if (!RoundControls.CanReloadShop)
             return;
 
         var origin = RunManager.instance.levelCurrent;
@@ -335,12 +297,13 @@ internal sealed class ShopPage : ScrollView
         if (target == null || !target)
             return;
 
-        reloadConfirmation.Arm(reload, text[target == origin ? "shopConfirmReload" : "shopConfirmSwitch"],
-            () => ReloadShop(origin, target), reloadPrompt,
-            text.Format("shopReloadPrompt", shopPicker.value, stock.value), caution: true);
+        int multiplier = stock.value;
+        ConfirmationOverlay.Show(reload, text[target == origin ? "shopConfirmReload" : "shopConfirmSwitch"],
+            () => ReloadShop(origin, target, multiplier),
+            text.Format("shopReloadPrompt", shopPicker.value, multiplier), caution: true);
     }
 
-    private void ReloadShop(Level origin, Level target)
+    private void ReloadShop(Level origin, Level target, int multiplier)
     {
         string action = target == origin ? "shopReload" : "shopSwitch";
         bool accepted = false;
@@ -348,7 +311,7 @@ internal sealed class ShopPage : ScrollView
         {
             if (RoundControls.CanReloadShop && RunManager.instance.levelCurrent == origin)
             {
-                stockPercentage.Value = stock.value * ShopStock.PercentPerMultiplier;
+                stockPercentage.Value = multiplier * ShopStock.PercentPerMultiplier;
                 accepted = RoundControls.TryReloadShop(origin, target);
             }
         }
@@ -359,27 +322,16 @@ internal sealed class ShopPage : ScrollView
 
         activity.AddRoundAction(action, accepted, target, "roomShop");
         if (accepted)
-        {
-            logger.LogInfo($"Shop load requested for {target.name} with stock multiplier {FormatMultiplier(stock.value)}.");
-            Refresh();
-            return;
-        }
-        reloadPrompt.text = text["shopReloadRejected"];
-        reloadPrompt.style.display = DisplayStyle.Flex;
+            logger.LogInfo($"Shop load requested for {target.name} with stock multiplier {FormatMultiplier(multiplier)}.");
+        notify(text[accepted ? "roundTransitionRequested" : "shopReloadRejected"], accepted);
+        Refresh();
     }
 
-    internal void ResetConfirmation()
-    {
-        reloadConfirmation.Reset();
-        reloadPrompt.style.display = DisplayStyle.None;
-    }
+    private void ResetConfirmation() => ConfirmationOverlay.Dismiss(reload);
 
     internal void Reset()
     {
         currentShop = null;
         targetBalance.SetValueWithoutNotify(string.Empty);
-        ResetBalanceFeedback();
     }
-
-    private void ResetBalanceFeedback() => balanceFeedback.style.display = DisplayStyle.None;
 }

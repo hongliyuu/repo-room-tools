@@ -14,7 +14,6 @@ internal sealed class SceneObjectRow : VisualElement
 {
     private readonly UiText text;
     private readonly SceneItemProtection? protection;
-    private readonly InlineConfirmation confirmation;
     private readonly Button move;
     private readonly Button extra;
     private readonly Button? last;
@@ -28,12 +27,11 @@ internal sealed class SceneObjectRow : VisualElement
     private Label Distance => Cells.Metrics[0];
     private Label? Value => Cells.Metrics.Length > 1 ? Cells.Metrics[1] : null;
 
-    internal SceneObjectRow(UiText text, SceneItemProtection? protection, InlineConfirmation confirmation,
+    internal SceneObjectRow(UiText text, SceneItemProtection? protection,
         Action<PhysGrabObject, Func<PhysGrabObject, string?>, string> run, bool vehicles, int actionWidth)
     {
         this.text = text;
         this.protection = protection;
-        this.confirmation = confirmation;
         Cells = MakeColumns(text, vehicles, actionWidth, heading: false);
         Cells.style.flexGrow = 1;
         Add(Cells);
@@ -63,10 +61,12 @@ internal sealed class SceneObjectRow : VisualElement
                 return;
             if (equipment)
             {
-                if (confirmation.TryConfirm(itemAction) || SceneItemActions.DeleteEquipmentBlockReason(target) != null)
+                if (SceneItemActions.DeleteEquipmentBlockReason(target) != null)
                     return;
-                confirmation.Arm(itemAction, text["sceneEquipmentConfirmDelete"],
-                    () => run(target, SceneItemActions.TryDeleteEquipment, "sceneEquipmentDeleted"), showCancel: false);
+                bool shopItem = SceneItems.IsShopItem(target.GetComponent<ItemAttributes>());
+                ConfirmationOverlay.Show(itemAction, text["sceneEquipmentConfirmDelete"],
+                    () => run(target, SceneItemActions.TryDeleteEquipment, shopItem ? "sceneShopItemDeleted" : "sceneEquipmentDeleted"),
+                    text.Format(shopItem ? "sceneShopItemDeletePrompt" : "sceneEquipmentDeletePrompt", Cells.NameLabel.text));
                 return;
             }
             if (protectable)
@@ -104,7 +104,7 @@ internal sealed class SceneObjectRow : VisualElement
     internal void Unbind()
     {
         if (last != null)
-            confirmation.Reset(last);
+            ConfirmationOverlay.Dismiss(last);
         entry = default;
     }
 
@@ -115,7 +115,7 @@ internal sealed class SceneObjectRow : VisualElement
         {
             if (last != null)
             {
-                confirmation.Reset(last);
+                ConfirmationOverlay.Dismiss(last);
                 SetAvailability(last, "sceneItemGone");
             }
             Distance.text = "—";
@@ -141,10 +141,11 @@ internal sealed class SceneObjectRow : VisualElement
         {
             string? blocked = SceneItemActions.DeleteEquipmentBlockReason(target);
             if (blocked != null)
-                confirmation.Reset(last);
-            if (!confirmation.IsArmed(last))
-                last.text = text["sceneEquipmentDelete"];
-            SetAvailability(last, blocked, "sceneEquipmentDeleteHint");
+                ConfirmationOverlay.Dismiss(last);
+            last.text = text["sceneEquipmentDelete"];
+            string hint = target.TryGetComponent<ItemAttributes>(out var attributes) && SceneItems.IsShopItem(attributes)
+                ? "sceneShopItemDeleteHint" : "sceneEquipmentDeleteHint";
+            SetAvailability(last, blocked, hint);
         }
         else if (protectable && protection != null)
         {

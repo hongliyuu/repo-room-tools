@@ -30,6 +30,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly VisualElement[] routes;
     private readonly Label roomStatus;
     private readonly Label notification;
+    private readonly ConfirmationOverlay confirmation;
     private IVisualElementScheduledItem? hideNotification;
     private Vector2 position;
     private Vector2 size = new(1080, 660);
@@ -173,6 +174,8 @@ internal sealed class RoomToolsWindow : IDisposable
         Round(notification, 8);
         Outline(notification);
         notificationLayer.Add(notification);
+        confirmation = new ConfirmationOverlay(text["cancel"]);
+        root.Add(confirmation);
 
         root.RegisterCallback<GeometryChangedEvent>(_ => Arrange());
         panel.style.display = DisplayStyle.None;
@@ -200,6 +203,8 @@ internal sealed class RoomToolsWindow : IDisposable
         && (focus is TextField || focus.GetFirstAncestorOfType<TextField>() != null);
 
     internal void SetRoomStatus(string status) => roomStatus.text = status;
+
+    internal bool DismissConfirmation() => confirmation.Dismiss();
 
     internal void Notify(string message, bool success, bool duringGameplay = false)
     {
@@ -235,6 +240,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
     public void Open()
     {
+        confirmation.Dismiss();
         IsOpen = true;
         panel.style.display = DisplayStyle.Flex;
         Arrange();
@@ -247,6 +253,7 @@ internal sealed class RoomToolsWindow : IDisposable
             return;
 
         IsOpen = false;
+        confirmation.Dismiss();
         root.focusController?.focusedElement?.Blur();
         root.panel?.visualTree.Q(className: GenericDropdownMenu.ussClassName)?.RemoveFromHierarchy();
         panel.style.display = DisplayStyle.None;
@@ -274,7 +281,7 @@ internal sealed class RoomToolsWindow : IDisposable
         {
             Vector2 mouse = Input.mousePosition;
             Vector2 pointer = RuntimePanelUtils.ScreenToPanel(runtimePanel, new Vector2(mouse.x, Screen.height - mouse.y));
-            pointerInside = loadingInteractive && loading.worldBound.Contains(pointer);
+            pointerInside = confirmation.ContainsPointer(pointer) || (loadingInteractive && loading.worldBound.Contains(pointer));
             if (IsOpen && !pointerInside)
             {
                 var dropdown = runtimePanel.visualTree.Q(className: GenericDropdownMenu.containerOuterUssClassName);
@@ -415,6 +422,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
     public void Dispose()
     {
+        confirmation.Dismiss();
         documentObject.SetActive(false);
         navigation.Dispose();
         Object.Destroy(documentObject);

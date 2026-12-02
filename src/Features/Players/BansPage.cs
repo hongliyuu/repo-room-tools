@@ -20,7 +20,6 @@ internal sealed class BansPage : VisualElement
     private readonly TextField search;
     private readonly Action<string, bool> notify;
     private readonly ScrollView rows;
-    private readonly InlineConfirmation confirmation;
     private int revision = -1;
     private int adminRevision = -1;
     private bool canManage;
@@ -31,7 +30,6 @@ internal sealed class BansPage : VisualElement
         this.bans = bans;
         this.admins = admins;
         this.notify = notify;
-        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
         var card = MakeCard();
@@ -47,7 +45,6 @@ internal sealed class BansPage : VisualElement
         card.Add(rows);
         search.RegisterValueChangedCallback(_ => Render());
         RegisterCallback<AttachToPanelEvent>(_ => Render());
-        RegisterCallback<DetachFromPanelEvent>(_ => confirmation.Reset());
     }
 
     internal void Refresh()
@@ -56,11 +53,8 @@ internal sealed class BansPage : VisualElement
             Render();
     }
 
-    internal void ResetConfirmation() => confirmation.Reset();
-
     private void Render()
     {
-        confirmation.Reset();
         rows.Clear();
         string query = search.value?.Trim() ?? string.Empty;
         rows.Add(MakeHeading(text["banList"]));
@@ -114,16 +108,12 @@ internal sealed class BansPage : VisualElement
             var unban = MakeButton(caption, null, Surface, Accent);
             actions.Add(unban);
             SetControlEnabled(unban, enabled);
-            unban.clicked += () =>
+            unban.clicked += () => ConfirmationOverlay.Show(unban, confirm, () =>
             {
-                if (!confirmation.TryConfirm(unban))
-                    confirmation.Arm(unban, confirm, () =>
-                    {
-                        string result = action();
-                        notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRevoked");
-                        Render();
-                    }, showCancel: false);
-            };
+                string result = action();
+                notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRevoked");
+                Render();
+            }, name, caution: true);
         }
     }
 }

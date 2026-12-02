@@ -32,7 +32,6 @@ internal sealed class LoadingPanel : VisualElement
     private readonly VisualElement track;
     private readonly VisualElement fill;
     private readonly ScrollView list;
-    private readonly InlineConfirmation confirmation;
     private readonly Dictionary<int, Row> rows = new();
     private readonly List<int> removed = new();
     private readonly List<Player> members = new();
@@ -49,7 +48,6 @@ internal sealed class LoadingPanel : VisualElement
         this.text = text;
         this.loading = loading;
         this.shortcut = shortcut;
-        confirmation = new InlineConfirmation(text["cancel"]);
         style.position = Position.Absolute;
         style.top = style.right = 18;
         style.width = 518;
@@ -146,7 +144,7 @@ internal sealed class LoadingPanel : VisualElement
         list.SetEnabled(allowInput);
         if (!Interactive)
         {
-            confirmation.Reset();
+            ConfirmationOverlay.Dismiss(this);
             if (focusController?.focusedElement is VisualElement focused && Contains(focused))
                 focused.Blur();
         }
@@ -204,7 +202,6 @@ internal sealed class LoadingPanel : VisualElement
             int index = list.IndexOf(pair.Value.Root);
             if (index >= 0 && index < memberCount)
                 continue;
-            confirmation.Reset(pair.Value.Kick);
             pair.Value.Root.RemoveFromHierarchy();
             removed.Add(pair.Key);
         }
@@ -240,7 +237,7 @@ internal sealed class LoadingPanel : VisualElement
             list.Insert(index, row.Root);
         }
         if (!ReferenceEquals(row.Player, player) || !ReferenceEquals(row.Entry, entry))
-            confirmation.Reset(row.Kick);
+            ConfirmationOverlay.Dismiss(row.Kick);
         row.Player = player;
         row.Entry = entry;
         bool local = player?.IsLocal != false;
@@ -271,13 +268,10 @@ internal sealed class LoadingPanel : VisualElement
         bool canKick = Interactive && !pending && player != null && PlayerRoster.CanKick(player)
             && (!displayedLoading || entry?.Ready == false);
         if (!canKick)
-            confirmation.Reset(row.Kick);
-        if (!confirmation.IsArmed(row.Kick))
-        {
-            row.Kick.text = text[pending ? "loadKickPending" : "loadKick"];
-            row.Kick.style.backgroundColor = canKick ? DangerBackground : WindowBackground;
-            row.Kick.style.color = canKick ? Danger : Muted;
-        }
+            ConfirmationOverlay.Dismiss(row.Kick);
+        row.Kick.text = text[pending ? "loadKickPending" : "loadKick"];
+        row.Kick.style.backgroundColor = canKick ? DangerBackground : WindowBackground;
+        row.Kick.style.color = canKick ? Danger : Muted;
         SetControlEnabled(row.Kick, canKick);
     }
 
@@ -287,31 +281,30 @@ internal sealed class LoadingPanel : VisualElement
             return;
 
         Interactive = false;
-        confirmation.Reset();
+        ConfirmationOverlay.Dismiss(this);
         list.Clear();
         rows.Clear();
         list.scrollOffset = Vector2.zero;
         style.display = DisplayStyle.None;
     }
 
+    // 浮层可能跨帧打开，执行前确认名单、输入状态和被选玩家仍有效。
     private void AskKick(Row row)
     {
         if (!Interactive || !Application.isFocused || (!displayedLoading && !ShortcutHeld()) || !row.Kick.enabledInHierarchy
             || displayedRoom is not { } room || row.Player is not { } player)
             return;
-        if (confirmation.TryConfirm(row.Kick))
-            return;
-
         var entry = row.Entry;
-        confirmation.Arm(row.Kick, text["confirmKick"], () =>
+        ConfirmationOverlay.Show(row.Kick, text["confirmKick"], () =>
         {
-            if (!loading.TryKick(room, player, entry, Time.unscaledTime))
+            if (!Interactive || !Application.isFocused || (!displayedLoading && !ShortcutHeld())
+                || !ReferenceEquals(row.Player, player) || !loading.TryKick(room, player, entry, Time.unscaledTime))
                 return;
             row.Kick.text = text["loadKickPending"];
             row.Kick.style.backgroundColor = WindowBackground;
             row.Kick.style.color = Muted;
             SetControlEnabled(row.Kick, false);
-        }, showCancel: false);
+        }, text.Format("kickPrompt", $"{row.Name.text} · #{player.ActorNumber}"));
     }
 
     internal bool ShortcutHeld()

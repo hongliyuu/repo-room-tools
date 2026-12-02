@@ -23,14 +23,12 @@ internal sealed class PlayerAbilitiesPage : VisualElement
     private readonly Button healTeam;
     private readonly Button reviveTeam;
     private readonly Button returnToTruck;
-    private readonly InlineConfirmation confirmation;
 
     internal PlayerAbilitiesPage(UiText text, ReviveRules reviveRules, PlayerActions playerActions, Action<string, bool> notify)
     {
         this.text = text;
         this.playerActions = playerActions;
         this.notify = notify;
-        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
         var scroll = MakeScrollView(page: true);
@@ -53,7 +51,6 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         scroll.Add(MakeReviveControls(text, reviveRules));
 
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
-        RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
     }
 
     // 界面显示房主同步值，修改设置时使用复活规则的权限判断。
@@ -182,13 +179,11 @@ internal sealed class PlayerAbilitiesPage : VisualElement
             ResetConfirmation();
     }
 
-    internal void ResetConfirmation() => confirmation.Reset();
+    internal void ResetConfirmation() => ConfirmationOverlay.Dismiss(returnToTruck);
 
     private void AskReturnToTruck()
     {
-        if (confirmation.TryConfirm(returnToTruck))
-            return;
-        confirmation.Arm(returnToTruck, text["teamReturnTruckConfirm"], () =>
+        ConfirmationOverlay.Show(returnToTruck, text["teamReturnTruckConfirm"], () =>
         {
             var (sent, eligible) = playerActions.ReturnTeamToTruck();
             notify(eligible == 0 ? text["playerActionUnavailable"] : text.Format("teamReturnTruckResult", sent, eligible),

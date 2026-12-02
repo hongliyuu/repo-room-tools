@@ -54,7 +54,6 @@ internal sealed class EnemiesPage : VisualElement
     private readonly Button freezeAll;
     private readonly Label count;
     private readonly ListView list;
-    private readonly InlineConfirmation confirmation;
     private bool compact;
     private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
         bool CanKill, bool CanProtect, bool Protected, bool CanFreeze, bool Frozen)> entries = new();
@@ -68,7 +67,6 @@ internal sealed class EnemiesPage : VisualElement
         this.healthSync = healthSync;
         this.logger = logger;
         this.notify = notify;
-        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
 
@@ -110,11 +108,7 @@ internal sealed class EnemiesPage : VisualElement
         killAll = MakeButton(text["enemyKillAll"], null, ButtonTone.Destructive);
         killAll.style.marginBottom = 4;
         killAll.tooltip = text["enemyKillAllHint"];
-        killAll.clicked += () =>
-        {
-            if (!confirmation.TryConfirm(killAll))
-                confirmation.Arm(killAll, text["enemyConfirmKillAll"], KillAll, showCancel: false);
-        };
+        killAll.clicked += () => ConfirmationOverlay.Show(killAll, text["enemyConfirmKillAll"], KillAll, text["enemyKillAllHint"]);
         toolbar.Add(killAll);
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.marginBottom = 6;
@@ -149,7 +143,6 @@ internal sealed class EnemiesPage : VisualElement
                 list.ScrollToItem(0);
         });
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
-        RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
 
         static string FormatMultiplier(int amount) => $"×{amount}";
     }
@@ -317,5 +310,5 @@ internal sealed class EnemiesPage : VisualElement
     private static bool CanEditTarget(EnemyParent? target) => EnemyControls.CanKillInLevel && target
         && EnemyHealthSync.IsSpawned(target) && EnemyDirector.instance && EnemyDirector.instance.enemiesSpawned.Contains(target);
 
-    internal void ResetConfirmation() => confirmation.Reset();
+    private void ResetConfirmation() => ConfirmationOverlay.Dismiss(killAll);
 }

@@ -210,33 +210,10 @@ internal sealed class ComponentPreviewPage : VisualElement
 
         var actions = MakeActionRow();
         section.Add(actions);
-        bool confirming = false;
         var delete = MakeFlatButton(text["deleteSave"], null, RedFill, Surface, Color.clear, RedHover, RedPressed);
-        var cancel = MakeFlatButton(text["cancel"], null, Surface, Ink, Divider);
-        cancel.clicked += () => Confirm(false);
-        delete.clicked += () =>
-        {
-            if (confirming)
-            {
-                Confirm(false);
-                ShowNotice();
-            }
-            else
-            {
-                Confirm(true);
-            }
-        };
+        delete.clicked += () => ConfirmationOverlay.Show(delete, text["confirmDeleteSave"], ShowNotice, text["previewSampleData"]);
         actions.Add(delete);
-        actions.Add(cancel);
-        Confirm(false);
         return section;
-
-        void Confirm(bool active)
-        {
-            confirming = active;
-            delete.text = text[active ? "confirmDeleteSave" : "deleteSave"];
-            cancel.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
-        }
     }
 
     private VisualElement Section(string caption)

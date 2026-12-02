@@ -34,7 +34,6 @@ internal sealed class SceneObjectsList : VisualElement
     private readonly DropdownField? category;
     private readonly Label count;
     private readonly ListView list;
-    private readonly InlineConfirmation confirmation;
     private readonly List<SceneItems.Entry> snapshot = new();
     private readonly List<SceneItems.Entry> objects = new();
     private readonly List<(SceneItems.Entry Item, string Name)> filtered = new();
@@ -62,7 +61,6 @@ internal sealed class SceneObjectsList : VisualElement
         this.logger = logger;
         this.notify = notify;
         showVehicles = vehicles;
-        confirmation = new InlineConfirmation(text["cancel"]);
         style.flexGrow = 1;
         style.minHeight = 0;
 
@@ -104,7 +102,7 @@ internal sealed class SceneObjectsList : VisualElement
             itemsSource = filtered,
             fixedItemHeight = ObjectListRowHeight,
             selectionType = SelectionType.None,
-            makeItem = () => new SceneObjectRow(text, protection, confirmation, Run, showVehicles, ActionWidth),
+            makeItem = () => new SceneObjectRow(text, protection, Run, showVehicles, ActionWidth),
             bindItem = BindRow,
             unbindItem = UnbindRow
         };
@@ -122,7 +120,6 @@ internal sealed class SceneObjectsList : VisualElement
         });
         search.RegisterValueChangedCallback(_ => ApplyFilter());
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
-        RegisterCallback<DetachFromPanelEvent>(_ => ResetConfirmation());
     }
 
     // 名单变化才重新绑定列表。距离、价格和按钮状态只刷新已生成的行。
@@ -158,7 +155,7 @@ internal sealed class SceneObjectsList : VisualElement
         UpdateCount();
     }
 
-    internal void ResetConfirmation() => confirmation.Reset();
+    private void ResetConfirmation() => ConfirmationOverlay.Dismiss(this);
 
     private void ApplyFilter()
     {
