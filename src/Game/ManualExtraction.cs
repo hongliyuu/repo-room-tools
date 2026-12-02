@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -18,14 +17,9 @@ internal sealed class ManualExtraction
 {
     private const string ButtonMarker = "hongliyuu.roomtools.extractionButton";
     private const float PanelDepthScale = 0.15f;
-    private sealed class ShopButtonPosition
-    {
-        internal Vector3 Position;
-    }
-
-    private static readonly ConditionalWeakTable<ExtractionPoint, ShopButtonPosition> ShopPositions = new();
     private static readonly System.Reflection.MethodInfo? Blink = AccessTools.DeclaredMethod(typeof(CosmeticWorldObject),
         "BlinkStart", new[] { typeof(CosmeticWorldObject.BlinkType), typeof(bool) });
+    private static readonly System.Reflection.FieldInfo? RampStartPosition = AccessTools.Field(typeof(ExtractionPoint), "rampStartPosition");
     private static ManualExtraction? instance;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
@@ -55,7 +49,6 @@ internal sealed class ManualExtraction
         harmony.PatchAll(typeof(HaulCheck));
         harmony.PatchAll(typeof(ButtonExtraction));
         harmony.PatchAll(typeof(ButtonCrushProtection));
-        harmony.PatchAll(typeof(ShopPose));
         harmony.PatchAll(typeof(ButtonProgress));
         harmony.PatchAll(typeof(FinishPendingCancellation));
         instance = this;
@@ -159,8 +152,8 @@ internal sealed class ManualExtraction
 
     private string? CreateButton(ExtractionPoint active)
     {
-        if (!ValuableDirector.instance || !active.roomVolume || !active.roomVolume.activeInHierarchy)
-            return "the extraction volume or item catalog is not ready";
+        if (!ValuableDirector.instance)
+            return "the item catalog is not ready";
 
         bool online = GameManager.Multiplayer();
         var prefab = SpawnCatalog.ReadCosmeticBoxes().Where(setup => setup.rarity == SemiFunc.Rarity.Common)
@@ -170,12 +163,7 @@ internal sealed class ManualExtraction
         if (prefab == null)
             return "the common cosmetic box prefab is unavailable";
 
-        // 常规位置找不到时，允许小一号的按钮贴墙，只检查玩家能否抓到正面。
-        string? placement = FindButtonPosition(active, prefab.Prefab, compact: false, out buttonPosition, out buttonRotation, out var panelScale);
-        if (placement != null)
-            placement = FindButtonPosition(active, prefab.Prefab, compact: true, out buttonPosition, out buttonRotation, out panelScale);
-        if (placement != null)
-            return placement;
+        (buttonPosition, buttonRotation, var panelScale) = ButtonPose(active, prefab.Prefab);
 
         if (online && RoomControls.HostRoom == null)
             return "the room host changed";
@@ -215,179 +203,61 @@ internal sealed class ManualExtraction
             Blink?.Invoke(target, new object[] { effect, true });
     }
 
-    // 常规搜索给箱体留空，狭窄入口按按钮正面和玩家站位判断能否交互。
-    private string? FindButtonPosition(ExtractionPoint point, GameObject prefab, bool compact, out Vector3 position,
-        out Quaternion rotation, out Vector3 panelScale)
+    // 以撤离台自身的入口和右沿定位按钮，所有点位使用相同的偏移和朝向。
+    private static (Vector3 Position, Quaternion Rotation, Vector3 Scale) ButtonPose(ExtractionPoint point, GameObject prefab)
     {
-        position = default;
-        rotation = Quaternion.identity;
-        panelScale = prefab.transform.localScale * (compact ? 0.65f : 1f);
-        int terrain = LayerMask.GetMask("Default");
-        int roomLayer = LayerMask.GetMask("RoomVolume");
-        Physics.SyncTransforms();
-        var volumes = point.roomVolume.GetComponentsInChildren<Collider>()
-            .Where(collider => collider.enabled && collider.gameObject.layer == LayerMask.NameToLayer("RoomVolume"))
-            .ToArray();
-        if (volumes.Length == 0)
-            return "the extraction area has no active room collider";
+        var outward = -Vector3.ProjectOnPlane(point.transform.forward, Vector3.up).normalized;
+        var ramp = point.ramp;
+        var rampPosition = ramp ? ramp.position : point.transform.position;
+        if (ramp && RampStartPosition?.GetValue(point) is Vector3 rampStart)
+            rampPosition = ramp.parent ? ramp.parent.TransformPoint(rampStart) : rampStart;
 
-        var area = volumes[0].bounds;
-        foreach (var volume in volumes)
-            area.Encapsulate(volume.bounds);
-        var platform = new Vector3(area.center.x, area.min.y, area.center.z);
-        var front = point.ramp ? Vector3.ProjectOnPlane(point.ramp.position - platform, Vector3.up) : Vector3.zero;
-        front = front.sqrMagnitude > 0.05f ? front.normalized : -Vector3.ProjectOnPlane(point.transform.forward, Vector3.up).normalized;
-        var left = Vector3.Cross(Vector3.up, front);
-        float forwardEdge = ProjectedExtent(front);
-        float sideEdge = ProjectedExtent(left);
-        var entrance = platform + front * forwardEdge;
+        int roomLayer = LayerMask.NameToLayer("RoomVolume");
+        var volume = point.roomVolume ? point.roomVolume.GetComponentsInChildren<BoxCollider>(true)
+            .FirstOrDefault(collider => collider.gameObject.layer == roomLayer) : null;
+        var platform = rampPosition;
+        float forwardEdge = 0f;
+        float rightEdge = 1.4f;
+        if (volume)
+        {
+            // 使用原版触发区的几何尺寸，启用状态和周围碰撞体都不会改变按钮位置。
+            platform = volume.transform.TransformPoint(volume.center);
+            var entranceDirection = Vector3.ProjectOnPlane(rampPosition - platform, Vector3.up);
+            if (ramp && entranceDirection.sqrMagnitude > 0.05f)
+                outward = entranceDirection.normalized;
+            forwardEdge = ProjectBoxExtent(volume, outward);
+            rightEdge = ProjectBoxExtent(volume, Vector3.Cross(Vector3.up, outward));
+            platform.y -= ProjectBoxExtent(volume, Vector3.up);
+        }
 
-        if (SceneSpawning.FindBounds(prefab, Quaternion.identity, panelScale) is not { } localBounds)
-            return $"{prefab.name} has no supported collider";
+        var right = Vector3.Cross(Vector3.up, outward);
+        var edge = platform + outward * (forwardEdge + 0.18f) + right * (rightEdge + 0.16f);
+        var scale = prefab.transform.localScale;
         var health = prefab.GetComponent<CosmeticWorldObject>().health;
-        Vector3? localButton = health && health.buttonTransform
-            ? prefab.transform.InverseTransformPoint(health.buttonTransform.position) : null;
         var localFace = health && health.forwardTransform
             ? prefab.transform.InverseTransformDirection(health.forwardTransform.forward) : Vector3.forward;
-        localFace.y = 0f;
-        if (localButton is { } marker)
-        {
-            var buttonOffset = Vector3.Scale(marker, panelScale) - localBounds.center;
-            buttonOffset.y = 0f;
-            if (buttonOffset.sqrMagnitude > 0.001f)
-                localFace = buttonOffset;
-        }
-        if (localFace.sqrMagnitude < 0.001f)
-            localFace = Vector3.forward;
         if (Mathf.Abs(localFace.x) > Mathf.Abs(localFace.z))
         {
-            panelScale.x *= PanelDepthScale;
+            scale.x *= PanelDepthScale;
             localFace = Vector3.right * Mathf.Sign(localFace.x);
         }
         else
         {
-            panelScale.z *= PanelDepthScale;
-            localFace = Vector3.forward * Mathf.Sign(localFace.z);
+            scale.z *= PanelDepthScale;
+            localFace = localFace.z < 0f ? Vector3.back : Vector3.forward;
         }
-        var faceRotation = Quaternion.Inverse(Quaternion.LookRotation(localFace));
-        var entranceRotation = Quaternion.LookRotation(front);
-        var approaches = new List<(Vector3 Direction, Quaternion Rotation, Bounds Bounds, float HalfDepth, Vector3 ButtonOffset)>();
-        foreach (float yaw in new[] { 0f, -22.5f, 22.5f, -45f, 45f })
-        {
-            var turn = Quaternion.Euler(0f, yaw, 0f);
-            var relativeRotation = turn * faceRotation;
-            var facingRotation = entranceRotation * relativeRotation;
-            if (SceneSpawning.FindBounds(prefab, facingRotation, panelScale) is { } footprint
-                && SceneSpawning.FindBounds(prefab, relativeRotation, panelScale) is { } alignedFootprint)
-                approaches.Add((turn * front, facingRotation, footprint, alignedFootprint.extents.z,
-                    localButton is { } button ? facingRotation * Vector3.Scale(button, panelScale) : footprint.center));
-        }
-        int floors = 0;
-        float margin = Mathf.Max(localBounds.extents.x, localBounds.extents.z) + 0.18f;
-        foreach (var (frontEdge, side) in Candidates())
-        {
-            foreach (var approach in approaches)
-            {
-                if (Vector3.Dot(approach.Direction, left) * side < -0.05f)
-                    continue;
+        var rotation = Quaternion.LookRotation(outward) * Quaternion.Inverse(Quaternion.LookRotation(localFace));
+        if (SceneSpawning.FindBounds(prefab, rotation, scale) is { } bounds)
+            edge += Vector3.up * (bounds.extents.y + 0.05f) - bounds.center;
+        return (edge, rotation, scale);
+    }
 
-                // 底座贴墙时，从按钮前方取地面高度，避免射线从墙内开始。
-                var baseCenter = frontEdge - front * (approach.HalfDepth + 0.02f);
-                var probe = compact ? frontEdge + approach.Direction * 0.16f : baseCenter;
-                if (!Physics.Raycast(probe + Vector3.up, Vector3.down, out var floor, 2.5f, terrain,
-                        QueryTriggerInteraction.Ignore) || floor.normal.y < 0.8f)
-                    continue;
-                floors++;
-                var extents = approach.Bounds.extents;
-                if (!compact && !SceneItems.HasLandingSupport(floor.point, extents, terrain))
-                    continue;
-
-                var center = new Vector3(baseCenter.x, floor.point.y + extents.y + 0.08f, baseCenter.z);
-                var clearance = extents + new Vector3(0.12f, 0f, 0.12f);
-                if (!compact && (Physics.CheckBox(center, clearance, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                    || OverlapsExtraction(center, clearance)
-                    || Physics.OverlapBox(center, clearance, Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(SceneItems.IsPitTrigger)))
-                    continue;
-
-                var spawnPosition = center - approach.Bounds.center;
-                var grabPoint = compact ? spawnPosition + approach.ButtonOffset : center;
-                var standingProbe = compact
-                    ? new Vector3(grabPoint.x, floor.point.y, grabPoint.z) + approach.Direction * 0.65f
-                    : floor.point + approach.Direction * (margin + 0.45f);
-                if (!Physics.Raycast(standingProbe + Vector3.up * 0.55f, Vector3.down, out var standingFloor, 1.1f,
-                        terrain, QueryTriggerInteraction.Ignore) || standingFloor.normal.y < 0.8f
-                    || (!compact && !SceneItems.HasLandingSupport(standingFloor.point, new Vector3(0.3f, 0f, 0.3f), terrain))
-                    || OverlapsExtraction(standingFloor.point + Vector3.up * 0.45f, new Vector3(0.32f, 0.4f, 0.32f)))
-                    continue;
-
-                var feet = standingFloor.point;
-                var upper = feet + Vector3.up * 1.15f;
-                var lower = feet + Vector3.up * 0.35f;
-                if (Physics.CheckCapsule(lower, upper, 0.32f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                    || Physics.OverlapCapsule(lower, upper, 0.32f, Physics.AllLayers, QueryTriggerInteraction.Collide)
-                        .Any(SceneItems.IsPitTrigger)
-                    || Physics.Linecast(upper, grabPoint, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                    continue;
-
-                position = spawnPosition;
-                rotation = approach.Rotation;
-                logger.LogDebug($"Extraction button front edge is {Vector3.Dot(entrance - frontEdge, front) + 0.02f:F2} m behind the trigger edge (compact={compact}).");
-                return null;
-            }
-        }
-
-        return $"no reachable button spot by the entrance corners (entrance={entrance:F2}, floor={floors})";
-
-        float ProjectedExtent(Vector3 axis)
-        {
-            float extent = 0f;
-            foreach (var volume in volumes)
-            {
-                if (volume is BoxCollider boxCollider)
-                {
-                    var transform = boxCollider.transform;
-                    var size = boxCollider.size * 0.5f;
-                    float projectedSize = Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.right * size.x)))
-                        + Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.up * size.y)))
-                        + Mathf.Abs(Vector3.Dot(axis, transform.TransformVector(Vector3.forward * size.z)));
-                    extent = Mathf.Max(extent, Mathf.Abs(Vector3.Dot(axis, transform.TransformPoint(boxCollider.center) - platform)) + projectedSize);
-                }
-                else
-                {
-                    var bounds = volume.bounds;
-                    float projectedSize = Mathf.Abs(axis.x) * bounds.extents.x + Mathf.Abs(axis.z) * bounds.extents.z;
-                    extent = Mathf.Max(extent, Mathf.Abs(Vector3.Dot(axis, bounds.center - platform)) + projectedSize);
-                }
-            }
-            return extent;
-        }
-
-        bool OverlapsExtraction(Vector3 center, Vector3 extents) =>
-            Physics.OverlapBox(center, extents, Quaternion.identity, roomLayer, QueryTriggerInteraction.Collide)
-                .Any(collider => collider.GetComponentInParent<RoomVolume>() is { Extraction: true });
-
-        IEnumerable<(Vector3 FrontEdge, int Side)> Candidates()
-        {
-            // Try both rail ends at the same depth before moving along the rail.
-            foreach (float setback in compact ? new[] { 0.45f, 0f, -0.4f, -0.8f, -1.2f }
-                         : new[] { 0.45f, 0.35f, 0.55f, 0.25f, 0.65f, 0f })
-            {
-                foreach (int side in new[] { 1, -1 })
-                {
-                    var corner = entrance + left * (side * (sideEdge + margin)) - front * setback;
-                    if (ShopPositions.TryGetValue(point, out var shop))
-                    {
-                        float lateral = Vector3.Dot(shop.Position - entrance, left);
-                        if (lateral * side >= sideEdge && Mathf.Abs(lateral * side - sideEdge - margin) <= 0.25f)
-                            yield return (entrance + left * lateral - front * setback, side);
-                    }
-
-                    foreach (float extraSide in compact ? new[] { 0f, -0.25f, 0.2f, 0.45f } : new[] { 0f, 0.2f, 0.45f })
-                        yield return (corner + left * (side * extraSide), side);
-                }
-            }
-        }
+    private static float ProjectBoxExtent(BoxCollider box, Vector3 axis)
+    {
+        var half = box.size * 0.5f;
+        return Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.right * half.x)))
+            + Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.up * half.y)))
+            + Mathf.Abs(Vector3.Dot(axis, box.transform.TransformVector(Vector3.forward * half.z)));
     }
 
     private void RemoveButton()
@@ -436,16 +306,6 @@ internal sealed class ManualExtraction
             if (__state)
                 instance?.RecordPress("manualExtraction", __instance, __state,
                     ___stateSetTo == ExtractionPoint.State.Success || ___currentState == ExtractionPoint.State.Success);
-        }
-    }
-
-    [HarmonyPatch(typeof(ExtractionPoint), "ShopSetup")]
-    private static class ShopPose
-    {
-        private static void Prefix(ExtractionPoint __instance)
-        {
-            if (__instance.shopStation && __instance.shopButton && __instance.shopButton.IsChildOf(__instance.shopStation))
-                ShopPositions.GetOrCreateValue(__instance).Position = __instance.shopButton.position;
         }
     }
 
