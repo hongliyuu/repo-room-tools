@@ -259,6 +259,7 @@ internal sealed class CartCargoScaling
 
     private bool CanCrushNow => CrushEnemies.Value && CanCrush && IsAuthority && RoundControls.CanEdit && SemiFunc.RunIsLevel();
 
+    // 房主定期处理车厢内的货物、玩家缩放和怪物秒杀，离开适用场景时恢复缩放。
     internal void Refresh()
     {
         if (Time.unscaledTime < nextCheck || (!Enabled.Value && !CrushEnemies.Value && scaled.Count == 0

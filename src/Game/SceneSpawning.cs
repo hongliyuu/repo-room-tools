@@ -53,6 +53,7 @@ internal static class SceneSpawning
         return avatar && PlayerRoster.GetLife(avatar) == PlayerLife.Alive ? avatar.transform : null;
     }
 
+    // 生成前检查权限、目标和预制体，再查找附近落点，最后返回实际生成数量及失败原因。
     internal static (int Created, string? Error) Spawn(SpawnCatalog.Entry entry, int quantity, Destination destination,
         PlayerSummary? teammate, ManualLogSource logger)
     {

@@ -181,6 +181,7 @@ internal sealed class LateJoining
         prefabCacheView != 0 && scene.Level == cachedLevel && scene.gameObject.scene != sourceScene
         && scene.PhotonView && scene.PhotonView.ViewID == prefabCacheView;
 
+    // 阶段开关、场景缓存和房间公告都就绪后，才开放中途加入。
     internal void RefreshAccess(float now)
     {
         RefreshRoom();
@@ -357,7 +358,7 @@ internal sealed class LateJoining
         if (!IsSupported || current == null || !CanConfigure(current) || !run || !run.levelCurrent)
             return;
 
-        // Prepare the scene before spawns so enabling its rule later has the same cached data.
+        // 在玩家生成前准备场景缓存，以便进关后再开启中途加入时仍能补发场景。
         if (GetStage(run.levelCurrent) is not { } stage
             || (stage == Stage.Level && !LateJoinLevel.IsSupported))
             return;
@@ -374,7 +375,7 @@ internal sealed class LateJoining
                 return;
             }
 
-            // Clear the outgoing scene's events the same way PUN does, retaining persistent voice objects.
+            // 按 PUN 的清理方式移除上一场景的事件，保留跨场景的语音对象。
             var filter = new Hashtable { [key] = false };
             var options = new RaiseEventOptions
             {
@@ -461,6 +462,7 @@ internal sealed class LateJoining
     internal List<PlayerAvatar> GetSpawnPlayers(GameDirector director) =>
         spawnPlayers.Count == 0 ? director.PlayerList : spawnPlayers;
 
+    // 根据游戏的角色、地图和生成确认推进加入阶段，并记录加载过久或中途离场。
     internal void RefreshProgress(float now)
     {
         RefreshRoom();

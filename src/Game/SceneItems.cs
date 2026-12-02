@@ -290,6 +290,7 @@ internal static class SceneItems
             && StatsManager.instance.item.ContainsKey(name) ? null : "sceneEquipmentNotRegistered";
     }
 
+    // 同时移除场上实体和装备记录，避免下一关再次生成该装备。
     internal static string? TryDeleteEquipment(PhysGrabObject obj)
     {
         if (DeleteEquipmentBlockReason(obj) is { } blocked)
@@ -309,6 +310,7 @@ internal static class SceneItems
         return null;
     }
 
+    // 传送前重新检查物品状态。传送带货推车时，先把车和可随车移动的货物一起纳入落点检查。
     internal static string? TryMoveToHost(PhysGrabObject obj)
     {
         if (!CanMoveItems)

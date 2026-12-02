@@ -72,6 +72,7 @@ internal sealed class ManualExtraction
         && view.InstantiationData is { } data
         && (data.Length == 1 && ButtonMarker.Equals(data[0]) || data.Length == 4 && ButtonMarker.Equals(data[3])));
 
+    // 按钮跟随当前可操作的提取点。点位变化时回收旧按钮，放置失败时限速重试。
     internal void Refresh()
     {
         var active = Enabled.Value && BlockReason == null ? RoundControls.ManualExtractionPoint : null;

@@ -167,6 +167,7 @@ internal sealed class TeamUpgrades
         return count == 0 ? default : (low, high, count);
     }
 
+    // 先校验整批等级和上限，再更新队伍等级或压低超过上限的个人等级。
     internal bool Apply(bool shared, (int? Level, int? Limit)[] edits)
     {
         RefreshSession();
@@ -298,6 +299,7 @@ internal sealed class TeamUpgrades
         }
     }
 
+    // 原版发送玩家属性快照前，先把共享等级和适用上限写进游戏属性表。
     internal void PrepareNativeSnapshot()
     {
         if (!HasAuthority || !StatsManager.instance || !RequiresPlayerIdentity)
@@ -510,6 +512,7 @@ internal sealed class TeamUpgrades
         }
     }
 
+    // 中途加入者完成生成后补发有效的升级数据和升级道具占用状态。
     internal void SyncFinishingArrival(PlayerAvatar avatar, Player player)
     {
         if (!RequiresPlayerIdentity)

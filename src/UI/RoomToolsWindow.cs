@@ -277,6 +277,7 @@ internal sealed class RoomToolsWindow : IDisposable
 
     internal bool LoadingOwnsInput => loading.Interactive;
 
+    // 每帧统一判断窗口、下拉框和加载看板的输入占用，拖出窗口时仍拦截对应的松手。
     internal bool BlocksMouseInput()
     {
         bool loadingInteractive = LoadingOwnsInput;
@@ -301,7 +302,7 @@ internal sealed class RoomToolsWindow : IDisposable
             }
         }
 
-        // Game code may read input before UI Toolkit dispatches the corresponding pointer event.
+        // 游戏可能先于 UI Toolkit 的指针事件读取鼠标，先用当前指针和已按下的按钮判断是否拦截。
         blocksMouseThisFrame = pointerInside || buttonsPressedInWindow != 0;
         if (blocksMouseThisFrame)
         {

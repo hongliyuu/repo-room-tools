@@ -106,6 +106,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private MouseDiagnostics? mouseDiagnostics;
 #endif
 
+    // 创建游戏模块和菜单，并把补丁、事件订阅与对应的卸载入口配对。
     private void Awake()
     {
         toggleShortcut = Config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
@@ -118,7 +119,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             "RoomTools display language.", new AcceptableValueList<string>("auto", "zh", "en")));
         interfaceScale = Config.Bind("Interface", "ScalePercent", 100, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueRange<int>(SettingsPage.MinimumScale, SettingsPage.MaximumScale)));
-        // Keep the old config key so existing selections survive an upgrade.
+        // 保留旧配置键，升级后继续读取用户原有的麦克风开关偏好。
         microphoneMusicModeEnabled = Config.Bind("Voice", "DisableMicrophoneNoiseSuppression", false,
             "Bypass Photon Voice microphone processing when playing music.");
         var interfaceScaleUpdated = Config.Bind("Interface", "ScaleBaselineUpdated", false,
@@ -451,6 +452,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     }
 #endif
 
+    // 按帧调度物理交互和输入，每半秒同步房间状态，再用最新状态刷新菜单。
     private void LateUpdate()
     {
         if (window == null)
@@ -620,6 +622,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         playersPage.SetPlayers(roster);
     }
 
+    // 推进当前房间的自动复活。团灭处理也会调用这里，返回值决定是否暂留本关。
     private bool PollAutomaticRevival()
     {
         if (!reviveRules.Automatic || !RoundControls.CanReviveInLevel || RoomControls.CurrentRoom != activeRoom)
@@ -632,6 +635,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         return reviveRules.Tick(roster, Time.unscaledTime, player => RevivePlayer(player, automatic: true));
     }
 
+    // 等关卡生成且有存活玩家后检查当前档位，缺少检查点时写入首份存档。
     private void EnsureFirstCheckpoint()
     {
         var generator = LevelGenerator.Instance;
@@ -666,6 +670,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
     }
 
+    // 团灭重开只读关数匹配的检查点，避免把其他关的进度套到正在重开的地图。
     private void RestoreCheckpoint(RunManager run)
     {
         var stats = StatsManager.instance;
@@ -693,6 +698,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         }
     }
 
+    // 手动复活、自动复活和管理员请求共用同一入口，并记录触发方式和结果。
     private ReviveResult RevivePlayer(PlayerSummary player, bool automatic, string? operatorName = null)
     {
         if (RoomControls.CurrentRoom != activeRoom)
@@ -742,6 +748,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
 
     private string MovePlayer(PlayerSummary player, PlayerRoster.Move action) => MovePlayer(player, action, null);
 
+    // 全队回卡车共享一份落点分配状态，避免多人使用同一个位置。
     private (int Sent, int Eligible) ReturnTeamToTruck()
     {
         var truck = TruckSafetySpawnPoint.instance;
@@ -826,6 +833,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
     private bool IsOpeningShortcut() => window?.IsOpen == false && toggleShortcut.Value.IsDown()
         && CanOpenWindow(NativeMenu.GetCurrentPage());
 
+    // 只要求主键刚按下且所选修饰键按住，让移动时也能触发扫描和飞行。
     private static bool ShortcutPressed(KeyboardShortcut shortcut)
     {
         var input = UnityInput.Current;
@@ -893,6 +901,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
             enemySpawnPage.Refresh();
     }
 
+    // 退出旧场景时清理关联的飞行、载具、复活和名单状态，下一帧重新检查房间。
     private void OnSceneChanged(Scene previous, Scene current)
     {
         itemUtility.LiftInput.Reset();
@@ -920,6 +929,7 @@ public sealed class RoomToolsPlugin : BaseUnityPlugin
         window?.Close();
     }
 
+    // 退出游戏或 F6 重载时清理补丁、事件和静态实例，避免旧插件继续处理游戏回调。
     private void OnDestroy()
     {
         microphoneMusicMode?.Dispose();

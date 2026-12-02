@@ -50,6 +50,7 @@ internal static class LateJoinLevel
         }
     }
 
+    // 新玩家生成前，通过原版 RPC 补发货值、已发现状态、提取目标和已计入货物。
     internal static void SyncBeforeSpawn(LevelGenerator scene, Player player)
     {
         foreach (var item in Object.FindObjectsByType<ValuableObject>(FindObjectsSortMode.None))
@@ -90,6 +91,7 @@ internal static class LateJoinLevel
         return completed.ToArray();
     }
 
+    // 等新玩家生成后，再补发已出现的怪物和该玩家获准加入前已完成的提取点。
     internal static void SyncAfterSpawn(LevelGenerator scene, Player player, int[]? completedExtractions)
     {
         foreach (var enemy in Object.FindObjectsByType<EnemyParent>(FindObjectsSortMode.None))
@@ -102,7 +104,7 @@ internal static class LateJoinLevel
         if (completedExtractions == null)
             return;
 
-        // Extractors completed after admission already reach the newcomer through the live RPC.
+        // 玩家获准加入后完成的提取点由原版实时 RPC 同步。
         foreach (var id in completedExtractions)
         {
             var view = PhotonView.Find(id);

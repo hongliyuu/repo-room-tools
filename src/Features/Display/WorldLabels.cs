@@ -98,6 +98,7 @@ internal sealed class WorldLabels : VisualElement
         style.display = DisplayStyle.None;
     }
 
+    // 随场景更新常显与扫描标签。切场景时清掉旧目标，扫描到期后清空扫描结果。
     internal void Refresh(bool gameplay, bool scanPressed)
     {
         var current = SceneItems.CanRead ? LevelGenerator.Instance : null;

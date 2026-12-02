@@ -44,6 +44,7 @@ internal sealed class RoomInventory
         }
     }
 
+    // 使用原版物品状态 RPC 向中途加入者补发背包物品的槽位和归属。
     internal void SyncEquippedItems(LevelGenerator scene, Player arriving)
     {
         foreach (var item in Object.FindObjectsByType<ItemEquippable>(FindObjectsSortMode.None))

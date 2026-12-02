@@ -169,6 +169,7 @@ internal sealed class ItemUtilityRules
 
     private enum Landing { Gap, Ground, Pit }
 
+    // 在原版物理步前探测地面、深坑和驾驶输入，确定是否接管车体的垂直运动。
     private void UpdateHoverState(PhysGrabObject obj, Rigidbody body, bool enabled, ItemVehicle? vehicle = null,
         float throttle = 0f)
     {
@@ -513,7 +514,7 @@ internal sealed class ItemUtilityRules
         if (state.CartLifting)
             state.Height = Mathf.Max(state.Height, body.position.y);
 
-        // Vanilla steering suppresses grab forces at the handle. Use the same aim target as a normal grab.
+        // 原版转向会抑制把手的抓取力，悬浮抬升改为读取抓取目标相对于把手的高度。
         float lift = handleGrabber && handleGrabber.grabbed && handle
             ? handleGrabber.physGrabPointPullerPosition.y - handle.position.y : GrabLift(cart);
         bool lifting = lift > GrabLiftDeadZone;
@@ -527,7 +528,7 @@ internal sealed class ItemUtilityRules
         state.CartLifting = speed > 0f && (lifting || state.CartLifting);
         state.VerticalSpeed = speed;
 
-        // The cart already handles steering and rotation. Only replace its vertical movement over a gap.
+        // 沿用推车原版的转向和旋转，只在跨空隙时接管垂直运动。
         body.AddForce(Vector3.up * -body.GetAccumulatedForce(step).y, ForceMode.Force);
         var velocity = body.linearVelocity;
         float gravityStep = body.useGravity ? -Physics.gravity.y * step : 0f;
@@ -552,7 +553,7 @@ internal sealed class ItemUtilityRules
             state.VerticalSpeed = speed > 0f && HasTerrainInTravel(body, Vector3.up, speed * step + 0.03f) ? 0f : speed;
         }
 
-        // Leave collision resolution to Unity and cancel the native suspension forces only while hovering.
+        // 悬浮时抵消原版悬挂的垂直作用力，碰撞仍交给 Unity 处理。
         float gravity = body.useGravity ? Physics.gravity.y * body.mass : 0f;
         body.AddForce(Vector3.down * (body.GetAccumulatedForce(step).y + gravity), ForceMode.Force);
         var velocity = body.linearVelocity;

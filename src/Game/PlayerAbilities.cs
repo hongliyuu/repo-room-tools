@@ -68,6 +68,7 @@ internal sealed class PlayerAbilities
             StopFlight();
     }
 
+    // 进入飞行时当帧请求解除倒地并接管本地刚体，再次触发时恢复原来的物理设置。
     internal bool ToggleFlight()
     {
         if (IsFlying)

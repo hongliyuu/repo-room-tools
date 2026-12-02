@@ -208,6 +208,7 @@ internal sealed class ShopDrawRules
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(CosmeticShopMachine), "StateIdle")]
+    // 抽奖机空闲且可交互时接管交互键，客机免费抽奖先向房主请求批准。
     private static bool TryCustomInteraction(CosmeticShopMachine __instance, ref float ___stateTimer, bool ___stateImpulse)
     {
         if (Active is not { } rules || ___stateImpulse)

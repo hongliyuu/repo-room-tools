@@ -70,6 +70,7 @@ internal sealed class RoomStateSync : IDisposable
     internal static T? Read<T>(ConfigEntry<T> entry) where T : struct =>
         Read((ConfigEntryBase)entry) is T value ? value : null;
 
+    // 房主和单机读取本机设置，客机只读取仍在有效期内的房主设置。
     internal static object? Read(ConfigEntryBase entry)
     {
         if (!IsGuest)
@@ -86,6 +87,7 @@ internal sealed class RoomStateSync : IDisposable
         InObservedRoom && level && ReferenceEquals(level, LoadingStatus.ActiveGenerator()) && Time.unscaledTime < progressExpires
             ? progress : null;
 
+    // 客机定期向当前房主请求设置和加载进度。新版请求超时后回退到旧协议。
     internal void Refresh(float now)
     {
         TrackContext();
@@ -106,6 +108,7 @@ internal sealed class RoomStateSync : IDisposable
         nextRequest = now + (view == 0 ? 2f : 0.45f);
     }
 
+    // 房主按请求返回设置与进度，客机只接收匹配房主、请求编号和关卡的响应。
     private void Receive(EventData data)
     {
         if (data.Code != EventCode || data.CustomData is not object[] { Length: 3 or 4 or 5 or 6 } message
@@ -223,6 +226,7 @@ internal sealed class RoomStateSync : IDisposable
         return rows;
     }
 
+    // 换房或房主交接后清空设置缓存。换关后重新请求与关卡绑定的加载进度。
     private void TrackContext()
     {
         var current = RoomControls.CurrentRoom;

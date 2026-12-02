@@ -62,6 +62,7 @@ internal sealed class LoadingStatus
             && GameDirector.instance.currentState == GameDirector.gameState.Load ? level : null;
     }
 
+    // 根据原版加载确认推断阶段。客机拿到完整的房主进度后，用它替换本地推断。
     internal void Refresh(float now, IReadOnlyDictionary<int, (Stage Phase, int Seconds)>? hostProgress = null)
     {
         var room = RoomControls.CurrentRoom;
@@ -110,7 +111,7 @@ internal sealed class LoadingStatus
         var enemies = Enemies?.GetValue(current) as List<Player>;
         var spawn = isHost ? Spawn?.GetValue(current) as List<Player> : null;
         var local = isHost ? null : SemiFunc.PlayerAvatarLocal();
-        // The local avatar clears this flag after sending its spawn acknowledgement to the host.
+        // 本地角色向房主发出生成确认后会清除此标记，可据此判断本地是否已就绪。
         bool localSpawned = local && SpawnImpulse?.GetValue(local) is false;
         foreach (var player in room.Players.Values)
         {
@@ -152,6 +153,7 @@ internal sealed class LoadingStatus
         Roster.Sort(ComparePlayers);
     }
 
+    // 按玩家编号、阶段和耗时打包当前关卡的进度，供房间状态同步使用。
     internal int[] ReadHostProgress(LevelGenerator level)
     {
         if (!rosterIsHost || !ReferenceEquals(observedRoom, RoomControls.HostRoom)

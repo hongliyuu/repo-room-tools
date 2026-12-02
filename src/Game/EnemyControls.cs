@@ -60,6 +60,7 @@ internal static class EnemyControls
         return true;
     }
 
+    // 定时维持仍可冻结的怪物，清除死亡、失效或离开当前关卡的记录。
     internal static void RefreshFreezes(float now)
     {
         if (Frozen.Count == 0)

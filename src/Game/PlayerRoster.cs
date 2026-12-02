@@ -76,6 +76,7 @@ internal static class PlayerRoster
         }
     }
 
+    // 先确认目标和落点，再执行原版复活、同步位置并按最大生命值百分比补血。
     internal static ReviveResult TryRevive(PlayerSummary selected, int healthPercent, RevivalLocation location)
     {
         if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
@@ -101,15 +102,15 @@ internal static class PlayerRoster
             return ReviveResult.RevivalLocationUnavailable;
 
         avatar.Revive(false);
-        // The game's RpcTarget.All dispatch also runs the revival on the host immediately.
+        // 原版 RpcTarget.All 会在房主端立即执行，因此可以当场核对是否已经复活。
         if (GetLife(avatar) != PlayerLife.Alive)
             return ReviveResult.Unconfirmed;
 
-        // Use the native positioning RPC after revival so the owner and spectators share the new position.
+        // 复活后通过原版定位 RPC 同步，让玩家本人和旁观者看到同一位置。
         if (destination is { } target)
             MoveAvatar(avatar, target.Position, target.Rotation, moveTumble: true);
 
-        // The vanilla endpoint gives 1 HP to the owner. Apply the remaining amount through its regular heal RPC.
+        // 原版复活给玩家 1 点生命值，再通过原版治疗 RPC 补足差额。
         if (targetHealth > 1 && avatar.playerHealth)
             avatar.playerHealth.HealOther(targetHealth - 1, false);
         return ReviveResult.Revived;
@@ -212,6 +213,7 @@ internal static class PlayerRoster
         return "playerMoveNoLanding";
     }
 
+    // 传送前重新解析移动对象与目标。回卡车时按状态移动角色或死亡头部。
     internal static string MovePlayer(PlayerSummary selected, Move action, TeamTruckLanding? teamLanding = null)
     {
         if (!TryGetMoveActors(selected, action, out var mover, out var anchor))

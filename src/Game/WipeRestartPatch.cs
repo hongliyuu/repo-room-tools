@@ -10,6 +10,7 @@ internal static class WipeRestartPatch
     internal static Action<RunManager>? RestoreCheckpoint;
     internal static bool RestartingAfterWipe { get; private set; }
 
+    // 团灭时先等仍有机会触发的自动复活，否则尝试读档并让原版重开本关。
     private static bool Prefix(RunManager __instance, bool _completedLevel, ref bool _levelFailed,
         RunManager.ChangeLevelType _changeLevelType, out bool __state)
     {
@@ -22,7 +23,7 @@ internal static class WipeRestartPatch
             return false;
 
         RestoreCheckpoint?.Invoke(__instance);
-        // Normal without the failure flag reloads the current map through the native scene handoff.
+        // 清掉失败标记，让原版通过正常切场景流程重新载入当前地图。
         _levelFailed = false;
         __state = RestartingAfterWipe = true;
         return true;

@@ -191,6 +191,7 @@ internal sealed class RoomAdmins : IDisposable
         && RoomControls.HostRoom?.GetPlayer(target.ActorNumber, false) is { } player
         && PlayerBans.Account(player) is { } id && id == target.AccountId ? player : null;
 
+    // 客机仅处理当前房主的消息，房主执行操作前重查发起人授权和目标权限。
     private void Receive(EventData data)
     {
         if (data.Code != EventCode || data.CustomData is not object[] message || message.Length < 2

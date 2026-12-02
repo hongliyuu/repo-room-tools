@@ -183,6 +183,7 @@ internal sealed class ReviveRules
     private static bool CanConfigure() => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
     private bool CanEditOptions() => CanConfigure() && Automatic;
 
+    // 按倒计时或发现死亡头部触发复活，返回团灭时是否要继续留在本关。
     internal bool Tick(IReadOnlyList<PlayerSummary> players, float now, Func<PlayerSummary, ReviveResult> revive)
     {
         bool keepLevel = false;
@@ -206,6 +207,7 @@ internal sealed class ReviveRules
             bool countdownFinished = hasCountdown && now - started >= delay.Value;
             if (discovered || countdownFinished)
             {
+                // 用正无穷标记本次死亡已尝试复活，避免轮询重复触发。
                 deaths[player.AvatarId] = float.PositiveInfinity;
                 keepLevel |= revive(player) == ReviveResult.Revived;
             }
