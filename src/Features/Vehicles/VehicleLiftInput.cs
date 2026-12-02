@@ -47,7 +47,7 @@ internal sealed class VehicleLiftInput : IDisposable
             {
                 var player = SemiFunc.PlayerAvatarLocal();
                 var vehicle = ItemVehicle.GetVehicleForPlayer(player);
-                if (player && vehicle && Driver(vehicle) == player && PlayerRoster.GetLife(player) == PlayerLife.Alive)
+                if (player && vehicle && Driver(vehicle) == player)
                 {
                     localVehicle = vehicle;
                     localDirection = rise ? 1 : -1;
@@ -82,13 +82,9 @@ internal sealed class VehicleLiftInput : IDisposable
         nextSend = now + SendInterval;
     }
 
-    internal int DirectionFor(ItemVehicle vehicle)
+    // 调用方已校验房主权限、场景和驾驶席。远端输入还必须属于当前房间和车辆。
+    internal int DirectionFor(ItemVehicle vehicle, PlayerAvatar driver)
     {
-        if (!rules.DrivingLift.Value || !SceneItems.CanMoveItems)
-            return 0;
-        var driver = Driver(vehicle);
-        if (!driver || PlayerRoster.GetLife(driver) != PlayerLife.Alive)
-            return 0;
         if (vehicle == localVehicle && driver == SemiFunc.PlayerAvatarLocal())
             return localDirection;
         if (!driver.photonView || !remote.TryGetValue(driver.photonView.OwnerActorNr, out var input)
@@ -102,7 +98,7 @@ internal sealed class VehicleLiftInput : IDisposable
         if (data.Code != EventCode || data.CustomData is not object[] { Length: 3 } message
             || message[0] is not string protocol || protocol != Protocol
             || message[1] is not int vehicleId || vehicleId <= 0 || message[2] is not int direction || direction is < -1 or > 1
-            || !rules.DrivingLift.Value || RoomControls.HostRoom is not { } room || !SceneItems.CanMoveItems
+            || RoomControls.HostRoom is not { } room || !rules.CanLift
             || room.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false })
             return;
         var view = PhotonView.Find(vehicleId);
@@ -124,6 +120,10 @@ internal sealed class VehicleLiftInput : IDisposable
         remote.Clear();
     }
 
-    private static PlayerAvatar? Driver(ItemVehicle vehicle) => vehicle.isActiveAndEnabled
-        && vehicle.seats is { Length: > 0 } seats ? seats[0].seatedPlayer : null;
+    // 客机输入与房主物理步共用驾驶席和存活判定。
+    internal static PlayerAvatar? Driver(ItemVehicle vehicle)
+    {
+        var driver = vehicle.isActiveAndEnabled && vehicle.seats is { Length: > 0 } seats ? seats[0].seatedPlayer : null;
+        return driver && PlayerRoster.GetLife(driver) == PlayerLife.Alive ? driver : null;
+    }
 }

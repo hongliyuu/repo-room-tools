@@ -366,7 +366,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     // 退出旧场景时清理关联的飞行、载具、复活和名单状态，下一帧重新检查房间。
     internal void ResetScene()
     {
-        vehicleRules.LiftInput.Reset();
+        vehicleRules.Reset();
         EnemyControls.ResetProtection();
         EnemyControls.ResetFreezes();
         EnemyControls.ResetMenuKills();
