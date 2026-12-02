@@ -7,9 +7,9 @@ namespace RoomTools.Game;
 
 internal sealed class LoadingStatus
 {
-    internal enum Stage { Pending, Avatar, Rooms, Enemies, Ready, LocalReady }
+    internal enum Stage { Pending, Avatar, Rooms, Enemies, Ready, LocalReady, Intro }
     private static readonly string[] StageKeys =
-        { "loadPending", "loadAvatar", "loadRooms", "loadEnemies", "loadReady", "loadLocalReady" };
+        { "loadPending", "loadAvatar", "loadRooms", "loadEnemies", "loadReady", "loadLocalReady", "midRunAwaitIntro" };
     internal const int DelayedAfterSeconds = 20;
     private const float KickTimeout = 5f;
     internal static readonly System.Reflection.FieldInfo? AvatarsReady =
@@ -58,8 +58,8 @@ internal sealed class LoadingStatus
     internal static LevelGenerator? ActiveGenerator()
     {
         var level = LevelGenerator.Instance;
-        return level && !level.Generated && RunManager.instance && !SemiFunc.MenuLevel() && GameDirector.instance
-            && GameDirector.instance.currentState == GameDirector.gameState.Load ? level : null;
+        return level && RunManager.instance && !SemiFunc.MenuLevel() && GameDirector.instance
+            && GameDirector.instance.currentState is GameDirector.gameState.Load or GameDirector.gameState.Start ? level : null;
     }
 
     // 根据原版加载确认推断阶段。客机拿到完整的房主进度后，用它替换本地推断。
@@ -111,13 +111,25 @@ internal sealed class LoadingStatus
         var enemies = Enemies?.GetValue(current) as List<Player>;
         var spawn = isHost ? Spawn?.GetValue(current) as List<Player> : null;
         var local = isHost ? null : SemiFunc.PlayerAvatarLocal();
+        bool intro = GameDirector.instance.currentState == GameDirector.gameState.Start;
+        HashSet<int>? introReady = null;
+        if (intro)
+        {
+            introReady = new HashSet<int>();
+            foreach (var avatar in SemiFunc.PlayerGetAll())
+                if (avatar && avatar.photonView && LateJoinIntro.OwnAnimationCompleted(avatar))
+                    introReady.Add(avatar.photonView.OwnerActorNr);
+        }
         // 本地角色向房主发出生成确认后会清除此标记，可据此判断本地是否已就绪。
         bool localSpawned = local && SpawnImpulse?.GetValue(local) is false;
         foreach (var player in room.Players.Values)
         {
-            if (!players.TryGetValue(player.ActorNumber, out var entry))
-                players.Add(player.ActorNumber, entry = new Entry(player, now));
-            entry.Phase = spawn?.Contains(player) == true ? Stage.Ready
+            if (player.IsInactive)
+                continue;
+            if (!players.TryGetValue(player.ActorNumber, out var entry) || !ReferenceEquals(entry.Player, player))
+                players[player.ActorNumber] = entry = new Entry(player, now);
+            entry.Phase = introReady != null ? (introReady.Contains(player.ActorNumber) ? Stage.Ready : Stage.Intro)
+                : spawn?.Contains(player) == true ? Stage.Ready
                 : player.IsLocal && localSpawned ? Stage.LocalReady
                 : enemies?.Contains(player) == true ? Stage.Enemies
                 : modules?.Contains(player) == true ? Stage.Rooms
@@ -175,9 +187,6 @@ internal sealed class LoadingStatus
         int identity = CompareIdentity(first.Player, second.Player);
         if (identity != 0)
             return identity;
-        int ready = first.Ready.CompareTo(second.Ready);
-        if (ready != 0)
-            return ready;
         int started = first.Started.CompareTo(second.Started);
         return started != 0 ? started : first.Player.ActorNumber.CompareTo(second.Player.ActorNumber);
     }
@@ -191,12 +200,12 @@ internal sealed class LoadingStatus
     internal bool IsKickPending(Player player) =>
         kicks.Exists(kick => ReferenceEquals(kick.Target, player));
 
+    // 确认期间加载阶段可能变化，以当前房主权限和同一个 Photon 玩家为准。
     internal bool TryKick(Room room, Player player, Entry? entry, float now)
     {
-        Refresh(now);
-        if (!ReferenceEquals(room, RoomControls.HostRoom) || !ReferenceEquals(room, observedRoom) || IsKickPending(player)
-            || CanShow != (entry != null)
-            || (entry != null && (!Roster.Contains(entry) || !ReferenceEquals(entry.Player, player) || entry.Ready))
+        RefreshKicks(now);
+        if (!ReferenceEquals(room, RoomControls.HostRoom) || IsKickPending(player)
+            || (entry != null && !ReferenceEquals(entry.Player, player))
             || !PlayerRoster.TryKick(player))
             return false;
 

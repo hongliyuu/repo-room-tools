@@ -123,7 +123,9 @@ internal sealed class LoadingPanel : VisualElement
     internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
     {
         bool loadingNow = loading.CanShow;
-        if (!loadingNow && !expanded)
+        bool waitingForLateJoin = RoomControls.HostRoom != null
+            && lateJoining.Progress.Exists(entry => entry.Seconds >= LoadingStatus.DelayedAfterSeconds);
+        if (!loadingNow && !expanded && !waitingForLateJoin)
         {
             Hide();
             return;
@@ -291,13 +293,13 @@ internal sealed class LoadingPanel : VisualElement
     // 浮层可能跨帧打开，执行前确认名单、输入状态和被选玩家仍有效。
     private void AskKick(Row row)
     {
-        if (!Interactive || !Application.isFocused || (!displayedLoading && !ShortcutHeld()) || !row.Kick.enabledInHierarchy
+        if (!Interactive || !Application.isFocused || !row.Kick.enabledInHierarchy
             || displayedRoom is not { } room || row.Player is not { } player)
             return;
         var entry = row.Entry;
         ConfirmationOverlay.Show(row.Kick, text["confirmKick"], () =>
         {
-            if (!Interactive || !Application.isFocused || (!displayedLoading && !ShortcutHeld())
+            if (!Interactive || !Application.isFocused
                 || !ReferenceEquals(row.Player, player) || !loading.TryKick(room, player, entry, Time.unscaledTime))
                 return;
             row.Kick.text = text["loadKickPending"];

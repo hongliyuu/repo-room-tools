@@ -223,7 +223,8 @@ internal sealed class RoomStateSync : IDisposable
             int actor = values[i];
             int phase = values[i + 1];
             int seconds = values[i + 2];
-            if (room.GetPlayer(actor, false) == null || phase is < 0 or > (int)LoadingStatus.Stage.Ready || seconds < 0
+            bool validPhase = phase is >= 0 and <= (int)LoadingStatus.Stage.Ready or (int)LoadingStatus.Stage.Intro;
+            if (room.GetPlayer(actor, false) == null || !validPhase || seconds < 0
                 || !rows.TryAdd(actor, ((LoadingStatus.Stage)phase, seconds)))
                 return null;
         }

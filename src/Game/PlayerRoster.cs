@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using ExitGames.Client.Photon;
 using HarmonyLib;
 using Photon.Pun;
 using Photon.Realtime;
@@ -12,6 +13,7 @@ namespace RoomTools.Game;
 
 internal static class PlayerRoster
 {
+    private const byte NativeKickEvent = 123;
     private static readonly FieldInfo? DeadSet = AccessTools.Field(typeof(PlayerAvatar), "deadSet");
     private static readonly FieldInfo? Disabled = AccessTools.Field(typeof(PlayerAvatar), "isDisabled");
     private static readonly FieldInfo? DeathHead = AccessTools.Field(typeof(PlayerAvatar), "playerDeathHead");
@@ -476,13 +478,14 @@ internal static class PlayerRoster
             && TryKick(player);
     }
 
+    // 使用原版房主踢出事件，并把 Photon 是否接受发送反馈给名单。
     internal static bool TryKick(Player player)
     {
         if (!CanKick(player))
             return false;
 
-        NetworkManager.instance.KickPlayer(player);
-        return true;
+        return PhotonNetwork.RaiseEvent(NativeKickEvent, new object[] { player.ActorNumber },
+            new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
     }
 
     internal static bool IsActiveRound() =>
