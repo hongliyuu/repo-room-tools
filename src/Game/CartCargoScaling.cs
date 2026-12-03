@@ -22,6 +22,7 @@ internal sealed class CartCargoScaling
     internal const int MaximumCrouchSeconds = 10;
     private const float CartScaleSpeed = 0.9f;
     private const float PlayerScaleSeconds = 0.65f;
+    private const float CartTopMargin = 2f;
 
     private static readonly FieldInfo? GrabEnemy = AccessTools.Field(typeof(PhysGrabObject), "enemyRigidbody");
     private static readonly FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
@@ -334,13 +335,15 @@ internal sealed class CartCargoScaling
         }
 
         leaving.Clear();
-        // 缩放动画或抓取中的箱子可能短暂脱离车厢重叠检测；已在车内时保留当前缩放，避免反复缩小/还原。
+        // 缩放后的碰撞体会变小，不能再用重叠结果判断是否还在车里；用物品中心的稳定区域补回目标。
         if (shrinking)
             foreach (var (item, percent) in scaled)
-                if (item && !desired.ContainsKey(item) && StillInCart(item))
+                if (item && !desired.ContainsKey(item) && InsideAnyCart(carts, item)
+                    && item.TryGetComponent<PhysGrabObject>(out var cargo) && TryGetCargoPercent(cargo, out int current)
+                    && current == percent)
                     desired[item] = percent;
         foreach (var item in scaled.Keys)
-            if (!item || (!desired.ContainsKey(item) && now - scaledAt.GetValueOrDefault(item) >= 0.75f))
+            if (!item || !desired.ContainsKey(item))
                 leaving.Add(item!);
         foreach (var item in leaving)
             Restore(item);
@@ -357,7 +360,7 @@ internal sealed class CartCargoScaling
             bool owned = scaled.TryGetValue(target, out int applied);
             if (active && (!owned || applied == percent))
                 continue;
-            if (owned && applied == percent && now - scaledAt.GetValueOrDefault(target) < 1f)
+            if (owned && applied == percent && now - scaledAt.GetValueOrDefault(target) < 0.5f)
                 continue;
             bool deadHead = target.TryGetComponent<PlayerDeathHead>(out _);
             if (!deadHead && target.TryGetComponent<PhysGrabObject>(out var item)
@@ -375,13 +378,30 @@ internal sealed class CartCargoScaling
 
     private void ReadCargo(PhysGrabCart cart, Transform volume)
     {
-        // 以车口实际区域判定：任意碰撞体进入车口就开始缩小；不向上扩大，避免靠近车体触发。
-        foreach (var item in SceneItems.ObjectsInCartBox(cart, volume.position, volume.localScale * 0.5f, volume.rotation))
+        // 统一的检测区域：车口加上方余量，不再按大件/手持物品单独分支。
+        var halfSize = volume.localScale * 0.5f;
+        var center = volume.position + volume.up * (CartTopMargin * 0.5f);
+        halfSize.y += CartTopMargin * 0.5f;
+        halfSize.x *= 1.15f;
+        halfSize.z *= 1.15f;
+        foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, volume.rotation))
         {
             var target = item.gameObject;
-            if (!desired.ContainsKey(target) && TryGetCargoPercent(item, out int percent))
-                desired[target] = percent;
+            if (desired.ContainsKey(target) || !TryGetCargoPercent(item, out int percent))
+                continue;
+            desired[target] = percent;
         }
+    }
+
+    // 车口上方留出较大余量，让盖在车上的大件也能触发；缩小后只要中心还在这个区域就保持。
+    private static bool CartRegionContains(Transform volume, Vector3 point)
+    {
+        Vector3 offset = Quaternion.Inverse(volume.rotation) * (point - volume.position);
+        Vector3 half = volume.localScale * 0.5f;
+        return Mathf.Abs(offset.x) <= half.x * 1.15f
+            && Mathf.Abs(offset.z) <= half.z * 1.15f
+            && offset.y >= -half.y - 0.3f
+            && offset.y <= half.y + CartTopMargin;
     }
 
     private static EnemyHealth? EnemyFromCartObject(PhysGrabObject item)
@@ -604,8 +624,19 @@ internal sealed class CartCargoScaling
             && Mathf.Abs(offset.y) <= size.y + verticalTolerance;
     }
 
-    private static bool StillInCart(GameObject item) =>
-        item && item.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector) && detector.inCart;
+    private static bool InsideAnyCart(PhysGrabCart[] carts, GameObject item)
+    {
+        if (!item || !item.TryGetComponent<PhysGrabObject>(out var cargo))
+            return false;
+        if (carts.Length > 0 && cargo.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector)
+            && detector.inCart)
+            return true;
+        foreach (var cart in carts)
+            if (cart && SceneItems.GetCartVolume(cart) is { } volume
+                && CartRegionContains(volume, cargo.centerPoint))
+                return true;
+        return false;
+    }
 
     private static Vector3 FeetPosition(PlayerAvatar avatar)
     {
