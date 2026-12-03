@@ -57,8 +57,20 @@ internal sealed class PlayerBans
             postfix: new HarmonyMethod(typeof(PlayerBans), nameof(PlayerLeft)));
     }
 
-    internal static string? Account(Player player) => GameManager.instance && !GameManager.instance.localTest
-        && !string.IsNullOrWhiteSpace(player.UserId) ? player.UserId : null;
+    internal static string? Account(Player player)
+    {
+        if (!GameManager.instance || GameManager.instance.localTest)
+            return null;
+        if (!string.IsNullOrWhiteSpace(player.UserId))
+            return player.UserId;
+
+        // Photon 这一局没有填 UserId 时，退回玩家头像上的 SteamID；
+        // 封禁、永久封禁和管理员授权都依赖同一个稳定身份。
+        var avatar = SemiFunc.PlayerGetAll().FirstOrDefault(candidate =>
+            candidate && candidate.photonView && candidate.photonView.Owner?.ActorNumber == player.ActorNumber);
+        string? steamId = avatar ? SemiFunc.PlayerGetSteamID(avatar) : null;
+        return string.IsNullOrWhiteSpace(steamId) ? null : steamId;
+    }
 
     internal bool IsBanned(Player player)
     {
