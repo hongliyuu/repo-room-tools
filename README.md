@@ -1,6 +1,7 @@
 # RoomTools
 
-R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。
+R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。  
+Host tools and room management for R.E.P.O. Press `Insert` to open.
 
 ## 中文
 
@@ -15,21 +16,21 @@ R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。
 - **辅助**：第三人称、灵魂出窍、透视与扫描、背起队友。
 - **管理员**：安装 RoomTools 的管理员可请求房主执行大部分房间操作，但不能操作房主、授予管理员或管理存档。
 
-### 安装
-
-1. 安装 BepInEx 5。
-2. 将 `RoomTools.dll` 放入 `BepInEx/plugins/`。
-3. 启动游戏，按 `Insert` 打开面板。
-
-必需依赖：
+### 必需依赖
 
 - **BepInEx 5**
 - **ScalerCore 1.1.1 或更高**
 - **CarryFriend 1.0.5**
 
-请先安装以上依赖。ScalerCore 用于购物车货物缩小和队友缩放，CarryFriend 用于背起队友。
+ScalerCore 用于购物车货物缩小和队友缩放，CarryFriend 用于背起队友。
 
-房主安装即可使用房间工具。客人安装后可以查看同步状态、使用本机功能并接收管理员操作。
+### 安装
+
+1. 安装以上依赖。
+2. 将 `RoomTools.dll` 放入 `BepInEx/plugins/`。
+3. 启动游戏，按 `Insert` 打开面板。
+
+房主安装后即可使用房间工具。客人安装后可查看同步状态、使用本机功能，并响应管理员操作。
 
 ### 配置
 
@@ -49,28 +50,28 @@ BepInEx/config/hongliyuu.roomtools.cfg
 
 - **Room**: View host, region, player count and join status; manage room settings, late joining and save protection.
 - **Players**: Online roster, heal/revive, teleport, kick, ban, administrators and host transfer.
-- **Level & Shop**: Change map, restart, skip, return to lobby, extraction points, shop stock and draws.
+- **Levels & Shop**: Change map, restart, skip, return to lobby, extraction points, shop stock and draws.
 - **Items & Vehicles**: Find and teleport scene items, recharge, restore value; spawn equipment, valuables, enemies and vehicles.
 - **Enemies**: Kill, freeze, protect and spawn.
 - **Upgrades**: Shared upgrades, level limits and temporary adjustments.
 - **Extras**: Third-person camera, out-of-body camera, ESP/scan labels and carrying teammates.
 - **Admins**: Admins with RoomTools can request most room actions from the host, but cannot target the host, grant admins or manage saves.
 
-### Installation
-
-1. Install BepInEx 5.
-2. Place `RoomTools.dll` in `BepInEx/plugins/`.
-3. Launch the game and press `Insert`.
-
-Required dependencies:
+### Required Dependencies
 
 - **BepInEx 5**
 - **ScalerCore 1.1.1 or newer**
 - **CarryFriend 1.0.5**
 
-Install these dependencies first. ScalerCore provides cart cargo shrinking and teammate scaling. CarryFriend provides teammate carrying.
+ScalerCore provides cart cargo shrinking and teammate scaling. CarryFriend provides teammate carrying.
 
-The host needs RoomTools for room tools. Clients with RoomTools can view synced state, use local features and receive admin actions.
+### Installation
+
+1. Install the dependencies above.
+2. Place `RoomTools.dll` in `BepInEx/plugins/`.
+3. Launch the game and press `Insert`.
+
+The host needs RoomTools for room tools. Clients with RoomTools can view synced state, use local features and respond to admin actions.
 
 ### Configuration
 
