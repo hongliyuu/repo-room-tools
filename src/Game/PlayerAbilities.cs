@@ -1,3 +1,4 @@
+using System.Reflection;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Photon.Pun;
@@ -10,6 +11,8 @@ internal sealed class PlayerAbilities
 {
     private const float FlightSpeed = 6f;
     private const float SprintFlightSpeed = 12f;
+    private static readonly FieldInfo? HurtFreeze = AccessTools.Field(typeof(PlayerHealth), "hurtFreeze");
+    private static readonly FieldInfo? HurtFreezeTimer = AccessTools.Field(typeof(PlayerHealth), "hurtFreezeTimer");
     private static PlayerAbilities? instance;
     private readonly PlayerAbilitySync sync;
     private AccessTools.FieldRef<PlayerAvatar, bool> isTumbling = null!;
@@ -122,8 +125,29 @@ internal sealed class PlayerAbilities
         if (ItemVehicle.GetVehicleForPlayer(avatar) && avatar.physGrabber)
             avatar.physGrabber.ReleaseObject(-1, 0f);
         StandForFlight(flying, starting: true);
+        ClearNegativeEffects(tumble(avatar), avatar);
         UseFlightBody(flying.rb);
         return true;
+    }
+
+    // 飞行和无僵直共用控制免疫判断；飞行开启时还要清掉已经挂上的冻结和硬直。
+    internal bool IsStaggerImmune(PlayerAvatar avatar) => avatar
+        && (NoStagger.Value || (flying && flying.playerAvatarScript == avatar));
+
+    private static void ClearNegativeEffects(PlayerTumble? current, PlayerAvatar avatar)
+    {
+        if (avatar && avatar.playerHealth)
+        {
+            HurtFreeze?.SetValue(avatar.playerHealth, false);
+            HurtFreezeTimer?.SetValue(avatar.playerHealth, 0f);
+        }
+        if (!current)
+            return;
+        current.TumbleOverrideTime(0f);
+        if (SemiFunc.IsMasterClientOrSingleplayer())
+            current.TumbleSet(false, false, true);
+        else
+            current.TumbleRequest(false, false);
     }
 
     private void StandForFlight(PlayerController controller, bool starting)
@@ -303,22 +327,19 @@ internal sealed class PlayerAbilities
     private static class NoStaggerTumbleSet
     {
         private static bool Prefix(bool __0, PlayerTumble __instance) => !__0
-            || instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+            || !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleForce))]
     private static class NoStaggerTumbleForce
     {
-        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+        private static bool Prefix(PlayerTumble __instance) => !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleTorque))]
     private static class NoStaggerTumbleTorque
     {
-        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+        private static bool Prefix(PlayerTumble __instance) => !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PhysGrabObject), nameof(PhysGrabObject.GrabStarted))]
@@ -326,40 +347,36 @@ internal sealed class PlayerAbilities
     {
         private static bool Prefix(PhysGrabObject __instance)
         {
-            if (instance?.NoStagger.Value != true)
-                return true;
             var tumble = __instance.GetComponent<PlayerTumble>();
-            return !tumble || !tumble.playerAvatar || tumble.playerAvatar != PlayerAvatar.instance;
+            return !tumble || !Immune(tumble);
         }
     }
+
+    private static bool Immune(PlayerTumble tumble) =>
+        tumble && tumble.playerAvatar && instance?.IsStaggerImmune(tumble.playerAvatar) == true;
 
     [HarmonyPatch(typeof(PlayerHealth), nameof(PlayerHealth.HurtFreezeOverride))]
     private static class NoStaggerHurtFreeze
     {
-        private static bool Prefix(PlayerHealth __instance) => instance?.NoStagger.Value != true
-            || __instance.GetComponentInParent<PlayerAvatar>() != PlayerAvatar.instance;
+        private static bool Prefix(PlayerHealth __instance) =>
+            instance?.IsStaggerImmune(__instance.GetComponentInParent<PlayerAvatar>()) != true;
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleStunTime))]
     private static class NoStaggerTumbleStun
     {
-        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+        private static bool Prefix(PlayerTumble __instance) => !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleOverride))]
     private static class NoStaggerTumbleOverride
     {
-        private static bool Prefix(bool __0, PlayerTumble __instance) => !__0
-            || instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+        private static bool Prefix(bool __0, PlayerTumble __instance) => !__0 || !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleOverrideTime))]
     private static class NoStaggerTumbleOverrideTime
     {
-        private static bool Prefix(float __0, PlayerTumble __instance) => __0 <= 0f
-            || instance?.NoStagger.Value != true
-            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+        private static bool Prefix(float __0, PlayerTumble __instance) => __0 <= 0f || !Immune(__instance);
     }
 }
