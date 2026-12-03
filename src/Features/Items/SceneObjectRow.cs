@@ -142,7 +142,8 @@ internal sealed class SceneObjectRow : VisualElement
             value.text = value.tooltip = SceneItems.ReadValue(target) is int dollars
                 ? "$" + SemiFunc.DollarGetString(dollars) : "—";
         SetAvailability(move, SceneItems.MoveToHostBlockReason(target));
-        SetAvailability(movePlayer, PlayerRoster.CanMoveNear(target) ? null : "sceneItemMoveUnavailable");
+        SetAvailability(movePlayer, PlayerRoster.CanMoveNear(target) || RoomAdmins.Instance?.CanRequest == true
+            ? null : "sceneItemMoveUnavailable");
         if (restoreValue)
             SetAvailability(extra, SceneItemActions.RestoreValueBlockReason(target));
         else if (rechargeable)

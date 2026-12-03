@@ -13,20 +13,18 @@ namespace RoomTools.Game;
 
 internal sealed class RoomAdmins : IDisposable
 {
-    internal enum Action
-    {
-        Heal, Revive, Kick, Kill, Knockdown, StandUp,
-        MoveToPlayer, BringPlayer, MoveToTruck, BanRoom, BanPermanent,
-        TeamHeal, TeamRevive, TeamToTruck
-    }
+    internal enum Action { Heal, Revive, Kick, Kill, Knockdown, StandUp, MoveToPlayer, BringPlayer, MoveToTruck, BanRoom, BanPermanent, TeamHeal, TeamRevive, TeamToTruck }
+    internal enum WorldAction { MoveToHost, GoToPlayer, Recharge, RestoreValue, DeleteEquipment }
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
-    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3;
+    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4;
+    internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigEntry<string> saved;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
     private readonly Func<Player, int, Action, bool> execute;
+    private readonly Func<Player, int, WorldAction, bool> executeWorld;
     private readonly System.Action<bool> reply;
     private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
     private readonly HashSet<int> inheritedRoles = new();
@@ -41,11 +39,13 @@ internal sealed class RoomAdmins : IDisposable
     private float deadline;
 
     internal RoomAdmins(ConfigFile config, ManualLogSource logger, RoomActivity activity,
-        Func<Player, int, Action, bool> execute, System.Action<bool> reply)
+        Func<Player, int, Action, bool> execute, Func<Player, int, WorldAction, bool> executeWorld,
+        System.Action<bool> reply)
     {
         this.logger = logger;
         this.activity = activity;
         this.execute = execute;
+        this.executeWorld = executeWorld;
         this.reply = reply;
         saved = config.Bind("Moderation", "Administrators", string.Empty, "Accounts authorized as administrators in rooms you host.");
         foreach (string entry in saved.Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
@@ -66,6 +66,7 @@ internal sealed class RoomAdmins : IDisposable
         }
         client = PhotonNetwork.NetworkingClient;
         client.EventReceived += Receive;
+        Instance = this;
     }
 
     internal int Revision { get; private set; }
@@ -151,6 +152,20 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal string SendWorld(int viewId, WorldAction action)
+    {
+        if (!CanRequest || viewId <= 0)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int id = ++requestId;
+        if (!SendTo(host, WorldRequest, id, viewId, (int)action))
+            return "playerActionUnavailable";
+        pending = id;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -182,7 +197,12 @@ internal sealed class RoomAdmins : IDisposable
         }
     }
 
-    public void Dispose() => client.EventReceived -= Receive;
+    public void Dispose()
+    {
+        client.EventReceived -= Receive;
+        if (Instance == this)
+            Instance = null;
+    }
 
     private void RefreshRoom()
     {
@@ -250,6 +270,21 @@ internal sealed class RoomAdmins : IDisposable
                 return;
             nextRequest[data.Sender] = now + 0.3f;
             SendTo(data.Sender, Roles, roles);
+            return;
+        }
+        if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest
+            && message[3] is int viewId && message[4] is int worldAction
+            && worldAction >= 0 && worldAction <= (int)WorldAction.DeleteEquipment)
+        {
+            if (nextRequest.GetValueOrDefault(data.Sender) > now)
+                return;
+            nextRequest[data.Sender] = now + 0.3f;
+            if (!IsGrantedPlayer(sender) || viewId <= 0)
+            {
+                SendTo(data.Sender, Reply, worldRequest, false);
+                return;
+            }
+            SendTo(data.Sender, Reply, worldRequest, executeWorld(sender, viewId, (WorldAction)worldAction));
             return;
         }
         if (kind != Request || message.Length != 5 || message[2] is not int request

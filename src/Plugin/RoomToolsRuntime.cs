@@ -121,7 +121,8 @@ internal sealed class RoomToolsRuntime : IDisposable
             RoomInventory.Install(harmony);
             RoomInventory.Instance = new RoomInventory(config, logger);
         }, () => RoomInventory.Instance = null);
-        roomAdmins = new RoomAdmins(config, logger, activity, playerActions.ApplyAdminAction, NotifyAdminResult);
+        roomAdmins = new RoomAdmins(config, logger, activity, playerActions.ApplyAdminAction, AdminWorldActions.Execute,
+            NotifyAdminResult);
         lifetime.Add(roomAdmins.Dispose);
 
         return joins;

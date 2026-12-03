@@ -246,7 +246,7 @@ internal static class SceneItems
     internal static string? RechargeBlockReason(PhysGrabObject? obj, out ItemBattery? battery)
     {
         battery = null;
-        if (!CanRead || !RoundControls.CanEdit)
+        if (!CanRead || (!RoundControls.CanEdit && RoomAdmins.Instance?.CanRequest != true))
             return "sceneItemMoveUnavailable";
         if (obj == null || obj.dead || !obj.isActiveAndEnabled)
             return "sceneItemGone";
@@ -286,7 +286,7 @@ internal static class SceneItems
         && (collider.GetComponentInParent<HurtCollider>() is { deathPit: true, isActiveAndEnabled: true }
             || collider.GetComponentInParent<DeathPitForce>() is { isActiveAndEnabled: true });
 
-    internal static bool CanMoveItems => CanRead && RoundControls.CanEdit &&
+    internal static bool CanMoveItems => CanRead && (RoundControls.CanEdit || RoomAdmins.Instance?.CanRequest == true) &&
         (!SemiFunc.RunIsShop() || RoundControls.CanSetShopCurrency);
 
     // 界面和执行入口共用基础条件。实际落点只在发起传送时搜索。

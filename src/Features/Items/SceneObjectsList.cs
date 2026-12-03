@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using Photon.Pun;
 using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -260,6 +261,13 @@ internal sealed class SceneObjectsList : VisualElement
     private void Run(PhysGrabObject obj, Func<PhysGrabObject, string?> action, string success)
     {
         ResetConfirmation();
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest && AdminWorldAction(action) is { } worldAction
+            && obj.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0)
+        {
+            string result = admins.SendWorld(view.ViewID, worldAction);
+            notify(text[result], result == "adminRequestSent");
+            return;
+        }
         string? errorKey;
         try
         {
@@ -275,4 +283,15 @@ internal sealed class SceneObjectsList : VisualElement
         notify(text[errorKey ?? success], errorKey == null);
         Refresh();
     }
+
+    private static RoomAdmins.WorldAction? AdminWorldAction(Func<PhysGrabObject, string?> action) =>
+        action.Method.Name switch
+        {
+            nameof(SceneItems.TryMoveToHost) => RoomAdmins.WorldAction.MoveToHost,
+            nameof(PlayerRoster.TryMoveNear) => RoomAdmins.WorldAction.GoToPlayer,
+            nameof(SceneItems.TryRecharge) => RoomAdmins.WorldAction.Recharge,
+            nameof(SceneItemActions.TryRestoreValue) => RoomAdmins.WorldAction.RestoreValue,
+            nameof(SceneItemActions.TryDeleteEquipment) => RoomAdmins.WorldAction.DeleteEquipment,
+            _ => null
+        };
 }

@@ -40,7 +40,8 @@ internal static class SceneItemActions
     // 已登记的装备和待售商品都有删除入口，商店条件包含结算状态检查。
     internal static string? DeleteEquipmentBlockReason(PhysGrabObject? obj)
     {
-        if (!SceneItems.CanMoveItems || !StatsManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
+        if (!SceneItems.CanMoveItems || !StatsManager.instance
+            || (!SemiFunc.IsMasterClientOrSingleplayer() && RoomAdmins.Instance?.CanRequest != true))
             return "sceneItemMoveUnavailable";
         if (obj == null || obj.dead)
             return "sceneItemGone";
