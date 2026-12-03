@@ -547,6 +547,18 @@ internal static class PlayerRoster
         return true;
     }
 
+    internal static bool CanTransferHost(PlayerSummary selected) =>
+        GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && selected.ActorNumber > 0
+        && !selected.IsHost && PhotonNetwork.CurrentRoom?.GetPlayer(selected.ActorNumber, false)
+            is { IsInactive: false } player && player.ActorNumber != PhotonNetwork.LocalPlayer?.ActorNumber;
+
+    internal static bool TryTransferHost(PlayerSummary selected)
+    {
+        if (!CanTransferHost(selected) || RoomControls.CurrentRoom?.GetPlayer(selected.ActorNumber, false) is not { } player)
+            return false;
+        return PhotonNetwork.SetMasterClient(player);
+    }
+
     internal static bool CanKick(PlayerSummary selected) => selected.ActorNumber > 0 && !selected.IsHost
         && RoomControls.HostRoom?.GetPlayer(selected.ActorNumber, false) is { } player
         && CanKick(player) && (selected.AccountId == null || selected.AccountId == PlayerBans.Account(player));

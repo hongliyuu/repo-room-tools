@@ -35,6 +35,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly Button rescue;
     private readonly Button kill;
     private readonly Button knockdown;
+    private readonly Button transfer;
     private readonly (PlayerRoster.Move Move, Button Button)[] moveButtons;
     private readonly Button kick;
     private readonly Button banRoom;
@@ -196,6 +197,7 @@ internal sealed class PlayersPage : VisualElement
         admin = AddAction(access, "adminGrant", ToggleAdmin);
 
         var moderation = AddGroup("playerModerationGroup", out _);
+        transfer = AddAction(moderation, "roomTransferHost", AskTransferHost, ButtonTone.Caution);
         kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
         banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
         banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);
@@ -457,6 +459,8 @@ internal sealed class PlayersPage : VisualElement
             && ((canManage && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)))
                 || admins.CanAct(controlTarget, knockdownAction)));
         SetControlEnabled(kick, canKick);
+        SetControlEnabled(transfer, canManage && selection is { } transferTarget
+            && PlayerRoster.CanTransferHost(transferTarget));
         bool canBan = selection is { } banTarget && (bans.CanBan(banTarget)
             || admins.CanAct(banTarget, RoomAdmins.Action.BanRoom));
         SetControlEnabled(banRoom, canBan);
@@ -592,6 +596,19 @@ internal sealed class PlayersPage : VisualElement
             { } result => text.Format("outfitCopiedPartial", result.Skipped),
         };
         notify(message, outcome != null);
+    }
+
+    private void AskTransferHost()
+    {
+        if (selection is not { } player || !PlayerRoster.CanTransferHost(player))
+            return;
+        ConfirmationOverlay.Show(transfer, text["roomTransferHostConfirm"],
+            () =>
+            {
+                bool transferred = PlayerRoster.TryTransferHost(player);
+                notify(text[transferred ? "roomTransferHostDone" : "playerActionUnavailable"], transferred);
+                RefreshActions();
+            }, text.Format("roomTransferHostPrompt", DisplayName(player)), caution: true);
     }
 
     private void AskKick()
