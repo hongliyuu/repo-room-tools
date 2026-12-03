@@ -21,6 +21,13 @@ R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。
 2. 将 `RoomTools.dll` 放入 `BepInEx/plugins/`。
 3. 启动游戏，按 `Insert` 打开面板。
 
+可选依赖：
+
+- **ScalerCore 1.1.1 或更高**：购物车货物缩小、队友缩放。
+- **CarryFriend 1.0.5**：背起队友。
+
+未安装时对应功能不可用，其他功能不受影响。ScalerCore 和 CarryFriend 都是软依赖，不需要强制安装。
+
 房主安装即可使用房间工具。客人安装后可以查看同步状态、使用本机功能并接收管理员操作。
 
 ### 配置
@@ -37,7 +44,7 @@ BepInEx/config/hongliyuu.roomtools.cfg
 
 - 基础房间功能支持原版客户端加入。
 - 管理员请求、部分同步和界面功能需要双方安装 RoomTools。
-- “背起队友”需要安装 CarryFriend；未安装时不影响其他功能。
+- 购物车缩小需要 ScalerCore 1.1.1 或更高；“背起队友”需要 CarryFriend 1.0.5。两者都是可选依赖。
 
 ### 已知问题
 
@@ -66,6 +73,13 @@ BepInEx/config/hongliyuu.roomtools.cfg
 2. Place `RoomTools.dll` in `BepInEx/plugins/`.
 3. Launch the game and press `Insert`.
 
+Optional dependencies:
+
+- **ScalerCore 1.1.1 or newer**: cart cargo shrinking and teammate scaling.
+- **CarryFriend 1.0.5**: carrying teammates.
+
+Both are soft dependencies. If missing, only the related features are unavailable.
+
 The host needs RoomTools for room tools. Clients with RoomTools can view synced state, use local features and receive admin actions.
 
 ### Configuration
@@ -80,7 +94,7 @@ Language, theme, UI scale, shortcuts and feature toggles can be changed in game.
 
 - Vanilla clients can join and use basic room features.
 - Admin requests, some synchronization and UI features require RoomTools on both sides.
-- Carrying teammates requires CarryFriend. Other features work without it.
+- Cart shrinking requires ScalerCore 1.1.1 or newer. Carrying teammates requires CarryFriend 1.0.5. Both are optional.
 
 ### Known Issues
 
