@@ -37,6 +37,7 @@ internal sealed class CartCargoScaling
     private static FieldInfo? playerScaleCoroutine;
     private readonly ManualLogSource logger;
     private readonly Dictionary<GameObject, int> scaled = new();
+    private readonly Dictionary<GameObject, float> scaledAt = new();
     private readonly Dictionary<GameObject, int> desired = new();
     private readonly List<GameObject> leaving = new();
     private readonly List<EnemyHealth> enemies = new();
@@ -294,6 +295,7 @@ internal sealed class CartCargoScaling
         desired.Clear();
         crushTargets.Clear();
         enemies.Clear();
+        float now = Time.unscaledTime;
         if (crush && EnemyDirector.instance)
             foreach (var parent in EnemyDirector.instance.enemiesSpawned)
                 if (parent && EnemySpawned!.GetValue(parent) is true && EnemyBody!.GetValue(parent) is Enemy enemy
@@ -333,8 +335,13 @@ internal sealed class CartCargoScaling
         }
 
         leaving.Clear();
+        // 缩放动画或抓取中的箱子可能短暂脱离车厢重叠检测；已在车内时保留当前缩放，避免反复缩小/还原。
+        if (shrinking)
+            foreach (var (item, percent) in scaled)
+                if (item && !desired.ContainsKey(item) && StillInCart(item))
+                    desired[item] = percent;
         foreach (var item in scaled.Keys)
-            if (!item || !desired.ContainsKey(item))
+            if (!item || (!desired.ContainsKey(item) && now - scaledAt.GetValueOrDefault(item) >= 0.75f))
                 leaving.Add(item!);
         foreach (var item in leaving)
             Restore(item);
@@ -351,6 +358,8 @@ internal sealed class CartCargoScaling
             bool owned = scaled.TryGetValue(target, out int applied);
             if (active && (!owned || applied == percent))
                 continue;
+            if (owned && applied == percent && now - scaledAt.GetValueOrDefault(target) < 1f)
+                continue;
             bool deadHead = target.TryGetComponent<PlayerDeathHead>(out _);
             if (!deadHead && target.TryGetComponent<PhysGrabObject>(out var item)
                 && SceneItems.MoveBlockReason(item, asCargo: true, allowHeld: true) != null)
@@ -358,6 +367,7 @@ internal sealed class CartCargoScaling
             if (ApplyScale(target, percent, active, deadHead))
             {
                 scaled[target] = percent;
+                scaledAt[target] = now;
                 if (target.TryGetComponent<PhysGrabObject>(out var cargo) && SceneItems.IsHeld(cargo))
                     logger.LogDebug($"Cart cargo began scaling to {percent}% while held: {cargo.name}.");
             }
@@ -494,8 +504,9 @@ internal sealed class CartCargoScaling
             scaleFactor!.SetValue(options, percent / 100f);
             ignoreBonk!.SetValue(options, true);
             var args = new[] { target, options };
+            // ApplyIfNotScaled 返回 true 表示已派发缩放 RPC；IsScaled 要等动画开始后才稳定。
             if (!active)
-                return apply!.Invoke(null, args) is true && isScaled!(target);
+                return apply!.Invoke(null, args) is true;
             rescale!.Invoke(null, args);
             return isScaled!(target);
         }, deadHead);
@@ -598,6 +609,9 @@ internal sealed class CartCargoScaling
             && Mathf.Abs(offset.y) <= size.y + verticalTolerance;
     }
 
+    private static bool StillInCart(GameObject item) =>
+        item && item.TryGetComponent<PhysGrabObjectImpactDetector>(out var detector) && detector.inCart;
+
     private static Vector3 FeetPosition(PlayerAvatar avatar)
     {
         if (PlayerCollider?.GetValue(avatar) is Collider collider && collider && collider.enabled)
@@ -615,7 +629,10 @@ internal sealed class CartCargoScaling
             if (!item)
                 leaving.Add(item!);
         foreach (var item in leaving)
+        {
             scaled.Remove(item);
+            scaledAt.Remove(item);
+        }
         leaving.Clear();
     }
 
@@ -637,7 +654,10 @@ internal sealed class CartCargoScaling
                 restore!(item);
                 return true;
             }))
+        {
             scaled.Remove(item!);
+            scaledAt.Remove(item!);
+        }
     }
 
     private bool UseScalerCore(Func<bool> action, bool deadHead = false)
