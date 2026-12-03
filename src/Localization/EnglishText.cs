@@ -38,6 +38,7 @@ internal static class EnglishText
         ["labelsBatteryValue"] = "{0}% battery",
         ["spawn"] = "Spawn",
         ["spawnItems"] = "Spawn items",
+        ["spawnVehicles"] = "Spawn vehicles",
         ["spawnMonsters"] = "Spawn enemies",
         ["spawnEnemies"] = "Enemies",
         ["enemyList"] = "Active enemies",

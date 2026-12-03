@@ -8,7 +8,7 @@ namespace RoomTools.Game;
 
 internal static class SpawnCatalog
 {
-    internal enum Kind { Equipment, Valuables, Enemies }
+    internal enum Kind { Equipment, Vehicles, Valuables, Enemies }
 
     internal sealed class Entry
     {
@@ -40,9 +40,18 @@ internal static class SpawnCatalog
     internal static IEnumerable<Entry> Read(Kind kind) => kind switch
     {
         Kind.Equipment => ReadEquipment(),
+        Kind.Vehicles => ReadVehicles(),
         Kind.Valuables => ReadValuables(),
         _ => ReadEnemies()
     };
+
+    // 载具页只展示装备目录里的推车和载具，生成流程与装备一致。
+    private static IEnumerable<Entry> ReadVehicles()
+    {
+        foreach (var entry in ReadEquipment())
+            if (entry.Category == "sceneItemsVehicles")
+                yield return new Entry(Kind.Vehicles, entry.Name, entry.Category, entry.Prefabs, entry.Item);
+    }
 
     private static IEnumerable<Entry> ReadEquipment()
     {

@@ -152,7 +152,10 @@ internal sealed class RoomToolsMenu : IDisposable
         {
             var vehicles = new SceneObjectsList(text, logger, Notify);
             Watch(vehicles, vehicles.Refresh, vehicles.Reset);
+            var spawn = new SpawnPage(text, SpawnCatalog.Kind.Vehicles, logger, Notify);
+            Watch(spawn, () => spawn.Refresh());
             return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
+                (text["spawnVehicles"], spawn),
                 (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)),
                 (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
         });

@@ -38,6 +38,7 @@ internal static class ChineseText
         ["labelsBatteryValue"] = "电量 {0}%",
         ["spawn"] = "生成",
         ["spawnItems"] = "生成物品",
+        ["spawnVehicles"] = "生成载具",
         ["spawnMonsters"] = "生成怪物",
         ["spawnEnemies"] = "怪物",
         ["enemyList"] = "场上怪物",

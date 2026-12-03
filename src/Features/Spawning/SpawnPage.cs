@@ -88,7 +88,7 @@ internal sealed class SpawnPage : VisualElement
         StyleListView(list);
         directory.Add(list);
 
-        if (kind != SpawnCatalog.Kind.Enemies)
+        if (kind is SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Valuables)
         {
             var kinds = new TabStrip(kind == SpawnCatalog.Kind.Equipment ? 0 : 1,
                 index => SelectKind(index == 0 ? SpawnCatalog.Kind.Equipment : SpawnCatalog.Kind.Valuables),
@@ -216,7 +216,8 @@ internal sealed class SpawnPage : VisualElement
     {
         object? currentSource = kind switch
         {
-            SpawnCatalog.Kind.Equipment => StatsManager.instance ? StatsManager.instance.itemDictionary : null,
+            SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Vehicles =>
+                StatsManager.instance ? StatsManager.instance.itemDictionary : null,
             SpawnCatalog.Kind.Valuables => RunManager.instance ? RunManager.instance.levels : null,
             _ => EnemyDirector.instance ? EnemyDirector.instance : null
         };

@@ -40,7 +40,7 @@ internal static class SceneSpawning
             return "spawnEnemiesUnavailable";
         if (kind == SpawnCatalog.Kind.Valuables && !ValuableDirector.instance)
             return "spawnLevelOnly";
-        if (kind != SpawnCatalog.Kind.Equipment && !SemiFunc.RunIsLevel())
+        if (kind is not (SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Vehicles) && !SemiFunc.RunIsLevel())
             return "spawnLevelOnly";
         return null;
     }
