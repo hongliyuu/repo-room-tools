@@ -134,6 +134,7 @@ internal sealed class PlayerAbilities
 
     // 飞行和无僵直共用控制免疫判断；飞行开启时还要清掉已经挂上的冻结和硬直。
     internal bool IsStaggerImmune(PlayerAvatar avatar) => avatar
+        && avatar == PlayerAvatar.instance
         && (NoStagger.Value || (flying && flying.playerAvatarScript == avatar));
 
     private static void ClearNegativeEffects(PlayerTumble? current, PlayerAvatar avatar)
