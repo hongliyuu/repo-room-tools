@@ -70,14 +70,38 @@ internal sealed class PlayerBans
     internal IEnumerable<(string Account, string Name, bool Permanent)> ReadBans()
     {
         RefreshRoom();
+        if (RoomAdmins.CanAdminRequest && hasRemote)
+            return remoteSession.Select(entry => (entry.Key, entry.Value, false))
+                .Concat(remotePermanent.Select(entry => (entry.Key, entry.Value, true)));
         return session.Select(entry => (entry.Key, entry.Value, false))
             .Concat(permanent.Select(entry => (entry.Key, entry.Value, true)));
+    }
+
+    private bool hasRemote;
+    private readonly Dictionary<string, string> remoteSession = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> remotePermanent = new(StringComparer.Ordinal);
+
+    internal void AdoptRemoteBans(string[] accounts, string[] names, bool[] permanent)
+    {
+        if (accounts.Length != names.Length || accounts.Length != permanent.Length)
+            return;
+        remoteSession.Clear();
+        remotePermanent.Clear();
+        for (int i = 0; i < accounts.Length; i++)
+        {
+            if (string.IsNullOrEmpty(accounts[i]))
+                continue;
+            (permanent[i] ? remotePermanent : remoteSession)[accounts[i]] = names[i] ?? string.Empty;
+        }
+        hasRemote = true;
+        Revision++;
     }
 
     internal bool CanBan(PlayerSummary selected) => ResolveTarget(selected) != null;
 
     internal bool CanUnban(bool isPermanent) =>
-        RoomControls.HostRoom != null || (isPermanent && RoomControls.CurrentRoom == null);
+        RoomControls.HostRoom != null || (isPermanent && RoomControls.CurrentRoom == null)
+        || (RoomAdmins.CanAdminRequest && hasRemote);
 
     internal string Ban(PlayerSummary selected, bool isPermanent)
     {

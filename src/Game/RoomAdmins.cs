@@ -20,7 +20,8 @@ internal sealed class RoomAdmins : IDisposable
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
     private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
-        CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9, RoundRequest = 10, TransitionRequest = 11;
+        CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9, RoundRequest = 10, TransitionRequest = 11,
+        BanListRequest = 12, BanListReply = 13, UnbanRequest = 14;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -275,6 +276,26 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal void SendBanList()
+    {
+        if (CanRequest)
+            SendTo(host, BanListRequest);
+    }
+
+    internal string SendUnban(string account, bool permanent)
+    {
+        if (!CanRequest || string.IsNullOrEmpty(account))
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int request = ++requestId;
+        if (!SendTo(host, UnbanRequest, request, account, permanent))
+            return "playerActionUnavailable";
+        pending = request;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -369,6 +390,9 @@ internal sealed class RoomAdmins : IDisposable
                 pending = 0;
                 reply(success);
             }
+            if (kind == BanListReply && message.Length == 5 && message[2] is string[] accounts
+                && message[3] is string[] names && message[4] is bool[] permanent)
+                PlayerBans.Instance?.AdoptRemoteBans(accounts, names, permanent);
             return;
         }
 
@@ -453,6 +477,27 @@ internal sealed class RoomAdmins : IDisposable
                 _ => false
             };
             SendTo(data.Sender, Reply, roundRequest, applied);
+            return;
+        }
+        if (kind == BanListRequest && message.Length == 2)
+        {
+            if (!IsGrantedPlayer(sender))
+                return;
+            var entries = PlayerBans.Instance?.ReadBans().ToArray() ?? Array.Empty<(string Account, string Name, bool Permanent)>();
+            SendTo(data.Sender, BanListReply, entries.Select(entry => entry.Account).ToArray(),
+                entries.Select(entry => entry.Name).ToArray(), entries.Select(entry => entry.Permanent).ToArray());
+            return;
+        }
+        if (kind == UnbanRequest && message.Length == 5 && message[2] is int unbanRequest
+            && message[3] is string unbanAccount && message[4] is bool unbanPermanent)
+        {
+            if (!IsGrantedPlayer(sender))
+            {
+                SendTo(data.Sender, Reply, unbanRequest, false);
+                return;
+            }
+            string result = PlayerBans.Instance?.Unban(unbanAccount, unbanPermanent) ?? "playerActionUnavailable";
+            SendTo(data.Sender, Reply, unbanRequest, result is "banRemoved" or "banOtherScopeRemains");
             return;
         }
         if (kind == CapacityRequest && message.Length == 4 && message[2] is int capacityRequest

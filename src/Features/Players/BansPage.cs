@@ -23,6 +23,7 @@ internal sealed class BansPage : VisualElement
     private int revision = -1;
     private int adminRevision = -1;
     private bool canManage;
+    private float nextRemoteRequest;
 
     internal BansPage(UiText text, PlayerBans bans, RoomAdmins admins, Action<string, bool> notify)
     {
@@ -49,6 +50,11 @@ internal sealed class BansPage : VisualElement
 
     internal void Refresh()
     {
+        if (RoomAdmins.CanAdminRequest && Time.unscaledTime >= nextRemoteRequest)
+        {
+            nextRemoteRequest = Time.unscaledTime + 3f;
+            admins.SendBanList();
+        }
         if (panel != null && (revision != bans.Revision || adminRevision != admins.Revision || canManage != bans.CanUnban(true)))
             Render();
     }
@@ -110,8 +116,10 @@ internal sealed class BansPage : VisualElement
             SetControlEnabled(unban, enabled);
             unban.clicked += () => ConfirmationOverlay.Show(unban, confirm, () =>
             {
-                string result = action();
-                notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRevoked");
+                string result = RoomAdmins.Instance is { } admin && admin.CanRequest
+                    ? admin.SendUnban(account, scope == text["banPermanent"])
+                    : action();
+                notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRequestSent");
                 Render();
             }, name, caution: true);
         }
