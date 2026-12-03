@@ -40,10 +40,11 @@ internal sealed class WorldLabels : VisualElement
         internal readonly EnemyHealth? Health;
         internal readonly bool InTruck;
         internal readonly bool InCart;
-        internal Vector3 Position => Anchor.position + Vector3.up * Height;
         internal bool Active => Source && Anchor && Anchor.gameObject.activeInHierarchy
             && Source is not PhysGrabObject { dead: true };
     }
+
+    private float HeightOffset => settings.HeightOffset.Value * 0.01f;
 
     private readonly UiText text;
     private readonly LabelSettings settings;
@@ -154,7 +155,7 @@ internal sealed class WorldLabels : VisualElement
         {
             if (!target.Active)
                 continue;
-            var position = target.Position;
+            var position = PositionOf(target);
             var viewport = camera.WorldToViewportPoint(position);
             if (viewport.z <= camera.nearClipPlane || viewport.x <= 0 || viewport.x >= 1 || viewport.y <= 0 || viewport.y >= 1)
                 continue;
@@ -224,14 +225,16 @@ internal sealed class WorldLabels : VisualElement
         deliveryMarker.style.display = DisplayStyle.Flex;
     }
 
-    private static bool Matches(LabelSettings.Mode mode, Target target, Vector3 eye, int walls, float distance)
+    private bool Matches(LabelSettings.Mode mode, Target target, Vector3 eye, int walls, float distance)
     {
         var category = mode.Categories[(int)target.Kind];
         return mode.Includes(target.Kind) && distance <= category.Distance.Value
             && (!mode.HideTruckItems.Value || !target.InTruck)
             && (!mode.HideCartItems.Value || !target.InCart)
-            && (category.ThroughWalls.Value || !Physics.Linecast(eye, target.Position, walls, QueryTriggerInteraction.Ignore));
+            && (category.ThroughWalls.Value || !Physics.Linecast(eye, PositionOf(target), walls, QueryTriggerInteraction.Ignore));
     }
+
+    private Vector3 PositionOf(Target target) => target.Anchor.position + Vector3.up * (target.Height + HeightOffset);
 
     private void ReadTargets(Vector3 eye, bool scanning)
     {
@@ -312,7 +315,7 @@ internal sealed class WorldLabels : VisualElement
                     continue;
                 if (!names.TryGetValue(enemy, out string? name))
                     names[enemy] = name = text.EnemyName(enemy, enemy.gameObject.name);
-                var anchor = body.CenterTransform ? body.CenterTransform : body.transform;
+                var anchor = body.transform;
                 body.TryGetComponent<EnemyHealth>(out var health);
                 targets.Add(new Target(enemy, anchor, 1f, LabelSettings.Kind.Enemy, name, enemyHealth: health));
             }

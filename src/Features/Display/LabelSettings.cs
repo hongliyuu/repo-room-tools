@@ -89,6 +89,8 @@ internal sealed class LabelSettings
         Scan = new Mode(config, "Labels.Scan");
         ScanDuration = config.Bind("Labels.Scan", "Duration", 5,
             new ConfigDescription("How long scanned labels remain visible in seconds.", new AcceptableValueRange<int>(1, 15)));
+        HeightOffset = config.Bind("Labels", "HeightOffset", 0,
+            new ConfigDescription("Vertical label offset in centimetres.", new AcceptableValueRange<int>(-100, 200)));
         ScanShortcut = config.Bind("Input", "ScanLabels", new KeyboardShortcut(KeyCode.F),
             "Keyboard shortcut to scan for nearby targets.");
     }
@@ -96,5 +98,6 @@ internal sealed class LabelSettings
     internal Mode Always { get; }
     internal Mode Scan { get; }
     internal ConfigEntry<int> ScanDuration { get; }
+    internal ConfigEntry<int> HeightOffset { get; }
     internal ConfigEntry<KeyboardShortcut> ScanShortcut { get; }
 }

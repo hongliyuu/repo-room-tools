@@ -4,6 +4,7 @@ using RoomTools.Localization;
 using RoomTools.UI.Controls.Fields;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static RoomTools.UI.Controls.Buttons;
 using static RoomTools.UI.Controls.Fields.SliderFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
 using static RoomTools.UI.Controls.ListControls;
@@ -50,6 +51,22 @@ internal sealed class LabelPage : VisualElement
         controls.Add(filters);
         AddSwitch(filters, text["labelsHideTruckItems"], mode.HideTruckItems);
         AddSwitch(filters, text["labelsHideCartItems"], mode.HideCartItems);
+
+        var heightRow = MakeActionRow();
+        heightRow.style.marginTop = 4;
+        controls.Add(heightRow);
+        var heightGroup = AddLabeledControl(heightRow, text["labelsHeight"]);
+        var (heightSlider, heightReadout) = AddSliderWithReadout(heightGroup, settings.HeightOffset.Value, -100, 200,
+            value => text.Format("labelsCentimeters", value), value => settings.HeightOffset.Value = value,
+            width: 176);
+        var heightReset = MakeButton(text["labelsHeightReset"], () =>
+        {
+            settings.HeightOffset.Value = 0;
+            heightSlider.SetValueWithoutNotify(0);
+            heightReadout.text = text.Format("labelsCentimeters", 0);
+        });
+        heightReset.style.marginLeft = 8;
+        heightRow.Add(heightReset);
 
         var categories = MakeCard();
         categories.style.flexShrink = 0;
