@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Photon.Pun;
@@ -74,21 +75,46 @@ internal static class LateJoinWorldState
     // 原版移除联网对象后会清理创建缓存。仍存在的铰链与商店门单独恢复碰撞状态。
     private static void SyncDoors(Scene scene, Player player)
     {
+        var poses = new List<object>();
         foreach (var hinge in Object.FindObjectsByType<PhysGrabHinge>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (!TrySceneView(hinge, scene, out var view))
                 continue;
 
+            if (hinge.TryGetComponent<PhysGrabObject>(out var body) && body.rb)
+            {
+                poses.Add(view.ViewID);
+                poses.Add(body.rb.position);
+                poses.Add(body.rb.rotation);
+            }
             if (HingeBroken?.GetValue(hinge) is true)
                 view.RPC("HingeBreakRPC", player);
             if (HingeDestroyed?.GetValue(hinge) is true)
                 view.RPC("DestroyHingeRPC", player);
         }
+        if (poses.Count > 0)
+            RoomStateSync.SendLateJoinDoors(player, poses.ToArray());
 
         var door = ShopKeycardDoor.instance;
         if (door && TrySceneView(door, scene, out var doorView)
             && ShopDoorState?.GetValue(door) is System.Enum state)
             doorView.RPC("StateSetRPC", player, System.Convert.ToInt32(state));
+    }
+
+    // 场景缓存生成的门默认是关闭姿态，后来者按房主当前门体位置和旋转补齐碰撞与视觉。
+    internal static void ReceiveDoors(object[] doors)
+    {
+        if (doors.Length % 3 != 0)
+            return;
+        for (int i = 0; i < doors.Length; i += 3)
+        {
+            if (doors[i] is not int viewId || doors[i + 1] is not Vector3 position
+                || doors[i + 2] is not Quaternion rotation)
+                continue;
+            var view = PhotonView.Find(viewId);
+            if (view && view.TryGetComponent<PhysGrabObject>(out var body))
+                body.SetPositionLogic(position, rotation);
+        }
     }
 
     private static bool TrySceneView(Component component, Scene scene, out PhotonView view)

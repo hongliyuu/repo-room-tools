@@ -13,6 +13,7 @@ internal sealed class RoomStateSync : IDisposable
 {
     private const byte EventCode = 176;
     private const string Protocol = "hongliyuu.roomtools.roomState.1";
+    private const string DoorProtocol = "hongliyuu.roomtools.lateJoinDoors.1";
     private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
     {
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
@@ -110,6 +111,14 @@ internal sealed class RoomStateSync : IDisposable
             return;
         }
 
+        if (message.Length == 2 && message[0] is string doorProtocol && doorProtocol == DoorProtocol
+            && message[1] is object[] doors)
+        {
+            if (data.Sender == PhotonNetwork.CurrentRoom?.MasterClientId)
+                LateJoinWorldState.ReceiveDoors(doors);
+            return;
+        }
+
         if (message.Length == 3 && message[0] is string readyProtocol && readyProtocol == Protocol
             && message[1] is int readyView && message[2] is true)
         {
@@ -160,6 +169,9 @@ internal sealed class RoomStateSync : IDisposable
     // 只把当前关卡的入场确认发给指定后来者，旧版客机会忽略这条消息。
     internal static bool SendLateJoinIntro(Player player, int viewId) =>
         Send(player.ActorNumber, new object[] { Protocol, viewId });
+
+    internal static bool SendLateJoinDoors(Player player, object[] doors) =>
+        Send(player.ActorNumber, new object[] { DoorProtocol, doors });
 
     internal static bool SendLateJoinReady(int host, int viewId) =>
         Send(host, new object[] { Protocol, viewId, true });
