@@ -252,7 +252,7 @@ internal sealed class ShopPage : ScrollView
     }
 
     private static bool CanConfigure() => ShopStock.Available
-        && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+        && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null || RoomAdmins.CanAdminRequest);
 
     private static string FormatMultiplier(int multiplier) => $"×{multiplier}";
 
