@@ -305,7 +305,7 @@ internal static class ChineseText
         ["carryDisableInMenu"] = "退出房间并结束背负后，可在主菜单关闭 CarryFriend。",
         ["carryFriendScope"] = "E、X、R 均为长按操作。要用跳跃键自行下背，请在本机安装 CarryFriend。",
         ["microphoneMusicMode"] = "麦克风音乐模式",
-        ["microphoneMusicModeScope"] = "绕过游戏的麦克风处理，适合在游戏语音里放音乐。仅对自己的麦克风生效，房主和其他玩家无需安装 RoomTools。",
+        ["microphoneMusicModeScope"] = "关闭游戏麦克风的降噪和处理，原声和环境噪音会直接传给队友；可配合虚拟声卡把音乐输入麦克风。",
         ["followGameLanguage"] = "跟随游戏",
         ["languageSaveFailed"] = "本次游戏已切换语言，保存设置失败。",
         ["extractionPoints"] = "撤离点",

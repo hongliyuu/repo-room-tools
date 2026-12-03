@@ -305,7 +305,7 @@ internal static class EnglishText
         ["carryDisableInMenu"] = "Return to the main menu to disable CarryFriend and end any active carries.",
         ["carryFriendScope"] = "Hold E, X or R to act. Install CarryFriend on your own client to jump off.",
         ["microphoneMusicMode"] = "Microphone music mode",
-        ["microphoneMusicModeScope"] = "Bypasses microphone processing when playing music through in-game voice chat. Applies to your microphone only. The host and other players do not need RoomTools.",
+        ["microphoneMusicModeScope"] = "Disables in-game microphone noise suppression and processing, sending raw audio and background noise to teammates. A virtual audio device can be used to route music into the microphone.",
         ["followGameLanguage"] = "Follow game",
         ["languageSaveFailed"] = "Language changed for this session. Saving failed.",
         ["extractionPoints"] = "Extraction points",

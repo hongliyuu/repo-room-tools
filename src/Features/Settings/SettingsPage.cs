@@ -100,6 +100,10 @@ internal sealed class SettingsPage : VisualElement
         var musicModeToggle = AddCompactSwitch(voice, text["microphoneMusicMode"], microphoneMusicMode.Value,
             enabled => microphoneMusicMode.Value = enabled);
         musicModeToggle.tooltip = text["microphoneMusicModeScope"];
+        var musicModeNote = MakeLabel(text["microphoneMusicModeScope"], SmallText, Muted);
+        musicModeNote.style.whiteSpace = WhiteSpace.Normal;
+        musicModeNote.style.marginTop = 6;
+        voice.Add(musicModeNote);
 
         VisualElement AddSection(string caption)
         {
