@@ -61,8 +61,8 @@ internal static class SpawnCatalog
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in StatsManager.instance.itemDictionary.Values)
         {
-            // 装备目录允许模组/AssetBundle 武器；生成仍要求客户端有对应资源。
-            if (!item || item.disabled || item.status != Item.Status.Finalized || !item.physicalItem
+            // 房主生成工具不再过滤未启用/未完成物品，只排除空资源与重复路径。
+            if (!item || item.prefab == null || string.IsNullOrEmpty(item.prefab.ResourcePath)
                 || !seen.Add(item.prefab.ResourcePath))
                 continue;
 
@@ -133,7 +133,8 @@ internal static class SpawnCatalog
                     if (prefabs == null)
                         continue;
                     foreach (var prefab in prefabs)
-                        if (IsVanilla(prefab) && seen.Add(prefab.ResourcePath))
+                        if (prefab != null && !string.IsNullOrEmpty(prefab.ResourcePath)
+                            && seen.Add(prefab.ResourcePath))
                             yield return new Entry(Kind.Valuables, prefab.PrefabName, category, new[] { prefab });
                 }
             }
@@ -146,7 +147,7 @@ internal static class SpawnCatalog
             yield break;
 
         foreach (var setup in ValuableDirector.instance.cosmeticWorldObjectSetups)
-            if (setup != null && IsVanilla(setup.prefab) && setup.prefab.Prefab is { } asset && asset
+            if (setup != null && setup.prefab != null && setup.prefab.Prefab is { } asset && asset
                 && asset.TryGetComponent<CosmeticWorldObject>(out _))
                 yield return setup;
     }
@@ -167,14 +168,8 @@ internal static class SpawnCatalog
             if (setups == null)
                 continue;
             foreach (var setup in setups)
-                if (setup && setup.status == EnemySetup.Status.Finalized && seen.Add(setup)
-                    && setup.spawnObjects is { Count: > 0 } prefabs && prefabs.All(IsVanilla))
+                if (setup && seen.Add(setup) && setup.spawnObjects is { Count: > 0 } prefabs)
                     yield return new Entry(Kind.Enemies, setup.name, category, prefabs.ToArray());
         }
     }
-
-    // Vanilla clients can load these Resources paths without registering a mod asset bundle.
-    private static bool IsVanilla(PrefabRef? prefab) => prefab != null
-        && !string.IsNullOrEmpty(prefab.ResourcePath) && !string.IsNullOrEmpty(prefab.PrefabName)
-        && !prefab.ResourcePath.StartsWith("AssetBundles/", StringComparison.OrdinalIgnoreCase);
 }
