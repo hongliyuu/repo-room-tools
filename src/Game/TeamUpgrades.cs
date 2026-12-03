@@ -191,8 +191,11 @@ internal sealed class TeamUpgrades
                 rule.Limit = newLimit;
             if (level is int target)
                 SetTeamLevel(i, ClampLevel(target, rule.Limit));
+            else if (shared && !rule.TeamLevel.HasValue)
+                // 共享时以房主当前等级为基准，不取全队最高值。
+                SetTeamLevel(i, ClampLevel(HostLevel(i), rule.Limit));
             else if (enabling || (shared && limit.HasValue))
-                SetTeamLevel(i, ClampLevel(enabling ? Read(i).High : rule.TeamLevel ?? Read(i).High, rule.Limit));
+                SetTeamLevel(i, ClampLevel(enabling ? HostLevel(i) : rule.TeamLevel ?? HostLevel(i), rule.Limit));
             else if (limit.HasValue)
                 ApplyIndividualCap(i);
         }
@@ -355,13 +358,23 @@ internal sealed class TeamUpgrades
             PreparePlayer(i, player.UserId, broadcast: true);
     }
 
+    private static int HostLevel(int index)
+    {
+        var levels = Attributes[index].Levels(StatsManager.instance);
+        var host = SemiFunc.PlayerAvatarLocal();
+        string id = host ? SemiFunc.PlayerGetSteamID(host) : string.Empty;
+        return string.IsNullOrEmpty(id) ? 0 : levels.GetValueOrDefault(id);
+    }
+
     private void PreparePlayer(int index, string id, bool broadcast)
     {
         var rule = rules[index];
         var attribute = Attributes[index];
         var levels = attribute.Levels(StatsManager.instance);
         bool known = levels.TryGetValue(id, out int current);
-        int level = ClampLevel(Shared || !known ? rule.TeamLevel ?? current : current, rule.Limit);
+        // 共享开启时只复制房主当前等级，不参与全队最高值计算。
+        int level = ClampLevel(Shared ? HostLevel(index)
+            : known ? current : rule.TeamLevel ?? current, rule.Limit);
         if (level == current && (!broadcast || !(rule.TeamLevel.HasValue || (known && rule.Limit > 0))))
             return;
         if (broadcast)
@@ -532,6 +545,7 @@ internal sealed class TeamUpgrades
             view.RPC(nameof(PunManager.UpdateStatRPC), player, attribute.Stat, id, level);
         }
         SyncItemLocks(player);
+        logger.LogInfo($"Team upgrade sync: actor={player.ActorNumber}, shared={Shared}, attributes={Attributes.Length}.");
     }
 
     internal void ForgetDestroyedItems()

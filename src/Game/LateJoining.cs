@@ -575,12 +575,23 @@ internal sealed class LateJoining
                     PrepareArrival(arrival, avatar!);
                 var stageForArrival = GetStage(arrival.Scene.Level);
                 bool inLevel = stageForArrival == Stage.Level;
+                // 共享升级不依赖提取点状态；即使当前提取流程暂不可同步，也要先把升级补给后来者。
+                if (arrival.SpawnSent && !arrival.PreparationFailed && ready?.Contains(arrival.Player) == true)
+                {
+                    try
+                    {
+                        TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
+                    }
+                    catch (Exception error)
+                    {
+                        logger.LogError($"Late join upgrade sync failed: actor={arrival.Player.ActorNumber}, {error}");
+                    }
+                }
                 if (arrival.SpawnSent && !arrival.PreparationFailed && ready?.Contains(arrival.Player) == true
                     && (!inLevel || LateJoinLevel.CanSyncExtraction))
                 {
                     try
                     {
-                        TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
                         if (inLevel)
                         {
                             LateJoinLevel.SyncAfterSpawn(arrival.Scene, arrival.Player);
