@@ -21,16 +21,17 @@ internal static class LateJoinVouch
         && VoiceChat != null && Colors != null;
 
     // 给后来者补发所有在场角色的开场确认、语音链接和肤色。
-    // 同一批消息可重复发送。
-    internal static void SendTo(Player joiner)
+    // 返回已处理的人数；同一批消息可重复发送。
+    internal static int SendTo(Player joiner)
     {
         var director = GameDirector.instance;
         if (!IsSupported || !PhotonNetwork.IsMasterClient || !PhotonNetwork.InRoom
             || !PhotonNetwork.IsConnectedAndReady || !director || joiner == null
             || PhotonNetwork.CurrentRoom?.GetPlayer(joiner.ActorNumber) != joiner)
-            return;
+            return 0;
 
         int host = PhotonNetwork.LocalPlayer.ActorNumber;
+        int sent = 0;
         foreach (var avatar in director.PlayerList)
         {
             if (!avatar || !avatar.photonView || avatar.photonView.ViewID == 0
@@ -49,6 +50,7 @@ internal static class LateJoinVouch
                 avatar.photonView.RPC(nameof(PlayerAvatar.LoadingLevelAnimationCompletedRPC), joiner);
                 SendVoice(avatar, joiner);
                 SendColors(avatar, joiner);
+                sent++;
             }
             catch (Exception error)
             {
@@ -60,6 +62,7 @@ internal static class LateJoinVouch
                     Restore(views, joiner);
             }
         }
+        return sent;
     }
 
     // 后来者进入对局后，把他的语音链接补发给房主和每个已有客机。

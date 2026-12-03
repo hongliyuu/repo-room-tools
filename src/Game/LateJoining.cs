@@ -539,7 +539,7 @@ internal sealed class LateJoining
             if (arrival.SceneStartSentAt is { } sentAt)
             {
                 // 原版客机可能缺少历史角色的开场确认而停在加载画面，定时幂等补发。
-                float interval = now - sentAt > 30f ? 15f : 5f;
+                float interval = now - sentAt <= 10f ? 2f : now - sentAt <= 30f ? 5f : 15f;
                 if (!arrival.GameplayConfirmed && now - arrival.LastIntroSentAt >= interval
                     && now - sentAt <= 180f)
                     SendIntro(arrival);
@@ -776,10 +776,18 @@ internal sealed class LateJoining
     // 开场确认是兼容补发。发送失败时仍让客机收到原版关卡完成消息。
     private bool SendIntro(Arrival arrival)
     {
+        bool first = arrival.LastIntroSentAt == 0;
         arrival.LastIntroSentAt = Time.unscaledTime;
         try
         {
-            LateJoinVouch.SendTo(arrival.Player);
+            int vouched = LateJoinVouch.SendTo(arrival.Player);
+            if (first)
+            {
+                if (vouched > 0)
+                    logger.LogInfo($"Late join vouch: actor={arrival.Player.ActorNumber}, avatars={vouched}.");
+                else
+                    logger.LogWarning($"Late join vouch found no avatars: actor={arrival.Player.ActorNumber}.");
+            }
             LinkVoice(arrival);
             int viewId = arrival.Scene.PhotonView.ViewID;
             if (RoomStateSync.SendLateJoinIntro(arrival.Player, viewId))
