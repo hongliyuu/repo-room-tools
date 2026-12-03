@@ -97,10 +97,11 @@ internal sealed class RoomToolsMenu : IDisposable
     internal bool IsOpen => window?.IsOpen == true;
     internal bool IsEnemyListVisible => IsOpen && enemiesPage.panel != null;
 
-    internal void AddRoom(ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe) => AddPage<RoomPage>("room", "home", (text, previous) =>
+    internal void AddRoom(ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe, RoomActivity activity) =>
+        AddPage<RoomPage>("room", "home", (text, previous) =>
     {
         var saves = new SaveSettingsPage(text, preventDeletion, restartAfterWipe);
-        roomPage = new RoomPage(text, logger, saves, lateJoining, showRoomStatus.Value, SetRoomStatusDisplay,
+        roomPage = new RoomPage(text, logger, saves, lateJoining, activity, showRoomStatus.Value, SetRoomStatusDisplay,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled, Notify);
         roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
         return roomPage;

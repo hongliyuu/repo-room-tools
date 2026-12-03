@@ -490,6 +490,8 @@ internal static class ChineseText
         ["roomHost"] = "房主",
         ["roomRegion"] = "区服",
         ["roomMidRun"] = "中途加入",
+        ["roomRecent"] = "最近动态",
+        ["roomRecentEmpty"] = "暂无动态",
         ["roomUnknown"] = "未知",
         ["roomMidRunOff"] = "已关闭",
         ["regionCn"] = "中国",

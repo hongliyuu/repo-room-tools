@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Pun;
@@ -23,6 +24,7 @@ internal sealed class RoomPage : VisualElement
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly LateJoining lateJoining;
+    private readonly RoomActivity activity;
     private readonly Action<string, bool> notify;
     private readonly VisualElement overview;
     private readonly Label occupancy;
@@ -42,21 +44,26 @@ internal sealed class RoomPage : VisualElement
     private readonly Toggle roomNamePrefix;
     private readonly Toggle dropGearOnLeave;
     private readonly (LateJoining.Stage Stage, Toggle Check)[] stageChecks;
+    private readonly VisualElement recentCard;
+    private readonly VisualElement recentRows;
+    private int recentRevision = -1;
     internal PageTabs Tabs { get; }
 
     internal string StatusText { get; private set; } = string.Empty;
 
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
-        bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
+        RoomActivity activity, bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
         ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
         this.lateJoining = lateJoining;
+        this.activity = activity;
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
         var scroll = MakeScrollView(page: true);
+        scroll.contentContainer.style.flexGrow = 1;
 
         overview = MakeCard();
         overview.style.paddingLeft = overview.style.paddingRight = 20;
@@ -112,6 +119,27 @@ internal sealed class RoomPage : VisualElement
         midRunInfo.style.marginBottom = 12;
         summary.Add(midRunInfo);
         midRunSummary = AddOverviewValue(midRunInfo, "roomMidRun", SectionTitle);
+
+        // 概况按三列换行，避免所有标签和值挤成一整行。
+        foreach (var child in summary.Children())
+        {
+            child.style.flexBasis = Length.Percent(30);
+            child.style.flexGrow = 1;
+            child.style.minWidth = 150;
+            child.style.marginRight = 12;
+            child.style.marginBottom = 12;
+        }
+
+        var recent = MakeCard();
+        recentCard = recent;
+        recent.style.flexGrow = 1;
+        recent.style.minHeight = 160;
+        recent.style.marginBottom = 16;
+        recent.Add(MakeHeading(text["roomRecent"]));
+        recentRows = new VisualElement();
+        recentRows.style.marginTop = 8;
+        recent.Add(recentRows);
+        scroll.Add(recent);
 
         roomNotice = MakeLabel(text["noHostedRoom"], BodyText, Muted);
         roomNotice.style.whiteSpace = WhiteSpace.Normal;
@@ -251,6 +279,9 @@ internal sealed class RoomPage : VisualElement
         room = current;
         roomNotice.style.display = room == null ? DisplayStyle.Flex : DisplayStyle.None;
         overview.style.display = room != null ? DisplayStyle.Flex : DisplayStyle.None;
+        recentCard.style.display = room != null ? DisplayStyle.Flex : DisplayStyle.None;
+        if (room != null)
+            RefreshRecent();
         SetControlEnabled(capacity, room != null
             && (RoomControls.CanSetCapacity(room) || RoomAdmins.CanAdminRequest));
         RefreshJoiningRules(room);
@@ -317,8 +348,29 @@ internal sealed class RoomPage : VisualElement
         }
     }
 
-    private string RegionName(string? code)
+    // 最近动态只复用现有活动记录，不新增网络状态。
+    private void RefreshRecent()
     {
+        if (recentRevision == activity.Revision)
+            return;
+        recentRevision = activity.Revision;
+        recentRows.Clear();
+        var entries = activity.Entries.AsEnumerable().Reverse().Take(8).ToArray();
+        if (entries.Length == 0)
+        {
+            recentRows.Add(MakeLabel(text["roomRecentEmpty"], SmallText, Muted));
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            string name = string.IsNullOrWhiteSpace(entry.Name) ? string.Empty : $" · {entry.Name}";
+            var row = MakeLabel($"{entry.Time:HH:mm}  {text[entry.Action]}{name}", SmallText, Muted);
+            row.style.whiteSpace = WhiteSpace.Normal;
+            recentRows.Add(row);
+        }
+    }
+
+    private string RegionName(string? code)    {
         if (string.IsNullOrWhiteSpace(code))
             return "—";
         string? key = code.ToLowerInvariant() switch

@@ -490,6 +490,8 @@ internal static class EnglishText
         ["roomHost"] = "Host",
         ["roomRegion"] = "Region",
         ["roomMidRun"] = "Late joining",
+        ["roomRecent"] = "Recent activity",
+        ["roomRecentEmpty"] = "No activity yet",
         ["roomUnknown"] = "Unknown",
         ["roomMidRunOff"] = "Off",
         ["regionCn"] = "China",
