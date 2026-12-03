@@ -39,9 +39,10 @@ internal static class SceneSpawning
         if (kind == SpawnCatalog.Kind.Enemies && (!EnemyDirector.instance || !RunManager.instance.levelCurrent.HasEnemies
             || EnemyReady == null || EnemyFirstPoint == null || EnemySpawnData == null))
             return "spawnEnemiesUnavailable";
-        if (kind == SpawnCatalog.Kind.Valuables && !ValuableDirector.instance)
+        // 贵重物在商店也允许生成；敌人仍只允许在正式关卡生成。
+        if (kind == SpawnCatalog.Kind.Valuables && !SemiFunc.RunIsLevel() && !SemiFunc.RunIsShop())
             return "spawnLevelOnly";
-        if (kind is not (SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Vehicles) && !SemiFunc.RunIsLevel())
+        if (kind == SpawnCatalog.Kind.Enemies && !SemiFunc.RunIsLevel())
             return "spawnLevelOnly";
         return null;
     }
