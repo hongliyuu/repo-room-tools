@@ -44,6 +44,10 @@ internal static class VehicleSettingsPages
         AddHint(cargo, text["itemCargoValueHint"]);
         AddOption(cargo, text["itemCargoOversize"], cargoRules.LimitSize, () => cargoRules.CanConfigure, inverted: true);
         AddHint(cargo, text["itemCargoSizeHint"]);
+        AddOption(cargo, text["itemCargoAbsorbHeld"], cargoRules.AbsorbHeldItems, () => cargoRules.CanConfigure);
+        AddHint(cargo, text["itemCargoAbsorbHeldHint"]);
+        AddOption(cargo, text["itemCargoAbsorbCart"], cargoRules.AbsorbCartItems, () => cargoRules.CanConfigure);
+        AddHint(cargo, text["itemCargoAbsorbCartHint"]);
 
         var hover = MakeCard();
         hover.style.flexShrink = 0;

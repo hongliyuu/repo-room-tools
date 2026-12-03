@@ -20,6 +20,8 @@ internal sealed class VehicleCargoRules
     internal ConfigEntry<int> CargoRangeMultiplier { get; }
     internal ConfigEntry<bool> LimitSize { get; }
     internal ConfigEntry<bool> UseOriginalCargoValueLimit { get; }
+    internal ConfigEntry<bool> AbsorbHeldItems { get; }
+    internal ConfigEntry<bool> AbsorbCartItems { get; }
 
     internal VehicleCargoRules(ConfigFile config)
     {
@@ -28,6 +30,10 @@ internal sealed class VehicleCargoRules
                 new AcceptableValueRange<int>(1, MaximumCargoRangeMultiplier)));
         LimitSize = config.Bind("Vehicles", "LimitCargoSize", true, "Use original cargo size checks.");
         UseOriginalCargoValueLimit = config.Bind("Vehicles", "UseOriginalCargoValueLimit", true, "Use the original cargo value limit.");
+        AbsorbHeldItems = config.Bind("Vehicles", "AbsorbHeldItems", false,
+            "Allow enclosed cargo to absorb items currently held by players.");
+        AbsorbCartItems = config.Bind("Vehicles", "AbsorbCartItems", false,
+            "Allow enclosed cargo to absorb items inside hand carts.");
     }
 
     internal bool CanConfigure => instance == this && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
@@ -235,7 +241,12 @@ internal sealed class VehicleCargoRules
             for (int index = ___validObjectsInBox.Count - 1; index >= 0; index--)
             {
                 var item = ___validObjectsInBox[index];
-                if (!item || item.dead || SceneItems.IsHeld(item) || !item.TryGetComponent<ValuableObject>(out var valuable)
+                bool held = item && SceneItems.IsHeld(item);
+                bool inCart = item && !held && SceneItems.IsInCart(item);
+                if (!item || item.dead
+                    || (held && !rules.AbsorbHeldItems.Value)
+                    || (inCart && !rules.AbsorbCartItems.Value)
+                    || !item.TryGetComponent<ValuableObject>(out var valuable)
                     || CommittedToExtraction(valuable))
                     continue;
                 float value = CargoValue(valuable);
