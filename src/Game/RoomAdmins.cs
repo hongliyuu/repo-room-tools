@@ -18,7 +18,8 @@ internal sealed class RoomAdmins : IDisposable
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
-    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6;
+    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
+        CapacityRequest = 7;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -191,6 +192,20 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal string SendCapacity(int value)
+    {
+        if (!CanRequest || value <= 0)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int id = ++requestId;
+        if (!SendTo(host, CapacityRequest, id, value))
+            return "playerActionUnavailable";
+        pending = id;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -302,6 +317,19 @@ internal sealed class RoomAdmins : IDisposable
         {
             if (IsGrantedPlayer(sender))
                 ApplyConfig(data.Sender, section, key, value);
+            return;
+        }
+        if (kind == CapacityRequest && message.Length == 4 && message[2] is int capacityRequest
+            && message[3] is int capacity)
+        {
+            if (!IsGrantedPlayer(sender))
+            {
+                SendTo(data.Sender, Reply, capacityRequest, false);
+                return;
+            }
+            bool applied = RoomControls.CurrentRoom is { } current && RoomControls.CanSetCapacity(current)
+                && RoomControls.SetCapacity(current, capacity);
+            SendTo(data.Sender, Reply, capacityRequest, applied);
             return;
         }
         if (kind == SpawnRequest && message.Length == 9 && message[2] is int spawnRequest

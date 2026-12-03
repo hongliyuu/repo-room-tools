@@ -227,7 +227,8 @@ internal sealed class RoomPage : VisualElement
         room = current;
         roomNotice.style.display = room == null ? DisplayStyle.Flex : DisplayStyle.None;
         overview.style.display = room != null ? DisplayStyle.Flex : DisplayStyle.None;
-        SetControlEnabled(capacity, room != null && RoomControls.CanSetCapacity(room));
+        SetControlEnabled(capacity, room != null
+            && (RoomControls.CanSetCapacity(room) || RoomAdmins.CanAdminRequest));
         RefreshJoiningRules(room);
         if (room == null)
         {
@@ -301,6 +302,12 @@ internal sealed class RoomPage : VisualElement
     {
         if (room is not { } current || value == current.MaxPlayers)
             return;
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string sent = admins.SendCapacity(value);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         bool applied = TryApply(() => RoomControls.SetCapacity(current, value), "capacity");
         if (applied && LateJoining.IsSupported && current == RoomControls.HostRoom)
             lateJoining.RefreshAccess(UnityEngine.Time.unscaledTime, immediate: true);
