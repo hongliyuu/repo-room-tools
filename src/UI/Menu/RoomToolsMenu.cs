@@ -46,6 +46,8 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly List<Func<UiText, (string Caption, string Icon, VisualElement Page)>> pageFactories = new();
     private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
     private readonly List<PlayerSummary> roster = new();
+    private readonly Dictionary<int, string> knownPlayers = new();
+    private Room? knownRoom;
     private RoomToolsWindow? window;
     private ShortcutCapture shortcutCapture = null!;
     private PlayersPage playersPage = null!;
@@ -386,8 +388,46 @@ internal sealed class RoomToolsMenu : IDisposable
         RefreshRoomStatusOverlay();
     }
 
-    private void RefreshRoomStatusOverlay() => roomStatusOverlay.Refresh(
-        showRoomStatus.Value ? RoomControls.CurrentRoom : null);
+    private void RefreshRoomStatusOverlay()
+    {
+        var current = RoomControls.CurrentRoom;
+        roomStatusOverlay.Refresh(current, showRoomStatus.Value);
+        UpdatePlayerPresence(current);
+    }
+
+    private void UpdatePlayerPresence(Room? current)
+    {
+        if (current != knownRoom)
+        {
+            knownRoom = current;
+            knownPlayers.Clear();
+            if (current != null)
+                foreach (var player in current.Players.Values)
+                    knownPlayers[player.ActorNumber] = player.NickName ?? string.Empty;
+            return;
+        }
+        if (current == null)
+            return;
+
+        var present = new HashSet<int>();
+        foreach (var player in current.Players.Values)
+        {
+            present.Add(player.ActorNumber);
+            string name = player.NickName ?? string.Empty;
+            if (!knownPlayers.TryGetValue(player.ActorNumber, out var previous))
+            {
+                knownPlayers[player.ActorNumber] = name;
+                roomStatusOverlay.ShowPlayerJoined(name);
+            }
+            else if (previous != name)
+                knownPlayers[player.ActorNumber] = name;
+        }
+        foreach (int actor in knownPlayers.Keys.Where(actor => !present.Contains(actor)).ToArray())
+        {
+            roomStatusOverlay.ShowPlayerLeft(knownPlayers[actor]);
+            knownPlayers.Remove(actor);
+        }
+    }
 
     // 加载看板可操作时暂时接管光标，结束后恢复当时的显示和锁定状态。
     private void UpdateLoadingCursor(bool visible)

@@ -16,8 +16,8 @@ namespace RoomTools.Features.Players;
 
 internal sealed class PlayersPage : VisualElement
 {
-    private const int RosterWidth = 176;
-    private const int TwoColumnMinimum = 514;
+    private const int RosterWidth = 220;
+    private const int TwoColumnMinimum = 560;
 
     private readonly UiText text;
     private readonly Label count;
@@ -25,11 +25,9 @@ internal sealed class PlayersPage : VisualElement
     private readonly ScrollView detailScroll;
     private readonly Label selectedName;
     private readonly Label selectedStatus;
-    private readonly Label selectedAccount;
     private readonly PlayerAbilities abilities;
     private readonly VisualElement personalSection;
     private readonly VisualElement flightRow;
-    private readonly VisualElement noStaggerRow;
     private readonly Toggle stamina;
     private readonly Toggle invincible;
     private readonly Toggle flight;
@@ -120,10 +118,6 @@ internal sealed class PlayersPage : VisualElement
         selectedStatus = MakeLabel(string.Empty, BodyText, Muted);
         selectedStatus.style.whiteSpace = WhiteSpace.Normal;
         detailScroll.Add(selectedStatus);
-        selectedAccount = MakeLabel(string.Empty, SmallText, Muted);
-        selectedAccount.style.whiteSpace = WhiteSpace.Normal;
-        selectedAccount.style.marginTop = 2;
-        detailScroll.Add(selectedAccount);
 
         var personal = AddGroup("playerPersonalAbilities", out personalSection);
         personal.style.minHeight = ControlHeight + 4;
@@ -131,9 +125,7 @@ internal sealed class PlayersPage : VisualElement
             value => SetAbility(isStamina: true, value));
         invincible = AddCompactSwitch(personal, text["playerInvincible"], false,
             value => SetAbility(isStamina: false, value));
-        noStaggerRow = MakeActionRow();
-        personal.Add(noStaggerRow);
-        noStagger = AddCompactSwitch(noStaggerRow, text["playerNoStagger"], abilities.NoStaggerValue,
+        noStagger = AddCompactSwitch(personal, text["playerNoStagger"], abilities.NoStaggerValue,
             enabled =>
             {
                 if (abilities.CanConfigure)
@@ -145,7 +137,7 @@ internal sealed class PlayersPage : VisualElement
         flightRow.style.flexWrap = Wrap.Wrap;
         flightRow.style.marginTop = 4;
         personal.Add(flightRow);
-        flight = MakeSwitch(text["playerFlightToggle"], abilities.IsFlying, enabled =>
+        flight = AddCompactSwitch(flightRow, text["playerFlightToggle"], abilities.IsFlying, enabled =>
         {
             if (selection is not { } player || !PlayerAbilities.IsLocal(player) || enabled == abilities.IsFlying)
                 return;
@@ -155,16 +147,12 @@ internal sealed class PlayersPage : VisualElement
                 : "playerActionUnavailable"], changed);
             RefreshPersonalAbilities();
         });
-        flight.style.marginRight = 20;
         flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
-        flightRow.Add(flight);
-        var shortcut = MakeActionRow();
-        shortcut.style.flexWrap = Wrap.NoWrap;
         var shortcutLabel = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
+        shortcutLabel.style.marginLeft = 8;
         shortcutLabel.style.marginRight = 8;
-        shortcut.Add(shortcutLabel);
-        shortcut.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
-        flightRow.Add(shortcut);
+        flightRow.Add(shortcutLabel);
+        flightRow.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
@@ -357,13 +345,14 @@ internal sealed class PlayersPage : VisualElement
         foreach (var player in roster.OrderByDescending(player => player.IsHost))
         {
             var row = MakeButton(string.Empty, null, WindowBackground, Ink);
-            row.style.height = 42;
+            row.style.height = 54;
             row.style.flexShrink = 0;
             string displayName = DisplayName(player);
             bool duplicate = duplicateNames.Contains(displayName) && player.ActorNumber > 0;
             string caption = duplicate ? $"{displayName} · #{player.ActorNumber}" : displayName;
             string status = Status(player);
-            row.tooltip = $"{caption} · {status}";
+            string meta = PlayerMeta(player);
+            row.tooltip = $"{caption} · {status} · {meta}";
             row.clicked += () =>
             {
                 if (selectedRow != null)
@@ -424,6 +413,14 @@ internal sealed class PlayersPage : VisualElement
             life.style.flexGrow = 1;
             life.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
             secondary.Add(life);
+            var metaRow = MakeActionRow();
+            metaRow.style.flexWrap = Wrap.NoWrap;
+            identity.Add(metaRow);
+            var metaLabel = MakeLabel(meta, SmallText, Muted);
+            Truncate(metaLabel);
+            metaLabel.style.flexShrink = 1;
+            metaLabel.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
+            metaRow.Add(metaLabel);
             rows.Add(row);
         }
     }
@@ -443,9 +440,6 @@ internal sealed class PlayersPage : VisualElement
         selectedStatus.text = selection is { } target
             ? $"{Status(target)}  ·  {text.Format("playerHealthReadout", HealthText(target))}  ·  {text.Format("playerPingReadout", PingText(target))}"
             : text["selectPlayer"];
-        string? account = selection?.AccountId;
-        selectedAccount.text = account != null ? text.Format("playerAccountId", account) : string.Empty;
-        selectedAccount.style.display = account != null ? DisplayStyle.Flex : DisplayStyle.None;
         rescue.text = selection?.Life == PlayerLife.Dead ? text["revive"] : text["healPlayer"];
         SetControlEnabled(rescue, selection is { } rescueTarget
             && (rescueTarget.NeedsHealing && canRescue || rescueTarget.CanRevive)
@@ -504,7 +498,7 @@ internal sealed class PlayersPage : VisualElement
         invincible.tooltip = AbilityHint("playerInvincible", abilities.InvincibleAssigned);
         SetSwitchValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
-        noStaggerRow.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
+        noStagger.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
         SetSwitchValue(noStagger, abilities.NoStaggerValue);
         SetControlEnabled(noStagger, local && abilities.CanConfigure);
 
@@ -661,6 +655,13 @@ internal sealed class PlayersPage : VisualElement
     private void NotifyResult(string result, string success) => notify(text[result], result == success);
 
     private string DisplayName(PlayerSummary player) => string.IsNullOrWhiteSpace(player.Name) ? text["unnamed"] : player.Name;
+
+    private string PlayerMeta(PlayerSummary player)
+    {
+        string role = player.IsHost ? text["playerRoleHost"]
+            : admins.IsAdmin(player.ActorNumber) ? text["playerRoleAdmin"] : text["playerRolePlayer"];
+        return abilities.HasRoomTools(player) == true ? $"{role} · {text["playerModInstalled"]}" : role;
+    }
 
     private string Status(PlayerSummary player)
     {

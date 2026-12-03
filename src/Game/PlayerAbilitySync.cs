@@ -77,6 +77,10 @@ internal sealed class PlayerAbilitySync
         return peer.LocalNoStagger;
     }
 
+    internal bool HasPeer(int actor) =>
+        actor > 0 && peers.TryGetValue(actor, out var peer) && Time.unscaledTime < peer.Expires
+        && peer.Player is { IsInactive: false };
+
     // 覆盖值仅属于当前房间中的这名玩家。发送失败时保留原状态。
     internal bool Set(PlayerSummary selected, bool isStamina, bool enabled)
     {
