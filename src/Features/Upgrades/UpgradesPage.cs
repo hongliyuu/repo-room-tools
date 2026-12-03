@@ -47,9 +47,11 @@ internal sealed class UpgradesPage : VisualElement
     private string temporaryListNameCache = string.Empty;
     private int temporaryAttributeIndex;
     private int temporaryPlayerIndex;
+    private int temporarySelectedActor;
     private string? temporarySelectedId;
     private int? temporaryDraft;
     private bool refreshingTemporary;
+    private bool temporaryDragging;
     private bool editable;
     private bool hasPlayers;
     private bool rulesKnown;
@@ -224,6 +226,14 @@ internal sealed class UpgradesPage : VisualElement
             }, width: 180);
         temporaryLevel = levelControl.Slider;
         temporaryLevelValue = levelControl.Readout;
+        temporaryLevel.RegisterCallback<PointerDownEvent>(_ => temporaryDragging = true);
+        temporaryLevel.RegisterCallback<PointerUpEvent>(_ =>
+        {
+            temporaryDragging = false;
+            temporaryDraft = temporaryLevel.value;
+            RefreshTemporary();
+        });
+        temporaryLevel.RegisterCallback<PointerCaptureOutEvent>(_ => temporaryDragging = false);
         levelControl.Slider.parent.style.marginRight = 8;
         temporaryApply = MakeButton(text["upgradeTemporaryApply"], ApplyTemporary);
         temporaryApply.style.marginLeft = 8;
@@ -244,8 +254,17 @@ internal sealed class UpgradesPage : VisualElement
                 return;
             temporaryDraft = null;
             temporaryPlayerIndex = temporaryPlayer.index;
-            temporarySelectedId = temporaryPlayerIndex >= 0 && temporaryPlayerIndex < temporaryPlayers.Count
-                ? temporaryPlayers[temporaryPlayerIndex].AccountId : null;
+            if (temporaryPlayerIndex >= 0 && temporaryPlayerIndex < temporaryPlayers.Count)
+            {
+                var selected = temporaryPlayers[temporaryPlayerIndex];
+                temporarySelectedActor = selected.ActorNumber;
+                temporarySelectedId = PlayerId(selected);
+            }
+            else
+            {
+                temporarySelectedActor = 0;
+                temporarySelectedId = null;
+            }
             RefreshTemporary();
         });
         temporaryAttribute.RegisterValueChangedCallback(_ =>
@@ -368,16 +387,19 @@ internal sealed class UpgradesPage : VisualElement
         try
         {
             string? selectedId = temporarySelectedId;
+            int selectedActor = temporarySelectedActor;
             PlayerRoster.ReadInto(temporaryPlayers);
             var names = temporaryPlayers.Select(player =>
                 string.IsNullOrWhiteSpace(player.Name) ? text["unnamed"] : player.Name).ToList();
             if (names.Count == 0)
                 names.Add(text["upgradeTemporaryNone"]);
             temporaryListNames = string.Join("\n", temporaryPlayers.Select(player =>
-                $"{player.AccountId}={player.Name}"));
-            int playerIndex = 0;
-            if (!string.IsNullOrEmpty(selectedId))
-                playerIndex = temporaryPlayers.FindIndex(player => player.AccountId == selectedId);
+                $"{player.ActorNumber}={PlayerId(player)}={player.Name}"));
+            int playerIndex = -1;
+            if (selectedActor > 0)
+                playerIndex = temporaryPlayers.FindIndex(player => player.ActorNumber == selectedActor);
+            if (playerIndex < 0 && !string.IsNullOrEmpty(selectedId))
+                playerIndex = temporaryPlayers.FindIndex(player => PlayerId(player) == selectedId);
             if (playerIndex < 0)
                 playerIndex = temporaryPlayerIndex < temporaryPlayers.Count ? temporaryPlayerIndex : 0;
             if (playerIndex < 0)
@@ -388,19 +410,21 @@ internal sealed class UpgradesPage : VisualElement
                 temporaryPlayer.SetValueWithoutNotify(names[playerIndex]);
             temporaryPlayerIndex = playerIndex;
             PlayerSummary? player = playerIndex < temporaryPlayers.Count ? temporaryPlayers[playerIndex] : null;
-            temporarySelectedId = player?.AccountId;
+            temporarySelectedActor = player?.ActorNumber ?? 0;
+            temporarySelectedId = player is { } selected ? PlayerId(selected) : null;
 
             temporaryAttributeIndex = Math.Max(0, Math.Min(temporaryAttribute.index, TeamUpgrades.Attributes.Length - 1));
             var attribute = TeamUpgrades.Attributes[temporaryAttributeIndex];
             int maximum = attribute.Maximum;
-            temporaryLevel.highValue = maximum;
-            string? id = player?.AccountId;
+            if (temporaryLevel.highValue != maximum)
+                temporaryLevel.highValue = maximum;
+            string? id = player is { } selectedPlayer ? PlayerId(selectedPlayer) : null;
             int current = string.IsNullOrEmpty(id) ? 0 : upgrades.ReadPlayerLevel(temporaryAttributeIndex, id);
             int? temporary = string.IsNullOrEmpty(id) ? null : upgrades.TemporaryLevel(temporaryAttributeIndex, id);
             int value = Math.Min(temporaryDraft ?? temporary ?? current, maximum);
-            if (temporaryLevel.value != value)
+            if (!temporaryDragging && temporaryLevel.value != value)
                 temporaryLevel.SetValueWithoutNotify(value);
-            temporaryLevelValue.text = value.ToString();
+            temporaryLevelValue.text = temporaryLevel.value.ToString();
             bool ready = upgrades.CanEdit && player != null;
             SetControlEnabled(temporaryPlayer, upgrades.CanEdit);
             SetControlEnabled(temporaryAttribute, ready);
@@ -413,6 +437,12 @@ internal sealed class UpgradesPage : VisualElement
         {
             refreshingTemporary = false;
         }
+    }
+
+    private static string? PlayerId(PlayerSummary player)
+    {
+        var avatar = PlayerRoster.ResolveAvatar(player);
+        return avatar ? SemiFunc.PlayerGetSteamID(avatar) : null;
     }
 
     private void RefreshTemporaryList()
@@ -437,7 +467,7 @@ internal sealed class UpgradesPage : VisualElement
         }
         foreach (var entry in entries)
         {
-            string name = temporaryPlayers.FirstOrDefault(player => player.AccountId == entry.Id).Name;
+            string name = temporaryPlayers.FirstOrDefault(player => PlayerId(player) == entry.Id).Name;
             if (string.IsNullOrWhiteSpace(name))
                 name = entry.Id;
             string attribute = entry.Index >= 0 && entry.Index < TeamUpgrades.Attributes.Length
