@@ -17,7 +17,7 @@ internal sealed class RoomStateSync : IDisposable
     private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
     {
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
-        "Items", "ChargingStation", "Vehicles", "CartShrink",
+        "Items", "ChargingStation", "Vehicles", "CartShrink", "TeamUpgrades",
     };
     private static readonly HashSet<string> MigrationSections = new(StringComparer.Ordinal)
     {

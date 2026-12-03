@@ -480,7 +480,10 @@ internal sealed class UpgradesPage : VisualElement
             row.Add(label);
             var clear = MakeButton(text["upgradeTemporaryClear"], () =>
             {
-                upgrades.ClearTemporary(entry.Id, entry.Index);
+                if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+                    notify(text[admins.SendTemporaryClear(entry.Id, entry.Index)], true);
+                else
+                    upgrades.ClearTemporary(entry.Id, entry.Index);
                 RefreshTemporary();
             });
             SetControlEnabled(clear, editable);
@@ -493,6 +496,18 @@ internal sealed class UpgradesPage : VisualElement
     {
         if (!TrySelectedTemporary(out var player))
             return;
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string? id = PlayerId(player);
+            if (string.IsNullOrEmpty(id))
+            {
+                notify(text["upgradeTemporaryUnavailable"], false);
+                return;
+            }
+            string sent = admins.SendTemporary(id, temporaryAttributeIndex, temporaryLevel.value);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         var avatar = PlayerRoster.ResolveAvatar(player);
         if (!avatar)
         {
@@ -508,6 +523,12 @@ internal sealed class UpgradesPage : VisualElement
 
     private void ClearAllTemporary()
     {
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string sent = admins.SendTemporaryClear(string.Empty, -1);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         bool cleared = upgrades.ClearAllTemporary();
         if (cleared)
             temporaryDraft = null;

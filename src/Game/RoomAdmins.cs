@@ -19,7 +19,7 @@ internal sealed class RoomAdmins : IDisposable
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
     private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
-        CapacityRequest = 7;
+        CapacityRequest = 7, TemporaryRequest = 8;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -206,6 +206,34 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal string SendTemporary(string id, int index, int level)
+    {
+        if (!CanRequest || string.IsNullOrEmpty(id) || index < 0)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int request = ++requestId;
+        if (!SendTo(host, TemporaryRequest, request, id, index, level, 1))
+            return "playerActionUnavailable";
+        pending = request;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
+    internal string SendTemporaryClear(string id, int index)
+    {
+        if (!CanRequest || index < -1)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int request = ++requestId;
+        if (!SendTo(host, TemporaryRequest, request, id ?? string.Empty, index, 0, 0))
+            return "playerActionUnavailable";
+        pending = request;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -317,6 +345,28 @@ internal sealed class RoomAdmins : IDisposable
         {
             if (IsGrantedPlayer(sender))
                 ApplyConfig(data.Sender, section, key, value);
+            return;
+        }
+        if (kind == TemporaryRequest && message.Length == 7 && message[2] is int temporaryRequest
+            && message[3] is string temporaryId && message[4] is int temporaryIndex
+            && message[5] is int temporaryLevel && message[6] is int temporaryApply)
+        {
+            if (!IsGrantedPlayer(sender))
+            {
+                SendTo(data.Sender, Reply, temporaryRequest, false);
+                return;
+            }
+            bool changed;
+            if (temporaryApply == 0)
+                changed = temporaryIndex < 0
+                    ? TeamUpgrades.Instance?.ClearAllTemporary() == true
+                    : TeamUpgrades.Instance?.ClearTemporary(temporaryId, temporaryIndex) == true;
+            else
+            {
+                var avatar = string.IsNullOrEmpty(temporaryId) ? null : SemiFunc.PlayerAvatarGetFromSteamID(temporaryId);
+                changed = avatar && TeamUpgrades.Instance?.SetTemporary(avatar, temporaryIndex, temporaryLevel) == true;
+            }
+            SendTo(data.Sender, Reply, temporaryRequest, changed);
             return;
         }
         if (kind == CapacityRequest && message.Length == 4 && message[2] is int capacityRequest

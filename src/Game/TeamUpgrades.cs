@@ -86,7 +86,8 @@ internal sealed class TeamUpgrades
     private static bool HasAuthority => GameManager.instance
         && (GameManager.Multiplayer() ? RoomControls.HostRoom != null : SemiFunc.IsMasterClientOrSingleplayer());
 
-    internal bool CanEdit => Instance == this && HasAuthority && InRun && RoundControls.CanEdit
+    internal bool CanEdit => Instance == this && (HasAuthority || RoomAdmins.CanAdminRequest) && InRun
+        && (RoundControls.CanEdit || RoomAdmins.CanAdminRequest)
         && LevelGenerator.Instance && LevelGenerator.Instance.Generated && StatsManager.instance && PunManager.instance
         && (!GameManager.Multiplayer() || PunManager.instance.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0);
 
@@ -108,6 +109,8 @@ internal sealed class TeamUpgrades
         {
             ResetTeamLevels();
         }
+        for (int i = 0; i < rules.Length; i++)
+            rules[i].Limit = savedLimits[i].Value;
         stats = currentStats;
     }
 
