@@ -20,6 +20,8 @@ internal static class EnemyControls
     private static readonly ConditionalWeakTable<EnemyHealth, object> Protected = new();
     private static readonly ConditionalWeakTable<EnemyParent, object> MenuKills = new();
     private static readonly FieldInfo? Body = AccessTools.Field(typeof(EnemyParent), "Enemy");
+    private static readonly AccessTools.FieldRef<EnemyParent, bool> SpawnedState =
+        AccessTools.FieldRefAccess<EnemyParent, bool>("Spawned");
     private static readonly FieldInfo? StunState = AccessTools.Field(typeof(Enemy), "StateStunned");
     private static readonly FieldInfo? Navigation = AccessTools.Field(typeof(Enemy), "NavMeshAgent");
     private static readonly FieldInfo? NavigationStopTimer = AccessTools.Field(typeof(EnemyNavMeshAgent), "StopTimer");
@@ -156,12 +158,24 @@ internal static class EnemyControls
 
     internal static void ResetProtection() => Protected.Clear();
 
-    internal static void PreventRespawnAfterMenuKill(EnemyParent target) => MenuKills.GetOrCreateValue(target);
+    internal static void PreventRespawnAfterMenuKill(EnemyParent target)
+    {
+        MenuKills.GetOrCreateValue(target);
+        // 清掉已排队的重生时间，并阻止 Spawn/SpawnRPC 再次激活这个母体。
+        SpawnedState(target) = false;
+        target.DespawnedTimer = float.MaxValue;
+    }
 
     internal static void ResetMenuKills() => MenuKills.Clear();
 
     [HarmonyPatch(typeof(EnemyParent), "Spawn")]
     internal static class MenuKillRespawn
+    {
+        private static bool Prefix(EnemyParent __instance) => !MenuKills.TryGetValue(__instance, out _);
+    }
+
+    [HarmonyPatch(typeof(EnemyParent), "SpawnRPC")]
+    internal static class MenuKillRespawnRpc
     {
         private static bool Prefix(EnemyParent __instance) => !MenuKills.TryGetValue(__instance, out _);
     }

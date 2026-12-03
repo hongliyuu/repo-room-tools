@@ -143,8 +143,11 @@ internal sealed class RoomToolsRuntime : IDisposable
         }, () => EnemyControls.SpawnMultiplier = null);
         lifetime.Install("enemy-protection", EnemyControls.InstallProtection, EnemyControls.UninstallProtection);
         lifetime.Install("enemy-freeze", EnemyControls.InstallFreeze, EnemyControls.UninstallFreeze);
-        lifetime.Install("enemy-respawn", harmony => harmony.PatchAll(typeof(EnemyControls.MenuKillRespawn)),
-            EnemyControls.ResetMenuKills);
+        lifetime.Install("enemy-respawn", harmony =>
+        {
+            harmony.PatchAll(typeof(EnemyControls.MenuKillRespawn));
+            harmony.PatchAll(typeof(EnemyControls.MenuKillRespawnRpc));
+        }, EnemyControls.ResetMenuKills);
 
         return enemySpawnMultiplier;
     }
