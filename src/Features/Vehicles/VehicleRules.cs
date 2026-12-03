@@ -168,6 +168,10 @@ internal sealed class VehicleRules
         var axis = Vector3.ProjectOnPlane(vehicle.transform.forward, Vector3.up).normalized;
         var direction = motion.sqrMagnitude > 0.16f ? motion.normalized
             : Vector3.ProjectOnPlane(request, Vector3.up).normalized;
+        // 未驾驶时抓住载具往上拖，抓取力主要是垂直的，没有水平方向可用来找台阶。
+        // 这种情况下用车头方向兜底，否则永远进不了台阶预探和抬升分支。
+        if (direction.sqrMagnitude <= 0.01f && grabbed && !driving)
+            direction = axis;
         bool goingSomewhere = direction.sqrMagnitude > 0.5f;
         float reference = state.FloorHeight ?? footprint.min.y;
         float minimumFloor = reference - FloorDropTolerance;
