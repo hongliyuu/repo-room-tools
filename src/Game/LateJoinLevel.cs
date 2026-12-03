@@ -20,6 +20,9 @@ internal static class LateJoinLevel
     private static readonly FieldInfo? PointGoal = AccessTools.Field(typeof(ExtractionPoint), "haulGoal");
     private static readonly FieldInfo? PointGoalReady = AccessTools.Field(typeof(ExtractionPoint), "haulGoalFetched");
     private static readonly FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
+    private static readonly FieldInfo? EnemyBody = AccessTools.Field(typeof(EnemyParent), "Enemy");
+    private static readonly FieldInfo? EnemyHealth = AccessTools.Field(typeof(Enemy), "Health");
+    private static readonly FieldInfo? EnemyDead = AccessTools.Field(typeof(EnemyHealth), "dead");
     private static readonly FieldInfo? ValueSet = AccessTools.Field(typeof(ValuableObject), "dollarValueSet");
     private static readonly FieldInfo? Value = AccessTools.Field(typeof(ValuableObject), "dollarValueCurrent");
     private static readonly FieldInfo? Discovered = AccessTools.Field(typeof(ValuableObject), "discovered");
@@ -27,20 +30,22 @@ internal static class LateJoinLevel
     private static readonly FieldInfo? Health = AccessTools.Field(typeof(PlayerHealth), "health");
     private static readonly FieldInfo? MaxHealth = AccessTools.Field(typeof(PlayerHealth), "maxHealth");
 
-    internal static bool IsSupported => LateJoinLevelPatches.IsSupported && Points != null && PointsFetched != null
+    internal static bool IsSupported => LateJoinLevelPatches.SupportsExtractionCompletion && Points != null && PointsFetched != null
         && Active != null && CurrentPoint != null && AllCompleted != null && State != null && PendingState != null
         && Goal != null && PointGoal != null && PointGoalReady != null
-        && EnemySpawned != null && ValueSet != null && Value != null && Discovered != null
+        && EnemySpawned != null && EnemyBody != null && EnemyHealth != null && EnemyDead != null
+        && ValueSet != null && Value != null && Discovered != null
         && Death != null && Health != null && MaxHealth != null;
 
-    // 等待交货的点位可以同步给后来者，正在切换状态或结算的点位等稳定后再接纳。
-    internal static bool CanAdmit
+    // 所有点位完成后停止接纳新玩家，已经进房的玩家仍可完成同步并随队撤离。
+    internal static bool CanAdmit => CanSyncExtraction && AllCompleted?.GetValue(RoundDirector.instance) is false;
+
+    internal static bool CanSyncExtraction
     {
         get
         {
             var director = RoundDirector.instance;
             if (!IsSupported || !director || PointsFetched?.GetValue(director) is not true
-                || AllCompleted?.GetValue(director) is not false
                 || Points?.GetValue(director) is not List<GameObject> points || points.Count == 0)
                 return false;
 
@@ -59,9 +64,6 @@ internal static class LateJoinLevel
             return true;
         }
     }
-
-    internal static int ActiveExtractionViewId() => ActivePoint() is { } point && point
-        && point.TryGetComponent<PhotonView>(out var view) ? view.ViewID : 0;
 
     private static ExtractionPoint? ActivePoint()
     {
@@ -103,56 +105,32 @@ internal static class LateJoinLevel
         }
     }
 
-    internal static int[] CompletedExtractions()
+    // 地图就绪后补发当前点位及目标。已完成点位由原版缓存处理。
+    internal static void SyncActiveExtraction(LevelGenerator scene, Player player)
     {
-        var completed = new List<int>();
-        if (RoundDirector.instance && Points?.GetValue(RoundDirector.instance) is List<GameObject> points)
-        {
-            foreach (var entry in points)
-                if (entry && entry.TryGetComponent<ExtractionPoint>(out var point)
-                    && State?.GetValue(point) is ExtractionPoint.State.Complete
-                    && entry.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0)
-                    completed.Add(view.ViewID);
-        }
-        return completed.ToArray();
-    }
-
-    // 只补发加入前已完成的点位，加入后完成的点位走原版实时 RPC。
-    internal static void SyncCompletedExtractions(LevelGenerator scene, Player player, int[]? completedExtractions)
-    {
-        if (completedExtractions == null)
-            return;
-
-        foreach (var id in completedExtractions)
-        {
-            var view = PhotonView.Find(id);
-            if (view && view.gameObject.scene == scene.gameObject.scene
-                && view.TryGetComponent<ExtractionPoint>(out var point) && State?.GetValue(point) is ExtractionPoint.State.Complete)
-                view.RPC(nameof(ExtractionPoint.StateSetRPC), player, ExtractionPoint.State.Complete);
-        }
-    }
-
-    // 生成确认后恢复原版的点位锁定、开启状态及组队货值目标。
-    internal static void SyncActiveExtraction(LevelGenerator scene, Player player, int viewId)
-    {
-        if (viewId == 0 || ActivePoint() is not { } point
+        if (ActivePoint() is not { } point
             || point.gameObject.scene != scene.gameObject.scene
-            || !point.TryGetComponent<PhotonView>(out var view) || view.ViewID != viewId
+            || !point.TryGetComponent<PhotonView>(out var view)
             || PointGoal?.GetValue(point) is not int goal
             || !RoundDirector.instance.TryGetComponent<PhotonView>(out var directorView))
             return;
 
-        directorView.RPC("ExtractionPointActivateRPC", player, viewId);
+        directorView.RPC("ExtractionPointActivateRPC", player, view.ViewID);
         view.RPC(nameof(ExtractionPoint.StateSetRPC), player, ExtractionPoint.State.Active);
         view.RPC("HaulGoalSetRPC", player, goal);
     }
 
+    // 只对仍在场的活体恢复显示。已退场或死亡的敌人保留原版生命周期。
     internal static void SyncAfterSpawn(LevelGenerator scene, Player player)
     {
         foreach (var enemy in Object.FindObjectsByType<EnemyParent>(FindObjectsSortMode.None))
         {
             if (enemy.gameObject.scene == scene.gameObject.scene && EnemySpawned?.GetValue(enemy) is true
-                && enemy.photonView && enemy.photonView.ViewID != 0)
+                && enemy.EnableObject && enemy.EnableObject.activeInHierarchy
+                && EnemyBody?.GetValue(enemy) is Enemy body && body
+                && body.CurrentState != EnemyState.Despawn
+                && (EnemyHealth?.GetValue(body) is not EnemyHealth health || !health || EnemyDead?.GetValue(health) is false)
+                && enemy.photonView && enemy.photonView.ViewID != 0 && enemy.photonView.AmController)
                 enemy.photonView.RPC("SpawnRPC", player);
         }
     }

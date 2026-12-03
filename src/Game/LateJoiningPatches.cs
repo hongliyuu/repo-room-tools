@@ -26,14 +26,27 @@ internal static class LateJoiningPatches
         {
             var load = AccessTools.Method(typeof(PhotonNetwork), nameof(PhotonNetwork.LoadLevel), new[] { typeof(string) });
             var replacement = AccessTools.Method(typeof(SceneRestart), nameof(Load));
+            var outroDone = AccessTools.Field(typeof(PlayerAvatar), "outroDone");
+            var waitCheck = AccessTools.Method(typeof(SceneRestart), nameof(IsOutroDone));
             var instructions = source.ToList();
-            SceneHookInstalled = instructions.Count(instruction => instruction.Calls(load)) == 1;
+            SceneHookInstalled = instructions.Count(instruction => instruction.Calls(load)) == 1
+                && outroDone != null && instructions.Count(instruction => instruction.LoadsField(outroDone)) == 1;
             if (!SceneHookInstalled)
                 return instructions;
 
             instructions.Single(instruction => instruction.Calls(load)).operand = replacement;
+            var outro = instructions.Single(instruction => instruction.LoadsField(outroDone));
+            outro.opcode = OpCodes.Call;
+            outro.operand = waitCheck;
             return instructions;
         }
+
+        private static readonly AccessTools.FieldRef<PlayerAvatar, bool> OutroDone =
+            AccessTools.FieldRefAccess<PlayerAvatar, bool>("outroDone");
+
+        // 仅房主按中途加入的超时规则放行原版切关，不改写角色的退场字段。
+        private static bool IsOutroDone(PlayerAvatar avatar) => OutroDone(avatar)
+            || LateJoining.Instance?.CanSkipOutro(avatar, UnityEngine.Time.unscaledTime) == true;
 
         private static void Load(string scene)
         {
@@ -110,8 +123,11 @@ internal static class LateJoiningPatches
         {
             FieldInfo roster = AccessTools.Field(typeof(GameDirector), nameof(GameDirector.PlayerList));
             var replacement = AccessTools.Method(typeof(SpawnRoster), nameof(GetPlayers));
+            var spawn = AccessTools.Method(typeof(PlayerAvatar), nameof(PlayerAvatar.Spawn));
+            var safeSpawn = AccessTools.Method(typeof(SpawnRoster), nameof(Spawn));
             var instructions = source.ToList();
-            RosterHookInstalled = instructions.Count(instruction => instruction.LoadsField(roster)) == 3;
+            RosterHookInstalled = instructions.Count(instruction => instruction.LoadsField(roster)) == 3
+                && instructions.Count(instruction => instruction.Calls(spawn)) == 2;
             if (!RosterHookInstalled)
                 return instructions;
 
@@ -120,11 +136,25 @@ internal static class LateJoiningPatches
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = replacement;
             }
+            foreach (var instruction in instructions.Where(instruction => instruction.Calls(spawn)))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = safeSpawn;
+            }
             return instructions;
         }
 
         private static List<PlayerAvatar> GetPlayers(GameDirector director) =>
             LateJoining.Instance?.GetSpawnPlayers(director) ?? director.PlayerList;
+
+        private static void Spawn(PlayerAvatar avatar, UnityEngine.Vector3 position, UnityEngine.Quaternion rotation, bool spawnEffects)
+        {
+            if (LateJoining.Instance?.UseTruckSpawn(avatar) == true
+                && PlayerRoster.FindArrivalTruckSpawn(avatar) is { } safe)
+                avatar.Spawn(safe.Position, safe.Rotation, spawnEffects);
+            else
+                avatar.Spawn(position, rotation, spawnEffects);
+        }
     }
 
     private static bool RosterHookInstalled;

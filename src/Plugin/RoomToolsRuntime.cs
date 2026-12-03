@@ -118,8 +118,8 @@ internal sealed class RoomToolsRuntime : IDisposable
 
         lifetime.Install("inventory", harmony =>
         {
-            harmony.PatchAll(typeof(RoomInventory));
-            RoomInventory.Instance = new RoomInventory(logger);
+            RoomInventory.Install(harmony);
+            RoomInventory.Instance = new RoomInventory(config, logger);
         }, () => RoomInventory.Instance = null);
         roomAdmins = new RoomAdmins(config, logger, activity, playerActions.ApplyAdminAction, NotifyAdminResult);
         lifetime.Add(roomAdmins.Dispose);

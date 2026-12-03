@@ -124,7 +124,8 @@ internal sealed class LoadingPanel : VisualElement
     {
         bool loadingNow = loading.CanShow;
         bool waitingForLateJoin = RoomControls.HostRoom != null
-            && lateJoining.Progress.Exists(entry => entry.Seconds >= LoadingStatus.DelayedAfterSeconds);
+            && lateJoining.Progress.Exists(entry => entry.Stage != LateJoining.GameplayUnconfirmedStage
+                && entry.Seconds >= LoadingStatus.DelayedAfterSeconds);
         if (!loadingNow && !expanded && !waitingForLateJoin)
         {
             Hide();
@@ -251,11 +252,12 @@ internal sealed class LoadingPanel : VisualElement
         row.Identity.style.backgroundColor = host || local ? AccentBackground : WindowBackground;
 
         bool waiting = seconds.HasValue;
-        bool delayed = seconds >= LoadingStatus.DelayedAfterSeconds
+        bool unconfirmedGameplay = stage == LateJoining.GameplayUnconfirmedStage;
+        bool delayed = !unconfirmedGameplay && seconds >= LoadingStatus.DelayedAfterSeconds
             && (entry == null || RoomControls.HostRoom != null || loading.HasHostProgress);
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
-        row.Stage.tooltip = row.Stage.text;
+        row.Stage.tooltip = unconfirmedGameplay ? text["midRunUnconfirmedHint"] : row.Stage.text;
         row.Stage.style.color = unconfirmed ? Danger : waiting ? Muted : Positive;
         row.Stage.style.backgroundColor = unconfirmed ? DangerBackground : waiting ? WindowBackground : AccentBackground;
         row.Time.text = seconds is int elapsed ? text.Format(delayed ? "loadWaitLong" : "loadWaitTime", elapsed) : "";

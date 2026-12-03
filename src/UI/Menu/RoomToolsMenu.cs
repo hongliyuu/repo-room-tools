@@ -98,7 +98,7 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddRoom(ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe) => AddPage<RoomPage>("room", "home", (text, previous) =>
     {
         var saves = new SaveSettingsPage(text, preventDeletion, restartAfterWipe);
-        roomPage = new RoomPage(text, logger, saves, lateJoining, showRoomStatus.Value, SetRoomStatusDisplay,
+        roomPage = new RoomPage(text, logger, saves, lateJoining, loadingStatus, showRoomStatus.Value, SetRoomStatusDisplay,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled, Notify);
         roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
         return roomPage;

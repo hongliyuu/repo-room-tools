@@ -81,6 +81,12 @@ internal static class LateJoinIntro
             && sender == room.MasterClientId && viewId > 0
             && scene && scene.PhotonView && scene.PhotonView.ViewID == viewId)
         {
+            // 重试可能在原版已关闭加载界面后到达，这时直接回报当前场景已入场。
+            if (GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main)
+            {
+                RoomStateSync.SendLateJoinReady(sender, viewId);
+                return;
+            }
             pending = (room, scene, sender);
             Debug.Log($"RoomTools late join intro received: view={viewId}.");
         }

@@ -250,7 +250,7 @@ internal static class PlayerRoster
             var destinations = teamLanding ?? new TeamTruckLanding(origin);
             foreach (var (candidate, volume) in destinations.Candidates)
             {
-                if (!volume || !TryLand(candidate, out var feet, volume))
+                if (!volume || !TryTruckLanding(mover, candidate, terrain, players, out var feet, volume, destinations.Reserved))
                     continue;
                 return LandInTruck(feet);
             }
@@ -258,7 +258,7 @@ internal static class PlayerRoster
             foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.8f, 2.6f)
                 .Prepend(origin))
             {
-                if (!TryLand(candidate, out var feet))
+                if (!TryTruckLanding(mover, candidate, terrain, players, out var feet, reserved: destinations.Reserved))
                     continue;
                 return LandInTruck(feet);
             }
@@ -275,27 +275,49 @@ internal static class PlayerRoster
         }
         return "playerMoveNoLanding";
 
-        bool TryLand(Vector3 candidate, out Vector3 feet, Collider? truckVolume = null)
+    }
+
+    // 中途加入复用回卡车的地面和障碍检查，找不到空位时交回原版出生点。
+    internal static (Vector3 Position, Quaternion Rotation)? FindArrivalTruckSpawn(PlayerAvatar avatar)
+    {
+        var truck = TruckSafetySpawnPoint.instance;
+        if (!truck || !truck.isActiveAndEnabled)
+            return null;
+
+        Vector3 origin = truck.transform.position;
+        Quaternion rotation = Quaternion.Euler(0, truck.transform.eulerAngles.y, 0);
+        int terrain = LayerMask.GetMask("Default");
+        Physics.SyncTransforms();
+        var players = SemiFunc.PlayerGetAll();
+        foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.8f, 2.6f).Prepend(origin))
         {
-            feet = default;
-            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
-                return false;
-            var landing = floor.point + Vector3.up * 0.05f;
-            var roomProbe = landing + Vector3.up * 0.5f;
-            if (truckVolume != null)
-            {
-                if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
-                    return false;
-            }
-            else if (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _)
-                         || !room || !room.Truck)
-                return false;
-            if (teamLanding?.Reserved.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f) == true
-                || !CanStandAt(mover, landing, players))
-                return false;
-            feet = landing;
-            return true;
+            if (TryTruckLanding(avatar, candidate, terrain, players, out var feet))
+                return (feet, rotation);
         }
+        return null;
+    }
+
+    private static bool TryTruckLanding(PlayerAvatar mover, Vector3 candidate, int terrain,
+        List<PlayerAvatar> players, out Vector3 feet, Collider? truckVolume = null, List<Vector3>? reserved = null)
+    {
+        feet = default;
+        if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
+            return false;
+        var landing = floor.point + Vector3.up * 0.05f;
+        var roomProbe = landing + Vector3.up * 0.5f;
+        if (truckVolume != null)
+        {
+            if ((truckVolume.ClosestPoint(roomProbe) - roomProbe).sqrMagnitude > 0.0001f)
+                return false;
+        }
+        else if (!SemiFunc.GetRoomVolumeAtPosition(roomProbe, out var room, out _) || !room || !room.Truck)
+            return false;
+
+        if (reserved?.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f) == true
+            || !CanStandAt(mover, landing, players))
+            return false;
+        feet = landing;
+        return true;
     }
 
     // 玩家和物品目标共用落点检查，跳过墙体、障碍和死亡坑。
