@@ -14,6 +14,9 @@ internal static class SceneSpawning
 {
     internal enum Destination { Host, Teammate, Truck }
 
+    // 标记 RoomTools 生成的箱子，提取时只对这些箱子做客机同步等待。
+    internal const string SpawnMarker = "hongliyuu.roomtools.spawnedBox";
+
     private static readonly System.Reflection.FieldInfo? EnemyReady = AccessTools.Field(typeof(EnemyParent), "SetupDone");
     private static readonly System.Reflection.FieldInfo? EnemyFirstPoint = AccessTools.Field(typeof(EnemyParent), "firstSpawnPoint");
     private static readonly Func<PrefabRef, object[]?>? EnemySpawnData =
@@ -125,7 +128,9 @@ internal static class SceneSpawning
                     asset.transform.localScale) : Vector3.zero;
                 foreach (var position in positions)
                 {
-                    var spawned = Instantiate(reference, asset, position + offset, rotation, multiplayer, null);
+                    var data = multiplayer && asset.TryGetComponent<CosmeticWorldObject>(out _)
+                        ? new object[] { SpawnMarker } : null;
+                    var spawned = Instantiate(reference, asset, position + offset, rotation, multiplayer, data);
                     if (!spawned)
                         throw new InvalidOperationException($"Could not instantiate {reference.ResourcePath}.");
                     created++;

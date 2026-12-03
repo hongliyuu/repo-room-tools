@@ -24,6 +24,7 @@ internal sealed class RoundPage : VisualElement
     private readonly Label currentLevel;
     private readonly Label extractionProgress;
     private readonly Toggle manualExtractionToggle;
+    private readonly Toggle unlimitedBoxesToggle;
     private readonly ManualExtraction manualExtraction;
     private readonly RoomActivity activity;
     private readonly Action<string, bool> notify;
@@ -104,6 +105,24 @@ internal sealed class RoundPage : VisualElement
                 manualExtraction.Enabled.Value = enabled;
             RefreshManualExtraction();
         });
+
+        var boxRuleCard = MakeCard();
+        boxRuleCard.style.flexShrink = 0;
+        extractionScroll.Add(boxRuleCard);
+        boxRuleCard.Add(MakeHeading(text["spawnBoxRules"]));
+        var boxRuleRow = MakeActionRow();
+        boxRuleCard.Add(boxRuleRow);
+        unlimitedBoxesToggle = AddCompactSwitch(boxRuleRow, text["unlimitedBoxes"],
+            manualExtraction.UnlimitedSpawnedBoxes.Value, enabled =>
+            {
+                if (manualExtraction.CanConfigureBoxLimit)
+                    manualExtraction.UnlimitedSpawnedBoxes.Value = enabled;
+                RefreshManualExtraction();
+            });
+        var boxRuleHint = MakeLabel(text["unlimitedBoxesHint"], SmallText, Muted);
+        boxRuleHint.style.whiteSpace = WhiteSpace.Normal;
+        boxRuleHint.style.marginTop = 4;
+        boxRuleCard.Add(boxRuleHint);
         RefreshManualExtraction();
 
         var extraction = MakeCard();
@@ -218,6 +237,9 @@ internal sealed class RoundPage : VisualElement
         SetControlEnabled(manualExtractionToggle, blocked == null);
         SetSwitchValue(manualExtractionToggle, RoomStateSync.Read(manualExtraction.Enabled));
         manualExtractionToggle.tooltip = text[blocked ?? "manualExtractionHelp"];
+        SetControlEnabled(unlimitedBoxesToggle, manualExtraction.CanConfigureBoxLimit);
+        SetSwitchValue(unlimitedBoxesToggle, RoomStateSync.Read(manualExtraction.UnlimitedSpawnedBoxes));
+        unlimitedBoxesToggle.tooltip = text["unlimitedBoxesHint"];
     }
 
     // 点位名称和状态从固定列起点读起，窄窗把操作整组移到下一行。

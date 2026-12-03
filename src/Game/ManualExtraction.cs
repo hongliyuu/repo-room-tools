@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
@@ -19,6 +20,8 @@ internal sealed class ManualExtraction
     private const float PanelDepthScale = 0.15f;
     private static readonly System.Reflection.MethodInfo? Blink = AccessTools.DeclaredMethod(typeof(CosmeticWorldObject),
         "BlinkStart", new[] { typeof(CosmeticWorldObject.BlinkType), typeof(bool) });
+    private static readonly AccessTools.FieldRef<CosmeticWorldObject, bool> BoxInExtraction =
+        AccessTools.FieldRefAccess<CosmeticWorldObject, bool>("inExtraction");
     private static ManualExtraction? instance;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
@@ -35,12 +38,15 @@ internal sealed class ManualExtraction
     private string? placementFailure;
 
     internal ConfigEntry<bool> Enabled { get; }
+    internal ConfigEntry<bool> UnlimitedSpawnedBoxes { get; }
 
     internal ManualExtraction(ConfigFile config, ManualLogSource logger, RoomActivity activity)
     {
         this.logger = logger;
         this.activity = activity;
         Enabled = config.Bind("Round", "ManualExtraction", true, "Confirm extraction by grabbing the button beside the active point.");
+        UnlimitedSpawnedBoxes = config.Bind("Round", "UnlimitedSpawnedBoxes", false,
+            "Let RoomTools-spawned cosmetic boxes bypass the vanilla extraction limit. Only clients with RoomTools receive the reward.");
     }
 
     internal void Install(Harmony harmony)
@@ -50,12 +56,16 @@ internal sealed class ManualExtraction
         harmony.PatchAll(typeof(ButtonCrushProtection));
         harmony.PatchAll(typeof(ButtonProgress));
         harmony.PatchAll(typeof(FinishPendingCancellation));
+        harmony.PatchAll(typeof(SpawnedBoxExtraction));
+        harmony.PatchAll(typeof(UnlimitedSpawnedBoxExtraction));
         instance = this;
     }
 
     internal string? BlockReason => RoomControls.CurrentRoom != null && RoomControls.HostRoom == null ? "midRunHostOnly"
         : Chainloader.PluginInfos.ContainsKey("Vippy.BigFriendlyButton") ? "manualExtractionExternal"
         : instance != this ? "manualExtractionUnavailable" : null;
+
+    internal bool CanConfigureBoxLimit => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
 
     internal static PhysGrabObject? LocalButton => instance?.button;
 
@@ -349,5 +359,76 @@ internal sealed class ManualExtraction
         private static bool Prefix(GameObject hitObject, HurtCollider.HitType hitType) =>
             hitType != HurtCollider.HitType.PhysObject || instance is not { } manual
             || !manual.button || hitObject != manual.button.gameObject;
+    }
+
+    // 生成箱带有独立标记，和手动提取按钮、原版箱子区分。
+    private static bool IsSpawnedBox(CosmeticWorldObject box) =>
+        box && box.TryGetComponent(out PhotonView view) && view.ViewID != 0
+        && view.InstantiationData is { Length: 1 } data
+        && data[0] is string marker && marker == SceneSpawning.SpawnMarker;
+
+    // 生成的箱子进入提取区后，等客机本地 inExtraction 同步再发 ExtractRPC。
+    // 纯原版队友的 ExtractRPC 首行会检查 inExtraction，过早发送会直接返回、没有奖励。
+    [HarmonyPatch(typeof(CosmeticWorldObject), nameof(CosmeticWorldObject.Extract))]
+    private static class SpawnedBoxExtraction
+    {
+        private static readonly HashSet<int> Pending = new();
+        private static readonly HashSet<int> Releasing = new();
+
+        private static bool Prefix(CosmeticWorldObject __instance)
+        {
+            if (!GameManager.Multiplayer() || !PhotonNetwork.IsMasterClient
+                || IsButton(__instance) || !IsSpawnedBox(__instance)
+                || !__instance.TryGetComponent(out PhotonView view) || view.ViewID == 0)
+                return true;
+
+            if (Releasing.Remove(view.ViewID))
+                return true;
+            if (Pending.Contains(view.ViewID))
+                return false;
+
+            Pending.Add(view.ViewID);
+            __instance.StartCoroutine(Delay(__instance, view.ViewID));
+            return false;
+        }
+
+        private static IEnumerator Delay(CosmeticWorldObject box, int viewId)
+        {
+            yield return new WaitForSecondsRealtime(0.75f);
+            try
+            {
+                if (box && BoxInExtraction(box))
+                {
+                    Releasing.Add(viewId);
+                    box.Extract();
+                }
+            }
+            finally
+            {
+                Pending.Remove(viewId);
+                Releasing.Remove(viewId);
+            }
+        }
+    }
+
+    // 开关只对带标记的生成箱生效，跳过原版饰品箱数量上限。
+    // 原版客机没有这个补丁，仍会按原版上限处理，所以提示里必须说明只对装了本模组的客户端生效。
+    [HarmonyPatch(typeof(CosmeticWorldObject), "ExtractRPC")]
+    private static class UnlimitedSpawnedBoxExtraction
+    {
+        private static bool Prefix(CosmeticWorldObject __instance, PhotonMessageInfo _info)
+        {
+            if (instance is not { } manual
+                || RoomStateSync.Read(manual.UnlimitedSpawnedBoxes) is not true
+                || !IsSpawnedBox(__instance)
+                || !SemiFunc.MasterOnlyRPC(_info))
+                return true;
+
+            if (CosmeticWorldObjectUI.instance is { } ui)
+                ui.Add(__instance.rarity);
+            if (RoundDirector.instance is { } director)
+                director.CosmeticWorldObjectExtracted(__instance.rarity);
+            return false;
+        }
     }
 }
