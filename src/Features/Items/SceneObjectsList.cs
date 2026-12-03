@@ -17,13 +17,23 @@ namespace RoomTools.Features.Items;
 
 internal sealed class SceneObjectsList : VisualElement
 {
-    private static readonly (SceneItems.Kind? Kind, string Caption)[] Categories =
+    private static readonly (string? Key, string Caption)[] Categories =
     {
         (null, "spawnAll"),
-        (SceneItems.Kind.Equipment, "sceneItemsEquipment"),
-        (SceneItems.Kind.Valuable, "sceneItemsValuables"),
-        (SceneItems.Kind.Orb, "sceneItemsOrbs"),
-        (SceneItems.Kind.CosmeticBox, "sceneItemsCosmetics")
+        ("sceneItemsEquipment", "sceneItemsEquipment"),
+        ("sceneItemsValuables", "sceneItemsValuables"),
+        ("sceneItemsOrbs", "sceneItemsOrbs"),
+        ("sceneItemsCosmetics", "sceneItemsCosmetics"),
+        ("spawnGuns", "spawnGuns"),
+        ("spawnMelee", "spawnMelee"),
+        ("spawnLaunchers", "spawnLaunchers"),
+        ("spawnGrenades", "spawnGrenades"),
+        ("spawnMines", "spawnMines"),
+        ("spawnMedical", "spawnMedical"),
+        ("itemBatteryTools", "itemBatteryTools"),
+        ("spawnUpgrades", "spawnUpgrades"),
+        ("itemBatteryDrones", "itemBatteryDrones"),
+        ("spawnPower", "spawnPower")
     };
 
     private readonly UiText text;
@@ -165,14 +175,42 @@ internal sealed class SceneObjectsList : VisualElement
         list.Q<ScrollView>().scrollOffset = Vector2.zero;
     }
 
+    private static bool MatchesCategory(SceneItems.Entry item, string key)
+    {
+        if (key == "sceneItemsEquipment")
+            return item.Category == SceneItems.Kind.Equipment;
+        if (key == "sceneItemsValuables")
+            return item.Category == SceneItems.Kind.Valuable;
+        if (key == "sceneItemsOrbs")
+            return item.Category == SceneItems.Kind.Orb;
+        if (key == "sceneItemsCosmetics")
+            return item.Category == SceneItems.Kind.CosmeticBox;
+        if (item.Category != SceneItems.Kind.Equipment || item.Definition is not { } definition)
+            return false;
+        string group = definition.itemType switch
+        {
+            SemiFunc.itemType.gun => "spawnGuns",
+            SemiFunc.itemType.melee => "spawnMelee",
+            SemiFunc.itemType.launcher => "spawnLaunchers",
+            SemiFunc.itemType.grenade => "spawnGrenades",
+            SemiFunc.itemType.mine => "spawnMines",
+            SemiFunc.itemType.healthPack => "spawnMedical",
+            SemiFunc.itemType.drone => "itemBatteryDrones",
+            SemiFunc.itemType.item_upgrade or SemiFunc.itemType.player_upgrade => "spawnUpgrades",
+            SemiFunc.itemType.power_crystal => "spawnPower",
+            _ => "itemBatteryTools"
+        };
+        return group == key;
+    }
+
     private void Filter()
     {
         string query = search.value?.Trim() ?? string.Empty;
-        var kind = category is { index: > 0 } ? Categories[category.index].Kind : null;
+        string? filter = category is { index: > 0 } ? Categories[category.index].Key : null;
         var matches = new List<(SceneItems.Entry Item, string Name)>(objects.Count);
         foreach (var item in objects)
         {
-            if (!item.Object || (kind != null && item.Category != kind))
+            if (!item.Object || (filter != null && !MatchesCategory(item, filter)))
                 continue;
             string name = text.SceneItemName(item);
             if (query.Length == 0 || name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
