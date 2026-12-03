@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Logging;
+using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine.UIElements;
 using UpgradeChange = System.ValueTuple<string, string, int, int, int, int>;
 using static RoomTools.UI.Controls.Buttons;
+using static RoomTools.UI.Controls.Fields.DropdownFields;
 using static RoomTools.UI.Controls.Fields.SliderFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
 using static RoomTools.UI.Controls.ListControls;
@@ -29,6 +33,19 @@ internal sealed class UpgradesPage : VisualElement
     private readonly Label notice;
     private readonly Label preview;
     private readonly Button apply;
+    private readonly List<PlayerSummary> temporaryPlayers = new();
+    private readonly DropdownField temporaryPlayer;
+    private readonly DropdownField temporaryAttribute;
+    private readonly SliderInt temporaryLevel;
+    private readonly Label temporaryLevelValue;
+    private readonly Button temporaryApply;
+    private readonly Button temporaryClearAll;
+    private readonly VisualElement temporaryList;
+    private int temporaryAttributeIndex;
+    private int temporaryPlayerIndex;
+    private string? temporarySelectedId;
+    private int? temporaryDraft;
+    private bool refreshingTemporary;
     private bool editable;
     private bool hasPlayers;
     private bool rulesKnown;
@@ -66,6 +83,24 @@ internal sealed class UpgradesPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(MakePageTitle(text["upgrades"]));
+        var sharingView = new VisualElement();
+        sharingView.style.flexGrow = 1;
+        sharingView.style.minHeight = 0;
+        var temporaryView = new VisualElement();
+        temporaryView.style.flexGrow = 1;
+        temporaryView.style.minHeight = 0;
+        temporaryView.style.display = DisplayStyle.None;
+        var tabs = new TabStrip(0, index =>
+        {
+            sharingView.style.display = index == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            temporaryView.style.display = index == 1 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (index == 1)
+                RefreshTemporary();
+        }, text["upgradeShareTab"], text["upgradeTemporaryTab"]);
+        tabs.style.marginBottom = 8;
+        Add(tabs);
+        Add(sharingView);
+        Add(temporaryView);
         sharing = MakeSwitch(text["upgradeShareItem"], _ =>
         {
             sharingEdited = sharing!.value != upgrades.Shared;
@@ -73,15 +108,15 @@ internal sealed class UpgradesPage : VisualElement
         });
         sharing.style.alignSelf = Align.FlexStart;
         sharing.style.marginBottom = 8;
-        Add(sharing);
+        sharingView.Add(sharing);
 
         notice = MakeLabel(string.Empty, BodyText, Muted);
         notice.style.whiteSpace = WhiteSpace.Normal;
-        Add(notice);
+        sharingView.Add(notice);
 
         var scroll = MakeScrollView(page: true);
         scroll.style.flexBasis = 0;
-        Add(scroll);
+        sharingView.Add(scroll);
         var table = MakeCard();
         table.style.flexShrink = 0;
         scroll.Add(table);
@@ -145,11 +180,83 @@ internal sealed class UpgradesPage : VisualElement
             Arrange(compact);
         });
 
+        var temporaryScroll = MakeScrollView(page: true);
+        temporaryScroll.style.flexGrow = 1;
+        temporaryView.Add(temporaryScroll);
+        var temporaryCard = MakeCard();
+        temporaryCard.style.marginBottom = 8;
+        temporaryScroll.Add(temporaryCard);
+        var temporaryTitle = MakeLabel(text["upgradeTemporary"], BodyText, Ink);
+        temporaryTitle.style.marginBottom = 6;
+        temporaryCard.Add(temporaryTitle);
+        var temporaryRow = MakeActionRow();
+        temporaryRow.style.flexWrap = Wrap.Wrap;
+        temporaryCard.Add(temporaryRow);
+        var playerCaption = MakeLabel(text["upgradeTemporaryPlayer"], SmallText, Muted);
+        playerCaption.style.marginRight = 6;
+        temporaryRow.Add(playerCaption);
+        temporaryPlayer = MakeDropdown(new List<string> { text["upgradeTemporaryNone"] }, 0, 168);
+        temporaryPlayer.style.marginRight = 16;
+        temporaryRow.Add(temporaryPlayer);
+        var attributeCaption = MakeLabel(text["upgradeTemporaryAttribute"], SmallText, Muted);
+        attributeCaption.style.marginRight = 6;
+        temporaryRow.Add(attributeCaption);
+        var attributeNames = new List<string>();
+        foreach (var attribute in TeamUpgrades.Attributes)
+            attributeNames.Add(text["upgrade" + attribute.Name]);
+        temporaryAttribute = MakeDropdown(attributeNames, 0, 150);
+        temporaryAttribute.style.marginRight = 16;
+        temporaryRow.Add(temporaryAttribute);
+        var levelCaption = MakeLabel(text["upgradeTemporaryLevel"], SmallText, Muted);
+        levelCaption.style.marginRight = 6;
+        temporaryRow.Add(levelCaption);
+        var levelControl = AddSliderWithReadout(temporaryRow, 0, 0, 100,
+            value => value.ToString(), value =>
+            {
+                if (refreshingTemporary)
+                    return;
+                temporaryDraft = value;
+                RefreshTemporary();
+            }, width: 180);
+        temporaryLevel = levelControl.Slider;
+        temporaryLevelValue = levelControl.Readout;
+        levelControl.Slider.parent.style.marginRight = 8;
+        temporaryApply = MakeButton(text["upgradeTemporaryApply"], ApplyTemporary);
+        temporaryApply.style.marginLeft = 8;
+        temporaryRow.Add(temporaryApply);
+        var temporaryListCard = MakeCard();
+        temporaryScroll.Add(temporaryListCard);
+        var listHeader = MakeActionRow();
+        listHeader.style.justifyContent = Justify.SpaceBetween;
+        listHeader.Add(MakeLabel(text["upgradeTemporaryList"], BodyText, Ink));
+        temporaryClearAll = MakeButton(text["upgradeTemporaryClearAll"], ClearAllTemporary);
+        listHeader.Add(temporaryClearAll);
+        temporaryListCard.Add(listHeader);
+        temporaryList = new VisualElement();
+        temporaryListCard.Add(temporaryList);
+        temporaryPlayer.RegisterValueChangedCallback(_ =>
+        {
+            if (refreshingTemporary)
+                return;
+            temporaryDraft = null;
+            temporaryPlayerIndex = temporaryPlayer.index;
+            temporarySelectedId = temporaryPlayerIndex >= 0 && temporaryPlayerIndex < temporaryPlayers.Count
+                ? temporaryPlayers[temporaryPlayerIndex].AccountId : null;
+            RefreshTemporary();
+        });
+        temporaryAttribute.RegisterValueChangedCallback(_ =>
+        {
+            if (refreshingTemporary)
+                return;
+            temporaryDraft = null;
+            RefreshTemporary();
+        });
+
         var footer = MakeActionRow();
         footer.style.justifyContent = Justify.SpaceBetween;
         footer.style.paddingTop = 6;
         footer.style.flexShrink = 0;
-        Add(footer);
+        sharingView.Add(footer);
         preview = MakeLabel(string.Empty, SmallText, Warning);
         preview.style.whiteSpace = WhiteSpace.Normal;
         preview.style.flexGrow = 1;
@@ -248,6 +355,128 @@ internal sealed class UpgradesPage : VisualElement
             : !editable || !hasPlayers ? text["upgradeWaiting"] : string.Empty;
         notice.style.display = notice.text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
         RefreshControls();
+        RefreshTemporary();
+    }
+
+    private void RefreshTemporary()
+    {
+        refreshingTemporary = true;
+        try
+        {
+            string? selectedId = temporarySelectedId;
+            PlayerRoster.ReadInto(temporaryPlayers);
+            var names = temporaryPlayers.Select(player =>
+                string.IsNullOrWhiteSpace(player.Name) ? text["unnamed"] : player.Name).ToList();
+            if (names.Count == 0)
+                names.Add(text["upgradeTemporaryNone"]);
+            int playerIndex = 0;
+            if (!string.IsNullOrEmpty(selectedId))
+                playerIndex = temporaryPlayers.FindIndex(player => player.AccountId == selectedId);
+            if (playerIndex < 0)
+                playerIndex = temporaryPlayerIndex < temporaryPlayers.Count ? temporaryPlayerIndex : 0;
+            if (playerIndex < 0)
+                playerIndex = 0;
+            if (!temporaryPlayer.choices.SequenceEqual(names))
+                temporaryPlayer.choices = names;
+            if (temporaryPlayer.value != names[playerIndex])
+                temporaryPlayer.SetValueWithoutNotify(names[playerIndex]);
+            temporaryPlayerIndex = playerIndex;
+            PlayerSummary? player = playerIndex < temporaryPlayers.Count ? temporaryPlayers[playerIndex] : null;
+            temporarySelectedId = player?.AccountId;
+
+            temporaryAttributeIndex = Math.Max(0, Math.Min(temporaryAttribute.index, TeamUpgrades.Attributes.Length - 1));
+            var attribute = TeamUpgrades.Attributes[temporaryAttributeIndex];
+            int maximum = attribute.Maximum;
+            temporaryLevel.highValue = maximum;
+            string? id = player?.AccountId;
+            int current = string.IsNullOrEmpty(id) ? 0 : upgrades.ReadPlayerLevel(temporaryAttributeIndex, id);
+            int? temporary = string.IsNullOrEmpty(id) ? null : upgrades.TemporaryLevel(temporaryAttributeIndex, id);
+            int value = Math.Min(temporaryDraft ?? temporary ?? current, maximum);
+            if (temporaryLevel.value != value)
+                temporaryLevel.SetValueWithoutNotify(value);
+            temporaryLevelValue.text = value.ToString();
+            bool ready = upgrades.CanEdit && player != null;
+            SetControlEnabled(temporaryPlayer, upgrades.CanEdit);
+            SetControlEnabled(temporaryAttribute, ready);
+            SetControlEnabled(temporaryLevel, ready);
+            SetControlEnabled(temporaryApply, ready);
+            SetControlEnabled(temporaryClearAll, upgrades.CanEdit && upgrades.TemporaryEntries.Any());
+            RefreshTemporaryList();
+        }
+        finally
+        {
+            refreshingTemporary = false;
+        }
+    }
+
+    private void RefreshTemporaryList()
+    {
+        temporaryList.Clear();
+        var entries = upgrades.TemporaryEntries.ToArray();
+        if (entries.Length == 0)
+        {
+            temporaryList.Add(MakeLabel(text["upgradeTemporaryNone"], SmallText, Muted));
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            string name = temporaryPlayers.FirstOrDefault(player => player.AccountId == entry.Id).Name;
+            if (string.IsNullOrWhiteSpace(name))
+                name = entry.Id;
+            string attribute = entry.Index >= 0 && entry.Index < TeamUpgrades.Attributes.Length
+                ? text["upgrade" + TeamUpgrades.Attributes[entry.Index].Name] : entry.Index.ToString();
+            var row = MakeActionRow();
+            row.style.paddingTop = row.style.paddingBottom = 3;
+            var label = MakeLabel($"{name} · {attribute}: {entry.Level}", SmallText, Ink);
+            label.style.flexGrow = 1;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            row.Add(label);
+            var clear = MakeButton(text["upgradeTemporaryClear"], () =>
+            {
+                upgrades.ClearTemporary(entry.Id, entry.Index);
+                RefreshTemporary();
+            });
+            SetControlEnabled(clear, upgrades.CanEdit);
+            row.Add(clear);
+            temporaryList.Add(row);
+        }
+    }
+
+    private void ApplyTemporary()
+    {
+        if (!TrySelectedTemporary(out var player))
+            return;
+        var avatar = PlayerRoster.ResolveAvatar(player);
+        if (!avatar)
+        {
+            notify(text["upgradeTemporaryUnavailable"], false);
+            return;
+        }
+        bool applied = upgrades.SetTemporary(avatar, temporaryAttributeIndex, temporaryLevel.value);
+        if (applied)
+            temporaryDraft = null;
+        RefreshTemporary();
+        notify(text[applied ? "upgradeTemporaryApplied" : "upgradeApplyFailed"], applied);
+    }
+
+    private void ClearAllTemporary()
+    {
+        bool cleared = upgrades.ClearAllTemporary();
+        if (cleared)
+            temporaryDraft = null;
+        RefreshTemporary();
+        notify(text[cleared ? "upgradeTemporaryClearedAll" : "upgradeApplyFailed"], cleared);
+    }
+
+    private bool TrySelectedTemporary(out PlayerSummary player)
+    {
+        if (temporaryPlayerIndex >= 0 && temporaryPlayerIndex < temporaryPlayers.Count)
+        {
+            player = temporaryPlayers[temporaryPlayerIndex];
+            return true;
+        }
+        player = default;
+        return false;
     }
 
     private void RefreshControls()

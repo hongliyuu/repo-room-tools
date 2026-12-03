@@ -54,6 +54,7 @@ internal sealed class TeamUpgrades
     private static readonly FieldInfo? ToggleDisabled = AccessTools.Field(typeof(ItemToggle), "disabled");
     private static readonly FieldInfo? TogglePlayer = AccessTools.Field(typeof(ItemToggle), "playerTogglePhotonID");
     private readonly Rule[] rules = Array.ConvertAll(Attributes, _ => new Rule());
+    private readonly Dictionary<(string Id, int Index), (int Baseline, int Level)> temporary = new();
     private readonly Dictionary<ItemToggle, int> lockedItems = new();
     private readonly ManualLogSource logger;
     private readonly ConfigEntry<bool> shareUpgrades;
@@ -102,6 +103,7 @@ internal sealed class TeamUpgrades
             multiplayer = currentMultiplayer;
             foreach (var rule in rules)
                 rule.TeamLevel = null;
+            temporary.Clear();
             restoredScene = null;
             lockedItems.Clear();
         }
@@ -115,6 +117,7 @@ internal sealed class TeamUpgrades
     internal void ResetTeamLevels()
     {
         restoredScene = null;
+        temporary.Clear();
         foreach (var rule in rules)
             rule.TeamLevel = null;
         RefreshLocks();
@@ -146,7 +149,61 @@ internal sealed class TeamUpgrades
     }
 
     internal Rule GetRule(int index) => rules[index];
-    internal bool RequiresPlayerIdentity => Shared || rules.Any(rule => rule.Limit > 0 || rule.TeamLevel.HasValue);
+    internal int ReadPlayerLevel(int index, string id) => StatsManager.instance
+        ? Attributes[index].Levels(StatsManager.instance).GetValueOrDefault(id) : 0;
+    internal int? TemporaryLevel(int index, string id) =>
+        temporary.TryGetValue((id, index), out var entry) ? entry.Level : null;
+    internal IEnumerable<(string Id, int Index, int Level)> TemporaryEntries =>
+        temporary.Select(entry => (entry.Key.Id, entry.Key.Index, entry.Value.Level));
+
+    // 临时值只在本局内存中保存；清除时恢复到设置临时值前的基准。
+    internal bool SetTemporary(PlayerAvatar avatar, int index, int level)
+    {
+        if (!CanEdit || !avatar || (uint)index >= (uint)Attributes.Length)
+            return false;
+        string id = SemiFunc.PlayerGetSteamID(avatar);
+        if (string.IsNullOrEmpty(id))
+            return false;
+        var attribute = Attributes[index];
+        var levels = attribute.Levels(StatsManager.instance);
+        int current = levels.GetValueOrDefault(id);
+        if (level < 0 || level > attribute.Maximum)
+            return false;
+        int baseline = temporary.TryGetValue((id, index), out var previous) ? previous.Baseline : current;
+        temporary[(id, index)] = (baseline, level);
+        SetPlayerLevel(attribute, avatar, id, current, level, null);
+        logger.LogInfo($"Temporary upgrade set: player={id}, attribute={attribute.Name}, level={level}.");
+        return true;
+    }
+
+    internal bool ClearTemporary(string id, int index)
+    {
+        if (!CanEdit || string.IsNullOrEmpty(id) || (uint)index >= (uint)Attributes.Length
+            || !temporary.Remove((id, index), out var entry))
+            return false;
+        var attribute = Attributes[index];
+        var avatar = SemiFunc.PlayerAvatarGetFromSteamID(id);
+        if (avatar && avatar)
+        {
+            int current = attribute.Levels(StatsManager.instance).GetValueOrDefault(id);
+            SetPlayerLevel(attribute, avatar, id, current, Math.Min(entry.Baseline, attribute.Maximum), null);
+        }
+        logger.LogInfo($"Temporary upgrade cleared: player={id}, attribute={attribute.Name}.");
+        return true;
+    }
+
+    internal bool ClearAllTemporary()
+    {
+        if (!CanEdit || temporary.Count == 0)
+            return false;
+        foreach (var entry in temporary.Keys.ToArray())
+            ClearTemporary(entry.Id, entry.Index);
+        return true;
+    }
+
+    internal bool HasTemporary(int index, string id) => temporary.ContainsKey((id, index));
+    internal bool RequiresPlayerIdentity => Shared || temporary.Count > 0
+        || rules.Any(rule => rule.Limit > 0 || rule.TeamLevel.HasValue);
 
     internal (int Low, int High, int Players) Read(int index)
     {
@@ -237,7 +294,7 @@ internal sealed class TeamUpgrades
         var applied = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (avatar, id) in Players())
         {
-            if (!applied.Add(id))
+            if (!applied.Add(id) || HasTemporary(index, id))
                 continue;
             var previous = levels.GetValueOrDefault(id);
             if (previous != level)
@@ -249,6 +306,8 @@ internal sealed class TeamUpgrades
         // Keep participants already represented in the save aligned even if they disconnected.
         foreach (string id in levels.Keys.Union(StatsManager.instance.playerNames.Keys).ToArray())
         {
+            if (HasTemporary(index, id))
+                continue;
             if (!applied.Contains(id) || level == 0)
                 levels[id] = level;
         }
@@ -321,7 +380,8 @@ internal sealed class TeamUpgrades
                 int level = ClampLevel(rule.TeamLevel ?? levels.Values.DefaultIfEmpty().Max(), rule.Limit);
                 rule.TeamLevel = level;
                 foreach (var id in levels.Keys.Union(StatsManager.instance.playerNames.Keys).ToArray())
-                    levels[id] = level;
+                    if (!HasTemporary(i, id))
+                        levels[id] = level;
             }
             else if (rule.Limit > 0)
             {
@@ -372,9 +432,11 @@ internal sealed class TeamUpgrades
         var attribute = Attributes[index];
         var levels = attribute.Levels(StatsManager.instance);
         bool known = levels.TryGetValue(id, out int current);
-        // 共享开启时只复制房主当前等级，不参与全队最高值计算。
-        int level = ClampLevel(Shared ? HostLevel(index)
-            : known ? current : rule.TeamLevel ?? current, rule.Limit);
+        // 临时值优先于共享基准，不受该属性上限影响，但仍限制在游戏等级范围内。
+        int level = temporary.TryGetValue((id, index), out var temp)
+            ? Math.Min(temp.Level, attribute.Maximum)
+            : ClampLevel(Shared ? HostLevel(index)
+                : known ? current : rule.TeamLevel ?? current, rule.Limit);
         if (level == current && (!broadcast || !(rule.TeamLevel.HasValue || (known && rule.Limit > 0))))
             return;
         if (broadcast)
@@ -538,7 +600,8 @@ internal sealed class TeamUpgrades
         for (int i = 0; i < Attributes.Length; i++)
         {
             // 共享升级开启时，即使某个属性没有单独编辑过，也要把 PreparePlayer 算出的队内等级补发给后来者。
-            if (!Shared && !rules[i].TeamLevel.HasValue && rules[i].Limit == 0)
+            if (!Shared && !rules[i].TeamLevel.HasValue && rules[i].Limit == 0
+                && !HasTemporary(i, id))
                 continue;
             var attribute = Attributes[i];
             int level = attribute.Levels(StatsManager.instance).GetValueOrDefault(id);
@@ -574,5 +637,6 @@ internal sealed class TeamUpgrades
             }
         }
         lockedItems.Clear();
+        temporary.Clear();
     }
 }
