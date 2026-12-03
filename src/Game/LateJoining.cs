@@ -45,6 +45,7 @@ internal sealed class LateJoining
     private readonly ConfigEntry<bool> enabled;
     private readonly Dictionary<Stage, ConfigEntry<bool>> allowedStages = new();
     private readonly List<Arrival> arrivals = new();
+    private readonly List<VoiceFollowup> voiceFollowups = new();
     private readonly List<PlayerAvatar> spawnPlayers = new(1);
     private Room? room;
     private LevelGenerator? admissionScene;
@@ -163,6 +164,7 @@ internal sealed class LateJoining
         }
         AppDomain.CurrentDomain.SetData(PreparedSceneKey, null);
         arrivals.Clear();
+        voiceFollowups.Clear();
         Progress.Clear();
         lastAccessError = null;
         nextAccessAttempt = 0;
@@ -505,6 +507,7 @@ internal sealed class LateJoining
     internal void RefreshProgress(float now)
     {
         RefreshRoom();
+        RefreshVoiceFollowups(now);
         Progress.Clear();
         if (room == null || ShowOutroProgress(room, now) || arrivals.Count == 0)
             return;
@@ -553,6 +556,7 @@ internal sealed class LateJoining
                         RoomInventory.Instance?.RestoreReturningDeath(avatar!);
                         LinkVoice(arrival);
                         LateJoinVouch.SendTo(arrival.Player);
+                        QueueVoiceFollowup(arrival);
                     }
                     logger.LogInfo($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
                     arrivals.RemoveAt(i);
@@ -678,6 +682,7 @@ internal sealed class LateJoining
         arrival.GameplayConfirmed = true;
         LinkVoice(arrival);
         LateJoinVouch.SendTo(arrival.Player);
+        QueueVoiceFollowup(arrival);
         logger.LogInfo($"Late join gameplay confirmed: actor={sender}, elapsed={Mathf.FloorToInt(Time.unscaledTime - arrival.Started)}s.");
     }
 
@@ -695,6 +700,54 @@ internal sealed class LateJoining
         catch (Exception error)
         {
             logger.LogWarning($"Late join voice relink failed: actor={arrival.Player.ActorNumber}, {error}");
+        }
+    }
+
+    // 客机进入对局后，语音视图可能比角色晚创建；再补两次，覆盖慢客户端。
+    private void QueueVoiceFollowup(Arrival arrival)
+    {
+        voiceFollowups.RemoveAll(entry => ReferenceEquals(entry.Player, arrival.Player));
+        voiceFollowups.Add(new VoiceFollowup(arrival.Player, arrival.Scene, arrival.Avatar, Time.unscaledTime));
+    }
+
+    private void RefreshVoiceFollowups(float now)
+    {
+        for (int i = voiceFollowups.Count - 1; i >= 0; i--)
+        {
+            var followup = voiceFollowups[i];
+            if (room == null || room != RoomControls.HostRoom
+                || room.GetPlayer(followup.Player.ActorNumber, false) != followup.Player
+                || followup.Player.IsInactive || followup.Scene != LevelGenerator.Instance)
+            {
+                voiceFollowups.RemoveAt(i);
+                continue;
+            }
+
+            float elapsed = now - followup.Started;
+            if (followup.Step == 0 && elapsed >= 2f)
+            {
+                RetryVoice(followup);
+                followup.Step = 1;
+            }
+            else if (followup.Step == 1 && elapsed >= 5f)
+            {
+                RetryVoice(followup);
+                voiceFollowups.RemoveAt(i);
+            }
+        }
+    }
+
+    private void RetryVoice(VoiceFollowup followup)
+    {
+        try
+        {
+            LateJoinVouch.SendTo(followup.Player);
+            if (followup.Avatar is { } avatar)
+                LateJoinVouch.SendVoiceToOthers(avatar);
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Late join voice follow-up failed: actor={followup.Player.ActorNumber}, {error}");
         }
     }
 
@@ -834,6 +887,23 @@ internal sealed class LateJoining
         {
             Player = player;
             Scene = scene;
+            Started = started;
+        }
+    }
+
+    private sealed class VoiceFollowup
+    {
+        internal readonly Player Player;
+        internal readonly LevelGenerator Scene;
+        internal readonly PlayerAvatar? Avatar;
+        internal readonly float Started;
+        internal int Step;
+
+        internal VoiceFollowup(Player player, LevelGenerator scene, PlayerAvatar? avatar, float started)
+        {
+            Player = player;
+            Scene = scene;
+            Avatar = avatar;
             Started = started;
         }
     }
