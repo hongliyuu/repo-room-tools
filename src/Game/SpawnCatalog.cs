@@ -61,15 +61,19 @@ internal static class SpawnCatalog
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in StatsManager.instance.itemDictionary.Values)
         {
+            // 装备目录允许模组/AssetBundle 武器；生成仍要求客户端有对应资源。
             if (!item || item.disabled || item.status != Item.Status.Finalized || !item.physicalItem
-                || !IsVanilla(item.prefab) || !seen.Add(item.prefab.ResourcePath))
+                || !seen.Add(item.prefab.ResourcePath))
                 continue;
 
             string category = item.itemType switch
             {
                 SemiFunc.itemType.healthPack => "spawnMedical",
-                SemiFunc.itemType.gun or SemiFunc.itemType.melee or SemiFunc.itemType.launcher
-                    or SemiFunc.itemType.grenade or SemiFunc.itemType.mine => "itemBatteryWeapons",
+                SemiFunc.itemType.gun => "spawnGuns",
+                SemiFunc.itemType.melee => "spawnMelee",
+                SemiFunc.itemType.launcher => "spawnLaunchers",
+                SemiFunc.itemType.grenade => "spawnGrenades",
+                SemiFunc.itemType.mine => "spawnMines",
                 SemiFunc.itemType.drone => "itemBatteryDrones",
                 SemiFunc.itemType.item_upgrade or SemiFunc.itemType.player_upgrade => "spawnUpgrades",
                 SemiFunc.itemType.cart or SemiFunc.itemType.pocket_cart or SemiFunc.itemType.vehicle => "sceneItemsVehicles",
