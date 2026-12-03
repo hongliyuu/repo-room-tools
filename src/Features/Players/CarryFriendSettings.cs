@@ -34,18 +34,6 @@ internal sealed class CarryFriendSettings
 
     private static bool? pending;
 
-    private static System.Reflection.MethodInfo? passengerCheck;
-
-    // 通过软依赖反射查询 CarryFriend 当前乘客，避免 RoomTools 编译期强绑定该插件。
-    internal static bool IsPassenger(PlayerTumble tumble)
-    {
-        if (!tumble || !tumble.playerAvatar || !tumble.playerAvatar.photonView)
-            return false;
-        passengerCheck ??= AccessTools.Method(AccessTools.TypeByName("Zichen_CarryFriend.CarryFriendBehaviour"),
-            "IsPassenger", new[] { typeof(int) });
-        return passengerCheck?.Invoke(null, new object[] { tumble.playerAvatar.photonView.ViewID }) is true;
-    }
-
     internal static void Tick()
     {
         if (pending is not bool value || RoomControls.CurrentRoom != null)

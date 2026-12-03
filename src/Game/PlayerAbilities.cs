@@ -90,7 +90,6 @@ internal sealed class PlayerAbilities
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
         harmony.PatchAll(typeof(Tumble));
-        harmony.PatchAll(typeof(CarriedTumbleGuard));
         harmony.PatchAll(typeof(NoStaggerTumbleSet));
         harmony.PatchAll(typeof(NoStaggerTumbleForce));
         harmony.PatchAll(typeof(NoStaggerTumbleTorque));
@@ -328,14 +327,6 @@ internal sealed class PlayerAbilities
             // 玩家自己的主动翻滚保留；强制击倒/翻滚由无僵直拦截。
             return rules.NoStagger.Value != true || __1;
         }
-    }
-
-    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleRequest))]
-    private static class CarriedTumbleGuard
-    {
-        // 被 CarryFriend 背起时保留倒地状态，避免乘客自行站起或跳跃脱离。
-        private static bool Prefix(bool __0, PlayerTumble __instance) =>
-            __0 || !CarryFriendSettings.IsPassenger(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleSet))]
