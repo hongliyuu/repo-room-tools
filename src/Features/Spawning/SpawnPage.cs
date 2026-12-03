@@ -371,6 +371,15 @@ internal sealed class SpawnPage : VisualElement
         if (selection is not { } entry)
             return;
 
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string path = entry.Prefabs.FirstOrDefault()?.ResourcePath ?? string.Empty;
+            string sent = admins.SendSpawn((int)entry.Kind, entry.Name, path, quantity.value, location.index,
+                SelectedTeammate?.ActorNumber ?? 0);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
+
         var (created, error) = SceneSpawning.Spawn(entry, quantity.value, (SceneSpawning.Destination)location.index,
             SelectedTeammate, logger);
         if (created > 0)

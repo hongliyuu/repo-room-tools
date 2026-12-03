@@ -18,7 +18,7 @@ internal sealed class RoomAdmins : IDisposable
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
-    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5;
+    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -27,6 +27,7 @@ internal sealed class RoomAdmins : IDisposable
     private readonly RoomActivity activity;
     private readonly Func<Player, int, Action, bool> execute;
     private readonly Func<Player, int, WorldAction, bool> executeWorld;
+    private readonly Func<Player, int, string, string, int, int, int, ManualLogSource, bool> executeSpawn;
     private readonly System.Action<bool> reply;
     private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
     private readonly HashSet<int> inheritedRoles = new();
@@ -42,12 +43,14 @@ internal sealed class RoomAdmins : IDisposable
 
     internal RoomAdmins(ConfigFile config, ManualLogSource logger, RoomActivity activity,
         Func<Player, int, Action, bool> execute, Func<Player, int, WorldAction, bool> executeWorld,
+        Func<Player, int, string, string, int, int, int, ManualLogSource, bool> executeSpawn,
         System.Action<bool> reply)
     {
         this.logger = logger;
         this.activity = activity;
         this.execute = execute;
         this.executeWorld = executeWorld;
+        this.executeSpawn = executeSpawn;
         this.reply = reply;
         this.config = config;
         foreach (var entry in config)
@@ -174,6 +177,20 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal string SendSpawn(int kind, string name, string path, int quantity, int destination, int teammate)
+    {
+        if (!CanRequest)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int id = ++requestId;
+        if (!SendTo(host, SpawnRequest, id, kind, name, path, quantity, destination, teammate))
+            return "playerActionUnavailable";
+        pending = id;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -285,6 +302,23 @@ internal sealed class RoomAdmins : IDisposable
         {
             if (IsGrantedPlayer(sender))
                 ApplyConfig(data.Sender, section, key, value);
+            return;
+        }
+        if (kind == SpawnRequest && message.Length == 9 && message[2] is int spawnRequest
+            && message[3] is int spawnKind && message[4] is string spawnName && message[5] is string spawnPath
+            && message[6] is int spawnQuantity && message[7] is int spawnDestination
+            && message[8] is int spawnTeammate)
+        {
+            if (nextRequest.GetValueOrDefault(data.Sender) > now)
+                return;
+            nextRequest[data.Sender] = now + 0.3f;
+            if (!IsGrantedPlayer(sender))
+            {
+                SendTo(data.Sender, Reply, spawnRequest, false);
+                return;
+            }
+            SendTo(data.Sender, Reply, spawnRequest, executeSpawn(sender, spawnKind, spawnName, spawnPath,
+                spawnQuantity, spawnDestination, spawnTeammate, logger));
             return;
         }
         if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest

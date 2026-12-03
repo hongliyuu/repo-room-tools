@@ -28,11 +28,12 @@ internal static class SceneSpawning
     // 装备沿用可读取物品的场景范围，贵重物和怪物仍需要普通关卡。
     internal static string? BlockReason(SpawnCatalog.Kind kind)
     {
-        if (RoomControls.CurrentRoom != null && RoomControls.HostRoom == null)
+        bool admin = RoomAdmins.CanAdminRequest;
+        if (RoomControls.CurrentRoom != null && RoomControls.HostRoom == null && !admin)
             return "spawnHostOnly";
-        if (!SceneItems.CanRead || !RoundControls.CanEdit)
+        if (!SceneItems.CanRead || (!RoundControls.CanEdit && !admin))
             return "spawnOutside";
-        if (GameManager.Multiplayer() && (!PhotonNetwork.InRoom || !PhotonNetwork.IsMasterClient))
+        if (GameManager.Multiplayer() && !admin && (!PhotonNetwork.InRoom || !PhotonNetwork.IsMasterClient))
             return "spawnHostOnly";
 
         if (kind == SpawnCatalog.Kind.Enemies && (!EnemyDirector.instance || !RunManager.instance.levelCurrent.HasEnemies
