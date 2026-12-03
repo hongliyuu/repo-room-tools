@@ -577,6 +577,20 @@ internal sealed class LateJoining
                         logger.LogError($"Late join upgrade sync failed: actor={arrival.Player.ActorNumber}, {error}");
                     }
                 }
+                // 门和世界状态也不应被提取流程阻塞。
+                if (arrival.SpawnSent && !arrival.PreparationFailed && ready?.Contains(arrival.Player) == true
+                    && !arrival.WorldSynced)
+                {
+                    try
+                    {
+                        LateJoinWorldState.Sync(arrival.Scene, arrival.Player);
+                        arrival.WorldSynced = true;
+                    }
+                    catch (Exception error)
+                    {
+                        logger.LogWarning($"Late join world sync failed: actor={arrival.Player.ActorNumber}, {error}");
+                    }
+                }
                 if (arrival.SpawnSent && !arrival.PreparationFailed && ready?.Contains(arrival.Player) == true
                     && (!inLevel || LateJoinLevel.CanSyncExtraction))
                 {
@@ -591,7 +605,6 @@ internal sealed class LateJoining
                         {
                             SyncShop(arrival);
                         }
-                        LateJoinWorldState.Sync(arrival.Scene, arrival.Player);
                         RoomInventory.Instance?.SyncEquippedItems(arrival.Scene, arrival.Player);
                         SendIntro(arrival);
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
@@ -886,6 +899,7 @@ internal sealed class LateJoining
         internal bool AwaitingIdentity;
         internal bool SpawnSent;
         internal bool PreparationFailed;
+        internal bool WorldSynced;
         internal float? SceneStartSentAt;
         internal bool GameplayConfirmed;
         internal bool VoiceLinked;
