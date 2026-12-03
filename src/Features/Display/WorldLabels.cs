@@ -315,7 +315,7 @@ internal sealed class WorldLabels : VisualElement
                     continue;
                 if (!names.TryGetValue(enemy, out string? name))
                     names[enemy] = name = text.EnemyName(enemy, enemy.gameObject.name);
-                var anchor = body.transform;
+                var anchor = body.CenterTransform ? body.CenterTransform : body.transform;
                 body.TryGetComponent<EnemyHealth>(out var health);
                 targets.Add(new Target(enemy, anchor, 1f, LabelSettings.Kind.Enemy, name, enemyHealth: health));
             }
