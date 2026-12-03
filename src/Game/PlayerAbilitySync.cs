@@ -68,9 +68,10 @@ internal sealed class PlayerAbilitySync
     // 宿主用客人上报的无僵直偏好判断其是否应免疫控制；只在本房间有效。
     internal bool NoStaggerFor(PlayerAvatar avatar)
     {
-        if (!avatar || !avatar.photonView || !avatar.photonView.Owner
-            || room == null || room != RoomControls.CurrentRoom || host != room.MasterClientId
-            || !peers.TryGetValue(avatar.photonView.Owner.ActorNumber, out var peer)
+        if (!avatar || !avatar.photonView || avatar.photonView.Owner == null
+            || room == null || room != RoomControls.CurrentRoom || host != room.MasterClientId)
+            return false;
+        if (!peers.TryGetValue(avatar.photonView.Owner.ActorNumber, out var peer)
             || Time.unscaledTime >= peer.Expires)
             return false;
         return peer.LocalNoStagger;
