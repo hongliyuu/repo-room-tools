@@ -5,6 +5,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using HarmonyLib;
+using Photon.Pun;
 using RoomTools.Game;
 using UnityEngine;
 
@@ -26,7 +27,7 @@ internal sealed class VehicleCargoRules
     internal VehicleCargoRules(ConfigFile config)
     {
         CargoRangeMultiplier = config.Bind("Vehicles", "CargoRangeMultiplier", 1,
-            new ConfigDescription("Horizontal detection range multiplier for enclosed cargo compartments.",
+            new ConfigDescription("Detection range multiplier for enclosed cargo compartments in all directions.",
                 new AcceptableValueRange<int>(1, MaximumCargoRangeMultiplier)));
         LimitSize = config.Bind("Vehicles", "LimitCargoSize", true, "Use original cargo size checks.");
         UseOriginalCargoValueLimit = config.Bind("Vehicles", "UseOriginalCargoValueLimit", true, "Use the original cargo value limit.");
@@ -119,6 +120,7 @@ internal sealed class VehicleCargoRules
             {
                 int multiplier = rules.CargoRangeMultiplier.Value;
                 extents.x *= multiplier;
+                extents.y *= multiplier;
                 extents.z *= multiplier;
                 if (cargo.GetComponentInParent<ItemVehicle>() is { } vehicle && vehicle.rb)
                 {
@@ -250,13 +252,25 @@ internal sealed class VehicleCargoRules
                     || (held && !rules.AbsorbHeldItems.Value)
                     || cartBlocked
                     || !item.TryGetComponent<ValuableObject>(out var valuable)
-                    || CommittedToExtraction(valuable))
+                    || CommittedToExtraction(valuable)
+                    // 生成出来的模组/贵重物可能没有 PhotonView，StartAbsorb 会在多人 RPC 处空引用。
+                    || (GameManager.Multiplayer()
+                        && (!item.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)))
                     continue;
                 float value = CargoValue(valuable);
                 if (value > remaining || !___claimedValuables.Add(item))
                     continue;
+                try
+                {
+                    StartAbsorb(__instance, item);
+                }
+                catch
+                {
+                    // 生成物品可能暂时没有 PhotonView，下一轮扫描再试，不能让它阻断其他货物。
+                    ___claimedValuables.Remove(item);
+                    continue;
+                }
                 remaining -= value;
-                StartAbsorb(__instance, item);
                 started = true;
             }
             ___validObjectsInBox.Clear();

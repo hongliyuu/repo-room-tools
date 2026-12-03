@@ -612,7 +612,7 @@ internal static class ChineseText
         ["vehicleLiftHint"] = "房主开启后，装有 RoomTools 的驾驶员可按住空格上升，按住 Ctrl 在安全地面上方下降。",
         ["itemCargo"] = "封闭货舱",
         ["itemCargoRange"] = "吸附范围",
-        ["itemCargoRangeHint"] = "×1 为原版水平范围。行驶中也会吸入范围内未被抓取的地面货物。",
+        ["itemCargoRangeHint"] = "×1 为原版范围。提高后会同时扩大上下、左右和前后检测范围。",
         ["itemCargoValueUnlimited"] = "取消货值上限",
         ["itemCargoValueHint"] = "舱内贵重物总价达到原版上限后，仍可继续装货。",
         ["itemCargoOversize"] = "允许装入大件",

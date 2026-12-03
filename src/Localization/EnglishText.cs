@@ -612,7 +612,7 @@ internal static class EnglishText
         ["vehicleLiftHint"] = "When enabled by the host, drivers with RoomTools can hold Space to rise or Ctrl to descend over safe ground.",
         ["itemCargo"] = "Enclosed cargo compartments",
         ["itemCargoRange"] = "Intake range",
-        ["itemCargoRangeHint"] = "Scales horizontal intake from the original ×1 range. The intake also reaches ground-level cargo while driving.",
+        ["itemCargoRangeHint"] = "×1 is the original range. Higher values expand vertical, horizontal and depth detection.",
         ["itemCargoValueUnlimited"] = "Remove cargo value limit",
         ["itemCargoValueHint"] = "The compartment can keep loading after it reaches its usual total cargo value.",
         ["itemCargoOversize"] = "Allow oversized cargo",
