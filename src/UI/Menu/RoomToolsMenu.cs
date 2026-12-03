@@ -109,7 +109,7 @@ internal sealed class RoomToolsMenu : IDisposable
     {
         playersPage = new PlayersPage(text, actions, bans, activity, admins, abilities, shortcutCapture, Notify);
         playersPage.RegisterCallback<AttachToPanelEvent>(_ => InvalidatePlayers());
-        var rescue = new PlayerAbilitiesPage(text, rules, actions, Notify);
+        var rescue = new PlayerAbilitiesPage(text, rules, actions, admins, Notify);
         var bansPage = new BansPage(text, bans, admins, Notify);
         Watch(playersPage, reset: playersPage.ClearSelection);
         Watch(rescue, rescue.Refresh, rescue.ResetConfirmation);

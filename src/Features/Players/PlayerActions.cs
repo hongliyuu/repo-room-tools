@@ -171,8 +171,42 @@ internal sealed class PlayerActions
             RoomAdmins.Action.Kill => Kill(target, operatorName),
             RoomAdmins.Action.Knockdown => Knockdown(target, operatorName),
             RoomAdmins.Action.StandUp => StandUp(target, operatorName),
+            RoomAdmins.Action.MoveToPlayer => MovePlayer(target, PlayerRoster.Move.ToPlayer) == "playerMoveSent",
+            RoomAdmins.Action.BringPlayer => MovePlayer(target, PlayerRoster.Move.BringPlayer) == "playerMoveSent",
+            RoomAdmins.Action.MoveToTruck => MovePlayer(target, PlayerRoster.Move.ToTruck) == "playerMoveSent",
+            RoomAdmins.Action.BanRoom => Ban(target, permanent: false),
+            RoomAdmins.Action.BanPermanent => Ban(target, permanent: true),
+            RoomAdmins.Action.TeamHeal => TeamHeal(),
+            RoomAdmins.Action.TeamRevive => TeamRevive(),
+            RoomAdmins.Action.TeamToTruck => ReturnTeamToTruck().Sent > 0,
             _ => false
         };
+    }
+
+    private bool Ban(PlayerSummary target, bool permanent)
+    {
+        string result = PlayerBans.Instance?.Ban(target, permanent) ?? "playerActionUnavailable";
+        return result is "banApplied" or "banWaitingForKick";
+    }
+
+    private bool TeamHeal()
+    {
+        PlayerRoster.ReadInto(roster);
+        bool healed = false;
+        foreach (var player in roster)
+            if (player.NeedsHealing)
+                healed |= Heal(player);
+        return healed;
+    }
+
+    private bool TeamRevive()
+    {
+        PlayerRoster.ReadInto(roster);
+        bool revived = false;
+        foreach (var player in roster)
+            if (player.CanRevive)
+                revived |= RevivePlayer(player, automatic: false) == ReviveResult.Revived;
+        return revived;
     }
 
     internal (bool Changed, int Items, int Skipped)? CopyPlayerOutfit(PlayerSummary player)

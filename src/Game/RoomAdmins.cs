@@ -13,7 +13,12 @@ namespace RoomTools.Game;
 
 internal sealed class RoomAdmins : IDisposable
 {
-    internal enum Action { Heal, Revive, Kick, Kill, Knockdown, StandUp }
+    internal enum Action
+    {
+        Heal, Revive, Kick, Kill, Knockdown, StandUp,
+        MoveToPlayer, BringPlayer, MoveToTruck, BanRoom, BanPermanent,
+        TeamHeal, TeamRevive, TeamToTruck
+    }
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
@@ -115,9 +120,11 @@ internal sealed class RoomAdmins : IDisposable
 
     private static bool AllowsTarget(Action action, bool self, bool protectedPlayer) => action switch
     {
-        Action.Heal => true,
+        Action.Heal or Action.TeamHeal or Action.TeamRevive or Action.TeamToTruck => true,
         Action.Revive => !self,
-        Action.Kick or Action.Kill or Action.Knockdown or Action.StandUp => !self && !protectedPlayer,
+        Action.Kick or Action.Kill or Action.Knockdown or Action.StandUp
+            or Action.MoveToPlayer or Action.BringPlayer or Action.MoveToTruck
+            or Action.BanRoom or Action.BanPermanent => !self && !protectedPlayer,
         _ => false
     };
 
@@ -227,7 +234,7 @@ internal sealed class RoomAdmins : IDisposable
             return;
         }
         if (kind != Request || message.Length != 5 || message[2] is not int request
-            || message[3] is not int target || message[4] is not int action || action < 0 || action > (int)Action.StandUp)
+            || message[3] is not int target || message[4] is not int action || action < 0 || action > (int)Action.TeamToTruck)
             return;
         if (nextRequest.GetValueOrDefault(data.Sender) > now)
             return;

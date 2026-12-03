@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
+using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -18,16 +19,19 @@ internal sealed class PlayerAbilitiesPage : VisualElement
 {
     private readonly UiText text;
     private readonly PlayerActions playerActions;
+    private readonly RoomAdmins admins;
     private readonly Action<string, bool> notify;
     private readonly List<PlayerSummary> roster = new();
     private readonly Button healTeam;
     private readonly Button reviveTeam;
     private readonly Button returnToTruck;
 
-    internal PlayerAbilitiesPage(UiText text, ReviveRules reviveRules, PlayerActions playerActions, Action<string, bool> notify)
+    internal PlayerAbilitiesPage(UiText text, ReviveRules reviveRules, PlayerActions playerActions, RoomAdmins admins,
+        Action<string, bool> notify)
     {
         this.text = text;
         this.playerActions = playerActions;
+        this.admins = admins;
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -171,9 +175,10 @@ internal sealed class PlayerAbilitiesPage : VisualElement
     {
         PlayerRoster.ReadInto(roster);
         bool host = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
-        SetControlEnabled(healTeam, host && PlayerRoster.IsActiveRound() && roster.Any(player => player.NeedsHealing));
-        SetControlEnabled(reviveTeam, RoundControls.CanReviveInLevel && roster.Any(player => player.CanRevive));
-        bool canReturn = host && roster.Any(PlayerRoster.CanReturnToTruck);
+        bool canAct = host || admins.CanRequest;
+        SetControlEnabled(healTeam, canAct && PlayerRoster.IsActiveRound() && roster.Any(player => player.NeedsHealing));
+        SetControlEnabled(reviveTeam, canAct && RoundControls.CanReviveInLevel && roster.Any(player => player.CanRevive));
+        bool canReturn = canAct && roster.Any(PlayerRoster.CanReturnToTruck);
         SetControlEnabled(returnToTruck, canReturn);
         if (!canReturn)
             ResetConfirmation();
@@ -185,6 +190,11 @@ internal sealed class PlayerAbilitiesPage : VisualElement
     {
         ConfirmationOverlay.Show(returnToTruck, text["teamReturnTruckConfirm"], () =>
         {
+            if (admins.CanRequest)
+            {
+                SendTeam(RoomAdmins.Action.TeamToTruck);
+                return;
+            }
             var (sent, eligible) = playerActions.ReturnTeamToTruck();
             notify(eligible == 0 ? text["playerActionUnavailable"] : text.Format("teamReturnTruckResult", sent, eligible),
                 sent == eligible && eligible > 0);
@@ -195,6 +205,11 @@ internal sealed class PlayerAbilitiesPage : VisualElement
     private void RescueTeam(bool reviveDead)
     {
         ResetConfirmation();
+        if (admins.CanRequest)
+        {
+            SendTeam(reviveDead ? RoomAdmins.Action.TeamRevive : RoomAdmins.Action.TeamHeal);
+            return;
+        }
         PlayerRoster.ReadInto(roster);
         int attempted = 0;
         int accepted = 0;
@@ -207,6 +222,19 @@ internal sealed class PlayerAbilitiesPage : VisualElement
                 accepted++;
         }
         notify(text.Format(reviveDead ? "teamReviveResult" : "teamHealResult", accepted, attempted), accepted > 0);
+        Refresh();
+    }
+
+    private void SendTeam(RoomAdmins.Action action)
+    {
+        PlayerRoster.ReadInto(roster);
+        var self = roster.FirstOrDefault(player => player.ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber);
+        if (self.ActorNumber == 0)
+        {
+            notify(text["playerActionUnavailable"], false);
+            return;
+        }
+        notify(text[admins.Send(self, action)], true);
         Refresh();
     }
 }

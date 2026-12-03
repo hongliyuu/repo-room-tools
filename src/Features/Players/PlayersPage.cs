@@ -227,6 +227,11 @@ internal sealed class PlayersPage : VisualElement
             {
                 if (selection is not { } player)
                     return;
+                if (admins.CanRequest)
+                {
+                    NotifyResult(admins.Send(player, AdminMove(action)), "adminRequestSent");
+                    return;
+                }
                 string result = playerActions.MovePlayer(player, action);
                 notify(text[result], result == "playerMoveSent");
             });
@@ -446,7 +451,9 @@ internal sealed class PlayersPage : VisualElement
             && (rescueTarget.NeedsHealing && canRescue || rescueTarget.CanRevive)
             && (canManage || admins.CanAct(rescueTarget, RescueAction(rescueTarget))));
         foreach (var (action, button) in moveButtons)
-            SetControlEnabled(button, canManage && selection is { } targetPlayer && PlayerRoster.CanMove(targetPlayer, action));
+            SetControlEnabled(button, selection is { } targetPlayer
+                && ((canManage && PlayerRoster.CanMove(targetPlayer, action))
+                    || admins.CanAct(targetPlayer, AdminMove(action))));
         SetControlEnabled(kill, selection is { } killTarget
             && ((canManage && PlayerRoster.CanKillPlayer(killTarget)) || admins.CanAct(killTarget, RoomAdmins.Action.Kill)));
         bool down = selection is { } downTarget && PlayerRoster.IsDown(downTarget);
@@ -456,7 +463,8 @@ internal sealed class PlayersPage : VisualElement
             && ((canManage && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)))
                 || admins.CanAct(controlTarget, knockdownAction)));
         SetControlEnabled(kick, canKick);
-        bool canBan = selection is { } banTarget && bans.CanBan(banTarget);
+        bool canBan = selection is { } banTarget && (bans.CanBan(banTarget)
+            || admins.CanAct(banTarget, RoomAdmins.Action.BanRoom));
         SetControlEnabled(banRoom, canBan);
         SetControlEnabled(banPermanent, canBan);
         banRoom.tooltip = banPermanent.tooltip = canManage && canKick && !canBan ? text["banIdentityUnavailable"] : string.Empty;
@@ -568,6 +576,13 @@ internal sealed class PlayersPage : VisualElement
     private static RoomAdmins.Action RescueAction(PlayerSummary player) =>
         player.CanRevive ? RoomAdmins.Action.Revive : RoomAdmins.Action.Heal;
 
+    private static RoomAdmins.Action AdminMove(PlayerRoster.Move move) => move switch
+    {
+        PlayerRoster.Move.ToPlayer => RoomAdmins.Action.MoveToPlayer,
+        PlayerRoster.Move.BringPlayer => RoomAdmins.Action.BringPlayer,
+        _ => RoomAdmins.Action.MoveToTruck
+    };
+
     private void CopyOutfit()
     {
         if (selection is not { } player)
@@ -598,11 +613,21 @@ internal sealed class PlayersPage : VisualElement
     private void AskBan(bool permanent)
     {
         var button = permanent ? banPermanent : banRoom;
-        if (selection is not { } player || !bans.CanBan(player))
+        if (selection is not { } player)
+            return;
+        bool allowed = (GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && bans.CanBan(player))
+            || admins.CanAct(player, permanent ? RoomAdmins.Action.BanPermanent : RoomAdmins.Action.BanRoom);
+        if (!allowed)
             return;
 
-        ConfirmationOverlay.Show(button, text["banConfirm"], () => NotifyResult(bans.Ban(player, permanent), "banApplied"),
-            text.Format(permanent ? "banConfirmPermanent" : "banConfirmRoom", DisplayName(player)));
+        ConfirmationOverlay.Show(button, text["banConfirm"], () =>
+        {
+            if (admins.CanRequest)
+                NotifyResult(admins.Send(player, permanent ? RoomAdmins.Action.BanPermanent : RoomAdmins.Action.BanRoom),
+                    "adminRequestSent");
+            else
+                NotifyResult(bans.Ban(player, permanent), "banApplied");
+        }, text.Format(permanent ? "banConfirmPermanent" : "banConfirmRoom", DisplayName(player)));
     }
 
     private void ToggleMute()
