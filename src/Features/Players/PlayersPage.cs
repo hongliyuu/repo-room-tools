@@ -28,7 +28,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly Label selectedAccount;
     private readonly PlayerAbilities abilities;
     private readonly VisualElement personalSection;
-    private readonly VisualElement flightSection;
+    private readonly VisualElement flightRow;
     private readonly VisualElement noStaggerRow;
     private readonly Toggle stamina;
     private readonly Toggle invincible;
@@ -141,9 +141,11 @@ internal sealed class PlayersPage : VisualElement
                 RefreshPersonalAbilities();
             });
         noStagger.tooltip = text["playerNoStaggerHint"];
-        var flightControls = AddGroup("playerFlightToggle", out flightSection);
-        flightControls.style.minHeight = ControlHeight + 4;
-        flight = MakeSwitch(string.Empty, abilities.IsFlying, enabled =>
+        flightRow = MakeActionRow();
+        flightRow.style.flexWrap = Wrap.Wrap;
+        flightRow.style.marginTop = 4;
+        personal.Add(flightRow);
+        flight = MakeSwitch(text["playerFlightToggle"], abilities.IsFlying, enabled =>
         {
             if (selection is not { } player || !PlayerAbilities.IsLocal(player) || enabled == abilities.IsFlying)
                 return;
@@ -155,14 +157,14 @@ internal sealed class PlayersPage : VisualElement
         });
         flight.style.marginRight = 20;
         flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
-        flightControls.Add(flight);
+        flightRow.Add(flight);
         var shortcut = MakeActionRow();
         shortcut.style.flexWrap = Wrap.NoWrap;
         var shortcutLabel = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
         shortcutLabel.style.marginRight = 8;
         shortcut.Add(shortcutLabel);
         shortcut.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
-        flightControls.Add(shortcut);
+        flightRow.Add(shortcut);
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
@@ -481,7 +483,7 @@ internal sealed class PlayersPage : VisualElement
         var values = selection is { } target ? abilities.Read(target) : null;
         bool showGroup = selection.HasValue && (local || RoomControls.HostRoom != null);
         personalSection.style.display = showGroup ? DisplayStyle.Flex : DisplayStyle.None;
-        flightSection.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
+        flightRow.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
         SetSwitchValue(stamina, values?.Stamina);
         SetSwitchValue(invincible, values?.Invincible);
         bool canEdit = abilities.CanConfigure && values.HasValue;
