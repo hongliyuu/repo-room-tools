@@ -185,7 +185,7 @@ internal sealed class ShopPage : ScrollView
         SetSliderReadout(stock, stockValue,
             RoomStateSync.Read(stockPercentage) is int percent ? ShopStock.ToMultiplier(percent) : null, FormatMultiplier);
         RefreshShops();
-        bool canReload = RoundControls.CanReloadShop && SelectedShop;
+        bool canReload = (RoundControls.CanReloadShop || RoomAdmins.CanAdminRequest) && SelectedShop;
         SetControlEnabled(shopPicker, canReload && shops.Length > 1);
         SetControlEnabled(reload, canReload);
         if (!canReload)
@@ -289,7 +289,7 @@ internal sealed class ShopPage : ScrollView
 
     private void AskReload()
     {
-        if (!RoundControls.CanReloadShop)
+        if (!RoundControls.CanReloadShop && !RoomAdmins.CanAdminRequest)
             return;
 
         var origin = RunManager.instance.levelCurrent;
@@ -305,6 +305,12 @@ internal sealed class ShopPage : ScrollView
 
     private void ReloadShop(Level origin, Level target, int multiplier)
     {
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string sent = admins.SendTransition(target == origin ? "shopReload" : "shopSwitch", target.name);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         string action = target == origin ? "shopReload" : "shopSwitch";
         bool accepted = false;
         try
