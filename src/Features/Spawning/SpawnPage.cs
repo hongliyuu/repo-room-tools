@@ -200,6 +200,12 @@ internal sealed class SpawnPage : VisualElement
         type.style.maxWidth = Length.Percent(40);
         Truncate(type);
         row.Add(type);
+        var value = MakeLabel(string.Empty, SmallText, Muted);
+        value.style.marginLeft = 8;
+        value.style.width = 90;
+        value.style.flexShrink = 0;
+        value.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
+        row.Add(value);
         return row;
     }
 
@@ -209,7 +215,26 @@ internal sealed class SpawnPage : VisualElement
         var title = (Label)row[0];
         title.text = row.tooltip = item.Name;
         ((Label)row[1]).text = item.Category;
+        ((Label)row[2]).text = ValueText(item.Entries[0]);
         row.style.backgroundColor = index == list.selectedIndex ? AccentBackground : Surface;
+    }
+
+    private static string ValueText(SpawnCatalog.Entry entry)
+    {
+        if (entry.Kind != SpawnCatalog.Kind.Valuables)
+            return string.Empty;
+        var valuable = entry.Prefabs
+            .Select(prefab => prefab.Prefab ? prefab.Prefab.GetComponent<ValuableObject>() : null)
+            .FirstOrDefault(component => component);
+        if (!valuable)
+            return string.Empty;
+        if (!valuable.valuePreset)
+            return string.Empty;
+        int minimum = Mathf.RoundToInt(valuable.valuePreset.valueMin);
+        int maximum = Mathf.RoundToInt(valuable.valuePreset.valueMax);
+        return minimum == maximum
+            ? "$" + SemiFunc.DollarGetString(minimum)
+            : "$" + SemiFunc.DollarGetString(minimum) + "–" + SemiFunc.DollarGetString(maximum);
     }
 
     internal void Refresh(bool reloadCatalog = false)
