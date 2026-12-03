@@ -93,7 +93,6 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
         menu.AddCarry();
         menu.AddSettings(voiceSetting, activity);
-        menu.AddComponentPreview();
         menu.Initialize();
 
         InstallMenuPatches();

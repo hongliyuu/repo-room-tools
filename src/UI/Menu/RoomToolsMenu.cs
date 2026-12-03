@@ -179,13 +179,6 @@ internal sealed class RoomToolsMenu : IDisposable
 
     internal void AddCarry() => AddPage<TeammateCarryPage>("carryTitle", "bag", (text, _) => new TeammateCarryPage(text));
 
-    internal void AddComponentPreview() => AddPage<ComponentPreviewPage>("componentPreview", "cards", (text, _) =>
-    {
-        var page = new ComponentPreviewPage(text, shortcutCapture);
-        Watch(page, close: page.CloseColorPicker);
-        return page;
-    });
-
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {
         var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
