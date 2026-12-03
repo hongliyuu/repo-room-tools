@@ -133,10 +133,9 @@ internal sealed class EnemyOrbRules
 
             bool firstHeld = SceneItems.IsHeld(first);
             bool secondHeld = SceneItems.IsHeld(second);
-            if (firstHeld && secondHeld)
-                return false;
-
-            if (secondHeld || (!firstHeld && secondValue > firstValue))
+            // 一只手拿着珠子也要参与合并：单手持有时保留手持珠子；两边都手持时保留货值更高的一颗。
+            bool preferSecond = firstHeld != secondHeld ? secondHeld : secondValue > firstValue;
+            if (preferSecond)
             {
                 (first, second) = (second, first);
                 firstValuable = secondValuable;
