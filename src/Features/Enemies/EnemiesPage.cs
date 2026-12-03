@@ -285,6 +285,14 @@ internal sealed class EnemiesPage : VisualElement
     private void ToggleFreezeAll()
     {
         Refresh();
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            var views = snapshot.Where(entry => entry.CanFreeze).Select(entry => EnemyViewId(entry.Parent, entry.Body))
+                .Where(id => id > 0).ToArray();
+            string sent = admins.SendWorldBatch(views, RoomAdmins.WorldAction.EnemyFreeze);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         bool enable = snapshot.Any(entry => entry.CanFreeze && !entry.Frozen);
         int changed = 0;
         foreach (var entry in snapshot)
@@ -305,6 +313,13 @@ internal sealed class EnemiesPage : VisualElement
         Refresh();
     }
 
+    private static int EnemyViewId(EnemyParent? parent, Enemy? body)
+    {
+        if (parent && parent.TryGetComponent<PhotonView>(out var parentView))
+            return parentView.ViewID;
+        return body && body.TryGetComponent<PhotonView>(out var bodyView) ? bodyView.ViewID : 0;
+    }
+
     private bool SendAdmin(EnemyRow row, RoomAdmins.WorldAction action) =>
         SendAdmin(row.Target, row.TargetBody, action);
 
@@ -312,11 +327,10 @@ internal sealed class EnemiesPage : VisualElement
     {
         if (RoomAdmins.Instance is not { } admins || !admins.CanRequest)
             return false;
-        var view = parent && parent.TryGetComponent<PhotonView>(out var parentView) ? parentView
-            : body && body.TryGetComponent<PhotonView>(out var bodyView) ? bodyView : null;
-        if (!view || view.ViewID == 0)
+        int viewId = EnemyViewId(parent, body);
+        if (viewId == 0)
             return false;
-        string result = admins.SendWorld(view.ViewID, action);
+        string result = admins.SendWorld(viewId, action);
         notify(text[result], result == "adminRequestSent");
         Refresh();
         return true;
@@ -325,6 +339,14 @@ internal sealed class EnemiesPage : VisualElement
     private void KillAll()
     {
         Refresh();
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            var views = snapshot.Where(entry => entry.CanKill).Select(entry => EnemyViewId(entry.Parent, entry.Body))
+                .Where(id => id > 0).ToArray();
+            string sent = admins.SendWorldBatch(views, RoomAdmins.WorldAction.EnemyKill);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         int killed = 0;
         foreach (var entry in snapshot)
             if (entry.CanKill && TryKill(entry.Parent, entry.Health))

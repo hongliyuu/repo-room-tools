@@ -19,7 +19,7 @@ internal sealed class RoomAdmins : IDisposable
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
     private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
-        CapacityRequest = 7, TemporaryRequest = 8;
+        CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -172,6 +172,20 @@ internal sealed class RoomAdmins : IDisposable
             return "adminRequestPending";
         int id = ++requestId;
         if (!SendTo(host, WorldRequest, id, viewId, (int)action))
+            return "playerActionUnavailable";
+        pending = id;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
+    internal string SendWorldBatch(int[] viewIds, WorldAction action)
+    {
+        if (!CanRequest || viewIds.Length == 0)
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int id = ++requestId;
+        if (!SendTo(host, WorldBatchRequest, id, viewIds, (int)action))
             return "playerActionUnavailable";
         pending = id;
         deadline = Time.unscaledTime + 5f;
@@ -397,6 +411,22 @@ internal sealed class RoomAdmins : IDisposable
             }
             SendTo(data.Sender, Reply, spawnRequest, executeSpawn(sender, spawnKind, spawnName, spawnPath,
                 spawnQuantity, spawnDestination, spawnTeammate, logger));
+            return;
+        }
+        if (kind == WorldBatchRequest && message.Length == 5 && message[2] is int batchRequest
+            && message[3] is int[] batchViews && message[4] is int batchAction
+            && batchAction >= 0 && batchAction <= (int)WorldAction.EnemyGoTo)
+        {
+            if (!IsGrantedPlayer(sender))
+            {
+                SendTo(data.Sender, Reply, batchRequest, false);
+                return;
+            }
+            int changed = 0;
+            foreach (int batchView in batchViews)
+                if (batchView > 0 && executeWorld(sender, batchView, (WorldAction)batchAction))
+                    changed++;
+            SendTo(data.Sender, Reply, batchRequest, changed > 0);
             return;
         }
         if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest
