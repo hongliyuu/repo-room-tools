@@ -526,6 +526,8 @@ internal static class PlayerRoster
         tumble.TumbleRequest(true, false);
         tumble.TumbleOverride(true);
         tumble.TumbleOverrideTime(3600f);
+        // 抓取时原版会把 override 时间压到 1 秒；stun 用最大值保持，避免倒下后自行起身。
+        tumble.TumbleStunTime(3600f);
         return true;
     }
 
