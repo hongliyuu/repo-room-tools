@@ -107,17 +107,24 @@ internal sealed class LateJoining
     internal void SetEnabled(Room current, bool value)
     {
         RefreshRoom();
-        if (!IsSupported || current != room || !CanConfigure(current))
+        if (!IsSupported || current != room)
+            return;
+        bool host = CanConfigure(current);
+        if (!host && !RoomAdmins.CanAdminRequest)
             return;
 
         enabled.Value = value;
-        nextAccessAttempt = 0;
-        RefreshAccess(Time.unscaledTime);
+        if (host)
+        {
+            nextAccessAttempt = 0;
+            RefreshAccess(Time.unscaledTime);
+        }
         logger.LogInfo($"Late joining enabled={value}.");
     }
 
     // 总开关和支持状态同时约束界面的编辑入口与设置写入。
-    internal bool CanSetStage(Room? current, Stage stage) => Enabled && IsSupported && CanConfigure(current)
+    internal bool CanSetStage(Room? current, Stage stage) => Enabled && IsSupported
+        && (CanConfigure(current) || RoomAdmins.CanAdminRequest)
         && LateJoinLevelPatches.IsSupported
         && (stage != Stage.Level || LateJoinLevel.IsSupported);
 
@@ -128,8 +135,11 @@ internal sealed class LateJoining
             return;
 
         allowedStages[stage].Value = enabled;
-        nextAccessAttempt = 0;
-        RefreshAccess(Time.unscaledTime);
+        if (CanConfigure(current))
+        {
+            nextAccessAttempt = 0;
+            RefreshAccess(Time.unscaledTime);
+        }
         logger.LogInfo($"Late joining rule: {stage}={enabled}.");
     }
 

@@ -272,7 +272,8 @@ internal sealed class RoomPage : VisualElement
     // 总开关关闭时保留各阶段的已保存值，只禁用编辑。
     private void RefreshJoiningRules(Room? current)
     {
-        bool canConfigure = LateJoining.IsSupported && LateJoining.CanConfigure(current);
+        bool canConfigure = LateJoining.IsSupported
+            && (LateJoining.CanConfigure(current) || RoomAdmins.CanAdminRequest);
         SetControlEnabled(lateJoiningToggle, canConfigure);
         SetSwitchValue(lateJoiningToggle, lateJoining.DisplayEnabled);
         SetSwitchValue(roomNamePrefix, RoomStateSync.Read(lateJoining.PrefixPublicRoomName));
