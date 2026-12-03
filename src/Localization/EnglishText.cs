@@ -234,6 +234,8 @@ internal static class EnglishText
         ["playerAccessGroup"] = "Access",
         ["playerModerationGroup"] = "Moderation",
         ["roomTransferHost"] = "Transfer host",
+        ["roomTransferHostHint"] = "Only players with RoomTools can take over as host.",
+        ["roomTransferHostNeedsMod"] = "The target does not have RoomTools and cannot take over as host.",
         ["roomTransferHostConfirm"] = "Confirm host transfer",
         ["roomTransferHostPrompt"] = "Transfer host to {0}? You will lose host permissions.",
         ["roomTransferHostDone"] = "Host transferred.",

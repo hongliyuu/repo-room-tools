@@ -234,6 +234,8 @@ internal static class ChineseText
         ["playerAccessGroup"] = "权限",
         ["playerModerationGroup"] = "房间管理",
         ["roomTransferHost"] = "转让房主",
+        ["roomTransferHostHint"] = "只能转让给已安装 RoomTools 的玩家。",
+        ["roomTransferHostNeedsMod"] = "目标玩家未安装 RoomTools，无法接管房主。",
         ["roomTransferHostConfirm"] = "确认转让房主",
         ["roomTransferHostPrompt"] = "确定把房主转让给 {0} 吗？转让后你将失去房主权限。",
         ["roomTransferHostDone"] = "已转让房主。",

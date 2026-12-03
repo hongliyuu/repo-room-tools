@@ -549,7 +549,8 @@ internal static class PlayerRoster
 
     internal static bool CanTransferHost(PlayerSummary selected) =>
         GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && selected.ActorNumber > 0
-        && !selected.IsHost && PhotonNetwork.CurrentRoom?.GetPlayer(selected.ActorNumber, false)
+        && !selected.IsHost && PlayerAbilities.RoomToolsInstalled(selected) == true
+        && PhotonNetwork.CurrentRoom?.GetPlayer(selected.ActorNumber, false)
             is { IsInactive: false } player && player.ActorNumber != PhotonNetwork.LocalPlayer?.ActorNumber;
 
     internal static bool TryTransferHost(PlayerSummary selected)

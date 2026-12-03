@@ -461,6 +461,9 @@ internal sealed class PlayersPage : VisualElement
         SetControlEnabled(kick, canKick);
         SetControlEnabled(transfer, canManage && selection is { } transferTarget
             && PlayerRoster.CanTransferHost(transferTarget));
+        transfer.tooltip = selection is { } transferHint
+            && PlayerAbilities.RoomToolsInstalled(transferHint) != true
+            ? text["roomTransferHostNeedsMod"] : text["roomTransferHostHint"];
         bool canBan = selection is { } banTarget && (bans.CanBan(banTarget)
             || admins.CanAct(banTarget, RoomAdmins.Action.BanRoom));
         SetControlEnabled(banRoom, canBan);
