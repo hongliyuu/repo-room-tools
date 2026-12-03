@@ -63,7 +63,6 @@ internal sealed class VehicleRules
         harmony.PatchAll(typeof(CartHover));
         harmony.PatchAll(typeof(VehicleHover));
         harmony.PatchAll(typeof(HoverGroundCheck));
-        harmony.PatchAll(typeof(HoverDownforce));
         harmony.PatchAll(typeof(PitDamage));
         harmony.PatchAll(typeof(PitForce));
         LiftInput.Install();
@@ -503,12 +502,23 @@ internal sealed class VehicleRules
         var pull = handleGrabber && handleGrabber.grabbed && handle
             ? handleGrabber.physGrabPointPullerPosition - handle.position : GetGrabOffset(cart);
         var state = hoverStates.GetValue(body, static _ => new HoverState());
-        float minimum = (state.FloorHeight ?? footprint.min.y) - FloorDropTolerance;
-        state.OverGap = !TryGetGround(footprint, Vector3.zero, minimum, out float floor);
+        bool hasFloor = TryGetGround(footprint, Vector3.zero, float.NegativeInfinity, out float floor);
+        bool leadingFloor = true;
+        var motion = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
+        if (motion.sqrMagnitude > 0.04f)
+        {
+            var direction = motion.normalized;
+            var leading = footprint.center + direction * Mathf.Max(footprint.extents.x, footprint.extents.z) * 0.9f;
+            leading.y = footprint.min.y + LandingProbeLift;
+            leadingFloor = TryProbeGround(leading, float.NegativeInfinity, out _, allowLowerRoom: false);
+        }
+
+        state.OverGap = !hasFloor || !leadingFloor;
         if (!state.OverGap)
             state.FloorHeight = floor;
         state.Controlled = state.OverGap;
-        state.VerticalSpeed = Mathf.Clamp((pull.y - GrabLiftDeadZone) * HeightGain, 0f, LiftSpeed);
+        // 允许向下拉低，避免跨坑抬升后只能等下一块地面。
+        state.VerticalSpeed = Mathf.Clamp((pull.y - GrabLiftDeadZone) * HeightGain, -LandingSpeed, LiftSpeed);
         UpdateGapLock(body, state);
         ApplyHover(body, state);
     }
@@ -625,27 +635,11 @@ internal sealed class VehicleRules
     [HarmonyPatch(typeof(ItemVehicle), "PerformGroundCheck")]
     private static class HoverGroundCheck
     {
-        private static void Postfix(ItemVehicle __instance, ref bool ___isFrontGrounded, ref bool ___isBackGrounded,
-            ref bool ___groundSlopeValid)
+        private static void Postfix(ItemVehicle __instance, ref bool ___isFrontGrounded, ref bool ___isBackGrounded)
         {
             var rules = HostRules;
             if (rules?.IsHovering(__instance.rb) == true)
-            {
                 ___isFrontGrounded = ___isBackGrounded = true;
-                ___groundSlopeValid = false;
-            }
         }
-    }
-
-    [HarmonyPatch]
-    private static class HoverDownforce
-    {
-        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
-        {
-            yield return AccessTools.DeclaredMethod(typeof(ItemVehicle), "ApplyWheelGrounding");
-            yield return AccessTools.DeclaredMethod(typeof(ItemVehicle), "ApplySlopeDownforce");
-        }
-
-        private static bool Prefix(ItemVehicle __instance) => HostRules?.IsHovering(__instance.rb) != true;
     }
 }
