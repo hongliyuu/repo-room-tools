@@ -524,7 +524,8 @@ internal sealed class TeamUpgrades
         var view = PunManager.instance.GetComponent<PhotonView>();
         for (int i = 0; i < Attributes.Length; i++)
         {
-            if (!rules[i].TeamLevel.HasValue && rules[i].Limit == 0)
+            // 共享升级开启时，即使某个属性没有单独编辑过，也要把 PreparePlayer 算出的队内等级补发给后来者。
+            if (!Shared && !rules[i].TeamLevel.HasValue && rules[i].Limit == 0)
                 continue;
             var attribute = Attributes[i];
             int level = attribute.Levels(StatsManager.instance).GetValueOrDefault(id);
