@@ -10,7 +10,30 @@ internal static class AdminWorldActions
     internal static bool Execute(Player sender, int viewId, RoomAdmins.WorldAction action)
     {
         var view = PhotonView.Find(viewId);
-        if (!view || !view.TryGetComponent<PhysGrabObject>(out var target) || !target || target.dead)
+        if (!view)
+            return false;
+        if (action is RoomAdmins.WorldAction.EnemyKill or RoomAdmins.WorldAction.EnemyFreeze
+            or RoomAdmins.WorldAction.EnemyProtect or RoomAdmins.WorldAction.EnemyGoTo)
+        {
+            var parent = view.GetComponentInParent<EnemyParent>();
+            var body = parent ? parent.GetComponentInChildren<Enemy>() : view.GetComponentInChildren<Enemy>();
+            var health = body ? body.GetComponent<EnemyHealth>() : parent ? parent.GetComponentInChildren<EnemyHealth>() : null;
+            bool changed = action switch
+            {
+                RoomAdmins.WorldAction.EnemyKill => EnemyControls.TryKill(health),
+                RoomAdmins.WorldAction.EnemyFreeze => EnemyControls.SetFrozen(parent, body, health,
+                    !EnemyControls.IsFrozen(body)),
+                RoomAdmins.WorldAction.EnemyProtect => EnemyControls.SetProtected(health,
+                    !EnemyControls.IsProtected(health)),
+                RoomAdmins.WorldAction.EnemyGoTo => PlayerRoster.TryMoveNear(body) == null,
+                _ => false
+            };
+            if (changed && action == RoomAdmins.WorldAction.EnemyKill && parent)
+                EnemyControls.PreventRespawnAfterMenuKill(parent);
+            return changed;
+        }
+
+        if (!view.TryGetComponent<PhysGrabObject>(out var target) || !target || target.dead)
             return false;
 
         string? result = action switch

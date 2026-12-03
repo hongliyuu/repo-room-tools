@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -158,8 +159,10 @@ internal sealed class EnemiesPage : VisualElement
 
     internal void Refresh()
     {
-        SetControlEnabled(multiplier, EnemyControls.SpawnMultiplier != null && EnemyControls.CanConfigure);
-        bool canKill = EnemyControls.CanKillInLevel;
+        SetControlEnabled(multiplier, EnemyControls.SpawnMultiplier != null
+            && (EnemyControls.CanConfigure || RoomAdmins.Instance?.CanRequest == true));
+        bool admin = RoomAdmins.Instance?.CanRequest == true;
+        bool canKill = EnemyControls.CanKillInLevel || admin;
         var director = EnemyDirector.instance;
         var local = SceneItems.CanRead ? SemiFunc.PlayerAvatarLocal() : null;
         snapshot.Clear();
@@ -177,8 +180,9 @@ internal sealed class EnemiesPage : VisualElement
                 int? distance = local ? Mathf.RoundToInt(Vector3.Distance(local.transform.position, anchor.position)) : null;
                 string hp = health && healthSync.Read(health) is { } value ? $"{value.Current}/{value.Max}" : "—";
                 snapshot.Add((parent, body, health, text.EnemyName(parent, parent.gameObject.name), hp, distance,
-                    canKill && EnemyControls.CanKill(health), canKill && EnemyControls.CanProtect(health),
-                    EnemyControls.IsProtected(health), canKill && EnemyControls.CanFreeze(parent, body, health),
+                    (canKill && EnemyControls.CanKill(health)) || admin,
+                    (canKill && EnemyControls.CanProtect(health)) || admin,
+                    EnemyControls.IsProtected(health), (canKill && EnemyControls.CanFreeze(parent, body, health)) || admin,
                     EnemyControls.IsFrozen(body)));
             }
         }
@@ -233,7 +237,7 @@ internal sealed class EnemiesPage : VisualElement
         SetButtonSelected(row.Protection, entry.Protected, Surface, AccentBackground);
         SetControlEnabled(row.Protection, entry.CanProtect);
         row.Protection.tooltip = text[entry.Protected ? "enemyRemoveProtection" : "sceneItemInvincible"];
-        bool canGo = PlayerRoster.CanMoveNear(entry.Body);
+        bool canGo = PlayerRoster.CanMoveNear(entry.Body) || RoomAdmins.Instance?.CanRequest == true;
         SetControlEnabled(row.GoTo, canGo);
         row.GoTo.tooltip = text[canGo ? "sceneObjectGoTo" : "playerActionUnavailable"];
         SetControlEnabled(row.Kill, entry.CanKill);
@@ -250,6 +254,8 @@ internal sealed class EnemiesPage : VisualElement
 
     private void GoTo(EnemyRow row)
     {
+        if (SendAdmin(row, RoomAdmins.WorldAction.EnemyGoTo))
+            return;
         string? error = PlayerRoster.TryMoveNear(row.TargetBody);
         notify(text[error ?? "playerMoveSent"], error == null);
         Refresh();
@@ -257,6 +263,8 @@ internal sealed class EnemiesPage : VisualElement
 
     private void ToggleProtection(EnemyParent? target, EnemyHealth? health)
     {
+        if (SendAdmin(target, null, RoomAdmins.WorldAction.EnemyProtect))
+            return;
         bool enable = !EnemyControls.IsProtected(health);
         bool changed = CanEditTarget(target) && EnemyControls.SetProtected(health, enable);
         string result = changed ? enable ? "enemyProtected" : "enemyProtectionRemoved" : "enemyProtectionUnavailable";
@@ -266,6 +274,8 @@ internal sealed class EnemiesPage : VisualElement
 
     private void ToggleFreeze(EnemyRow row)
     {
+        if (SendAdmin(row, RoomAdmins.WorldAction.EnemyFreeze))
+            return;
         bool enable = !EnemyControls.IsFrozen(row.TargetBody);
         bool changed = CanEditTarget(row.Target) && EnemyControls.SetFrozen(row.Target, row.TargetBody, row.TargetHealth, enable);
         notify(changed ? text.Format(enable ? "enemiesFrozen" : "enemiesUnfrozen", 1) : text["enemyFreezeUnavailable"], changed);
@@ -288,9 +298,28 @@ internal sealed class EnemiesPage : VisualElement
 
     private void KillOne(EnemyParent? target, EnemyHealth? health)
     {
+        if (SendAdmin(target, null, RoomAdmins.WorldAction.EnemyKill))
+            return;
         bool killed = TryKill(target, health);
         notify(text[killed ? "enemyKilled" : "enemyKillUnavailable"], killed);
         Refresh();
+    }
+
+    private bool SendAdmin(EnemyRow row, RoomAdmins.WorldAction action) =>
+        SendAdmin(row.Target, row.TargetBody, action);
+
+    private bool SendAdmin(EnemyParent? parent, Enemy? body, RoomAdmins.WorldAction action)
+    {
+        if (RoomAdmins.Instance is not { } admins || !admins.CanRequest)
+            return false;
+        var view = parent && parent.TryGetComponent<PhotonView>(out var parentView) ? parentView
+            : body && body.TryGetComponent<PhotonView>(out var bodyView) ? bodyView : null;
+        if (!view || view.ViewID == 0)
+            return false;
+        string result = admins.SendWorld(view.ViewID, action);
+        notify(text[result], result == "adminRequestSent");
+        Refresh();
+        return true;
     }
 
     private void KillAll()

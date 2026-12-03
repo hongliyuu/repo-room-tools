@@ -14,7 +14,7 @@ namespace RoomTools.Game;
 internal sealed class RoomAdmins : IDisposable
 {
     internal enum Action { Heal, Revive, Kick, Kill, Knockdown, StandUp, MoveToPlayer, BringPlayer, MoveToTruck, BanRoom, BanPermanent, TeamHeal, TeamRevive, TeamToTruck }
-    internal enum WorldAction { MoveToHost, GoToPlayer, Recharge, RestoreValue, DeleteEquipment }
+    internal enum WorldAction { MoveToHost, GoToPlayer, Recharge, RestoreValue, DeleteEquipment, EnemyKill, EnemyFreeze, EnemyProtect, EnemyGoTo }
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
@@ -274,7 +274,7 @@ internal sealed class RoomAdmins : IDisposable
         }
         if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest
             && message[3] is int viewId && message[4] is int worldAction
-            && worldAction >= 0 && worldAction <= (int)WorldAction.DeleteEquipment)
+            && worldAction >= 0 && worldAction <= (int)WorldAction.EnemyGoTo)
         {
             if (nextRequest.GetValueOrDefault(data.Sender) > now)
                 return;
