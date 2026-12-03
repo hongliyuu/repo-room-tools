@@ -44,7 +44,8 @@ internal sealed class ReviveRules
     internal bool UsesCountdown => Trigger is Mode.Countdown or Mode.Either;
     internal bool UsesDiscovery => Trigger is Mode.Discovered or Mode.Either;
 
-    internal static bool CanConfigure() => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+    internal static bool CanConfigure() => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest;
     internal bool CanEditOptions() => CanConfigure() && Automatic;
 
     // 按倒计时或发现死亡头部触发复活，返回团灭时是否要继续留在本关。

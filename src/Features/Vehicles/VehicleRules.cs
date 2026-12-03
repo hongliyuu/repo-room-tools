@@ -52,7 +52,8 @@ internal sealed class VehicleRules
     }
 
     internal bool Available => Instance == this;
-    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest);
     internal bool CanLift => DrivingLift.Value && SceneItems.CanMoveItems;
     private static VehicleRules? HostRules => Instance != null && GameManager.instance
         && SemiFunc.IsMasterClientOrSingleplayer() ? Instance : null;

@@ -18,8 +18,10 @@ internal sealed class RoomAdmins : IDisposable
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
-    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4;
+    private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5;
     internal static RoomAdmins? Instance { get; private set; }
+    private readonly ConfigFile config;
+    private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
     private readonly ConfigEntry<string> saved;
     private readonly ManualLogSource logger;
     private readonly RoomActivity activity;
@@ -47,6 +49,10 @@ internal sealed class RoomAdmins : IDisposable
         this.execute = execute;
         this.executeWorld = executeWorld;
         this.reply = reply;
+        this.config = config;
+        foreach (var entry in config)
+            if (RoomStateSync.IsSharedSection(entry.Key.Section) && IsSharedType(entry.Value.SettingType))
+                configEntries[ConfigKey(entry.Key)] = entry.Value;
         saved = config.Bind("Moderation", "Administrators", string.Empty, "Accounts authorized as administrators in rooms you host.");
         foreach (string entry in saved.Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -66,6 +72,7 @@ internal sealed class RoomAdmins : IDisposable
         }
         client = PhotonNetwork.NetworkingClient;
         client.EventReceived += Receive;
+        config.SettingChanged += OnSettingChanged;
         Instance = this;
     }
 
@@ -85,6 +92,7 @@ internal sealed class RoomAdmins : IDisposable
     }
     internal bool CanRequest => room != null && room == RoomControls.CurrentRoom && host == room.MasterClientId
         && room != RoomControls.HostRoom && PhotonNetwork.LocalPlayer is { } local && IsAdmin(local.ActorNumber);
+    internal static bool CanAdminRequest => Instance?.CanRequest == true;
 
     internal string Toggle(PlayerSummary target)
     {
@@ -272,6 +280,13 @@ internal sealed class RoomAdmins : IDisposable
             SendTo(data.Sender, Roles, roles);
             return;
         }
+        if (kind == ConfigRequest && message.Length == 5 && message[2] is string section
+            && message[3] is string key && message[4] is { } value)
+        {
+            if (IsGrantedPlayer(sender))
+                ApplyConfig(data.Sender, section, key, value);
+            return;
+        }
         if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest
             && message[3] is int viewId && message[4] is int worldAction
             && worldAction >= 0 && worldAction <= (int)WorldAction.EnemyGoTo)
@@ -313,6 +328,37 @@ internal sealed class RoomAdmins : IDisposable
         Array.Copy(payload, 0, data, 2, payload.Length);
         return PhotonNetwork.RaiseEvent(EventCode, data, new RaiseEventOptions { TargetActors = new[] { actor } },
             SendOptions.SendReliable);
+    }
+
+    private static bool IsSharedType(Type type) =>
+        type == typeof(bool) || type == typeof(int) || type == typeof(float) || type.IsEnum;
+
+    private static string ConfigKey(ConfigDefinition definition) => definition.Section + "/" + definition.Key;
+
+    // 管理员本地改共享配置时只把变化发给房主，房主落盘并通过 RoomStateSync 广播。
+    private void OnSettingChanged(object sender, SettingChangedEventArgs args)
+    {
+        if (!CanRequest || args.ChangedSetting is not { } entry
+            || !RoomStateSync.IsSharedSection(entry.Definition.Section) || !IsSharedType(entry.SettingType))
+            return;
+        object value = entry.SettingType.IsEnum ? entry.BoxedValue.ToString()! : entry.BoxedValue;
+        SendTo(host, ConfigRequest, entry.Definition.Section, entry.Definition.Key, value);
+    }
+
+    private bool ApplyConfig(int sender, string section, string key, object value)
+    {
+        if (!configEntries.TryGetValue(section + "/" + key, out var entry))
+            return false;
+        var type = entry.SettingType;
+        if (type.IsEnum && value is string name && name.Length <= 64 && Enum.TryParse(type, name, out var parsed))
+            value = parsed;
+        if (value.GetType() != type || (type.IsEnum && !Enum.IsDefined(type, value))
+            || (value is float real && !float.IsFinite(real))
+            || entry.Description.AcceptableValues?.IsValid(value) == false)
+            return false;
+        entry.BoxedValue = value;
+        activity.Add("adminConfig", null, null, "activitySuccess", operatorName: null);
+        return true;
     }
 
     private static string Encode(string value) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(value));

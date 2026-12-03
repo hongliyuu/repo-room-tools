@@ -14,7 +14,8 @@ internal sealed class BatteryRules
     internal ConfigEntry<bool> Drones { get; }
     internal ConfigEntry<bool> Vehicles { get; }
     internal bool Available => instance == this;
-    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest);
     private static BatteryRules? HostRules => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() ? instance : null;
 
     internal BatteryRules(ConfigFile config)

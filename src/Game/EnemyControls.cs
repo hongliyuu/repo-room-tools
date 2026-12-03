@@ -33,8 +33,8 @@ internal static class EnemyControls
     internal static ConfigEntry<int>? SpawnMultiplier { get; set; }
     internal static bool ProtectionAvailable { get; private set; }
     internal static bool KillAvailable => CurrentHealth != null && Dying != null && Dead != null && Death != null;
-    internal static bool CanConfigure => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
-        && (!GameManager.Multiplayer() || PhotonNetwork.InRoom);
+    internal static bool CanConfigure => (GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
+        && (!GameManager.Multiplayer() || PhotonNetwork.InRoom)) || RoomAdmins.CanAdminRequest;
     internal static bool CanKillInLevel => CanConfigure && RoundControls.CanGoToShop;
 
     internal static void InstallFreeze(Harmony harmony)

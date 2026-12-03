@@ -18,7 +18,8 @@ internal sealed class ChargingStationRules
     internal ConfigEntry<bool> StationHealing { get; }
     internal ConfigEntry<int> HealingPerSecond { get; }
     internal bool Available => instance == this;
-    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    internal bool CanConfigure => Available && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest);
     private static ChargingStationRules? HostRules => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() ? instance : null;
 
     internal ChargingStationRules(ConfigFile config)

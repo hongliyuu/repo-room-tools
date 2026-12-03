@@ -36,7 +36,8 @@ internal sealed class VehicleCargoRules
             "Allow enclosed cargo to absorb items inside hand carts.");
     }
 
-    internal bool CanConfigure => instance == this && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    internal bool CanConfigure => instance == this && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest);
 
     private static VehicleCargoRules? HostRules =>
         GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() ? instance : null;

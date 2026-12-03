@@ -89,7 +89,7 @@ internal sealed class ShopDrawRules
         instance = null;
     }
 
-    internal bool CanConfigure => instance == this && !RoomStateSync.IsGuest;
+    internal bool CanConfigure => instance == this && (!RoomStateSync.IsGuest || RoomAdmins.CanAdminRequest);
 
     private int SharedFreeQuantity => remotePolicy is { } policy && policy.Room == RoomControls.CurrentRoom
         && policy.Room.MasterClientId == policy.Host && Time.unscaledTime < policy.Expires ? policy.Quantity : 0;

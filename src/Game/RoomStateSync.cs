@@ -23,6 +23,7 @@ internal sealed class RoomStateSync : IDisposable
     {
         "LateJoining", "Revival", "Round",
     };
+    internal static bool IsSharedSection(string section) => SharedSections.Contains(section);
     internal static RoomStateSync? Instance { get; private set; }
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
     private readonly TeamUpgrades upgrades;

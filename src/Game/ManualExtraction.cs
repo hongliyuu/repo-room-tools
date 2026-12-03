@@ -65,7 +65,8 @@ internal sealed class ManualExtraction
         : Chainloader.PluginInfos.ContainsKey("Vippy.BigFriendlyButton") ? "manualExtractionExternal"
         : instance != this ? "manualExtractionUnavailable" : null;
 
-    internal bool CanConfigureBoxLimit => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+    internal bool CanConfigureBoxLimit => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest;
 
     internal static PhysGrabObject? LocalButton => instance?.button;
 

@@ -157,7 +157,8 @@ internal sealed class CartCargoScaling
         }
     }
 
-    internal static bool CanConfigure => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
+    internal static bool CanConfigure => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null
+        || RoomAdmins.CanAdminRequest;
 
     private static bool IsAuthority => GameManager.instance && (!GameManager.Multiplayer()
         || (PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient));
