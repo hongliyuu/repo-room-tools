@@ -55,9 +55,7 @@ internal sealed class RoomAdmins : IDisposable
         this.executeSpawn = executeSpawn;
         this.reply = reply;
         this.config = config;
-        foreach (var entry in config)
-            if (RoomStateSync.IsSharedSection(entry.Key.Section) && IsSharedType(entry.Value.SettingType))
-                configEntries[ConfigKey(entry.Key)] = entry.Value;
+        CacheConfigEntries();
         saved = config.Bind("Moderation", "Administrators", string.Empty, "Accounts authorized as administrators in rooms you host.");
         foreach (string entry in saved.Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -549,6 +547,14 @@ internal sealed class RoomAdmins : IDisposable
     private static bool IsSharedType(Type type) =>
         type == typeof(bool) || type == typeof(int) || type == typeof(float) || type.IsEnum;
 
+    private void CacheConfigEntries()
+    {
+        configEntries.Clear();
+        foreach (var entry in config)
+            if (RoomStateSync.IsSharedSection(entry.Key.Section) && IsSharedType(entry.Value.SettingType))
+                configEntries[ConfigKey(entry.Key)] = entry.Value;
+    }
+
     private static string ConfigKey(ConfigDefinition definition) => definition.Section + "/" + definition.Key;
 
     // 管理员本地改共享配置时只把变化发给房主，房主落盘并通过 RoomStateSync 广播。
@@ -563,6 +569,7 @@ internal sealed class RoomAdmins : IDisposable
 
     private bool ApplyConfig(int sender, string section, string key, object value)
     {
+        CacheConfigEntries();
         if (!configEntries.TryGetValue(section + "/" + key, out var entry))
             return false;
         var type = entry.SettingType;
