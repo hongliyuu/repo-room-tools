@@ -32,7 +32,7 @@ internal sealed class TeammateCarryPage : VisualElement
 
         var general = Section("carryLocalSettings");
         bool carryInitialized = CarryFriendSettings.IsInitialized;
-        var toggle = AddCompactSwitch(general, text["carryEnable"], carry.Enabled.Value, carry.SetEnabled);
+        var toggle = AddCompactSwitch(general, text["carryEnable"], carry.DisplayEnabled, carry.SetEnabled);
         var enableHint = AddHint(general, "carryEnableHint");
 
         var rules = Section("carryRules");
@@ -71,11 +71,11 @@ internal sealed class TeammateCarryPage : VisualElement
         void Refresh()
         {
             bool canEditRules = CarryFriendSettings.CanEditRules;
-            SetSwitchValue(toggle, carry.Enabled.Value);
-            bool canToggle = carry.CanToggle;
-            SetControlEnabled(toggle, canToggle);
-            enableHint.text = text[carry.Enabled.Value && !carryInitialized ? "carryRestartRequired"
-                : !canToggle ? "carryDisableInMenu" : "carryEnableHint"];
+            SetSwitchValue(toggle, carry.DisplayEnabled);
+            SetControlEnabled(toggle, true);
+            enableHint.text = text[carry.HasPending ? "carryNextRound"
+                : carry.DisplayEnabled && !carryInitialized ? "carryRestartRequired"
+                : "carryEnableHint"];
             rules.SetEnabled(canEditRules);
             var currentPose = RoomStateSync.Read(pose);
             posePicker.SetValueWithoutNotify(currentPose != null ? PoseCaption(currentPose.ToString()) : "—");

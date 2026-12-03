@@ -320,6 +320,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             teamUpgrades.RestoreRules();
             menu.RefreshAppearance();
             roomStateSync.Refresh(now);
+            CarryFriendSettings.Tick();
             playerAbilities.RefreshRoom(now);
             loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();

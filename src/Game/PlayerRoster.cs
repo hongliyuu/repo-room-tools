@@ -534,7 +534,8 @@ internal static class PlayerRoster
 
     internal static bool CanStandUp(PlayerSummary selected) =>
         GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && IsDown(selected)
-        && ResolveAvatar(selected) is { } avatar && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble;
+        && ResolveAvatar(selected) is { } avatar && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble
+        && !CarryFriendSettings.IsPassenger(tumble);
 
     internal static bool TryStandUp(PlayerSummary selected)
     {

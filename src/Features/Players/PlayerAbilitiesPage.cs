@@ -176,7 +176,8 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         PlayerRoster.ReadInto(roster);
         bool host = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
         bool canAct = host || admins.CanRequest;
-        SetControlEnabled(healTeam, canAct && PlayerRoster.IsActiveRound() && roster.Any(player => player.NeedsHealing));
+        bool canHealTeam = PlayerRoster.IsActiveRound() || SemiFunc.RunIsShop();
+        SetControlEnabled(healTeam, canAct && canHealTeam && roster.Any(player => player.NeedsHealing));
         SetControlEnabled(reviveTeam, canAct && RoundControls.CanReviveInLevel && roster.Any(player => player.CanRevive));
         bool canReturn = canAct && roster.Any(PlayerRoster.CanReturnToTruck);
         SetControlEnabled(returnToTruck, canReturn);

@@ -294,6 +294,7 @@ internal static class EnglishText
         ["carryFriendMissing"] = "Install CarryFriend in this Gale profile, then restart the game.",
         ["carryFriendConfigUnavailable"] = "This version of CarryFriend uses different settings. Open its own configuration page.",
         ["carryEnableHint"] = "This setting applies to your client.",
+        ["carryNextRound"] = "Saved; takes effect next round.",
         ["carryRestartRequired"] = "Setting saved. Restart the game to initialize CarryFriend.",
         ["carryDisableInMenu"] = "Return to the main menu to disable CarryFriend and end any active carries.",
         ["carryFriendScope"] = "Hold E, X or R to act. Install CarryFriend on your own client to jump off.",

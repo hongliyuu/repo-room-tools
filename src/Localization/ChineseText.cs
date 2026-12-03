@@ -294,6 +294,7 @@ internal static class ChineseText
         ["carryFriendMissing"] = "请在当前 Gale 配置中安装 CarryFriend，再重启游戏。",
         ["carryFriendConfigUnavailable"] = "此版本的 CarryFriend 配置项不同，请打开它自带的配置页。",
         ["carryEnableHint"] = "仅控制本机的 CarryFriend。",
+        ["carryNextRound"] = "已记录，下局生效。",
         ["carryRestartRequired"] = "已保存。重启游戏后 CarryFriend 才会初始化。",
         ["carryDisableInMenu"] = "退出房间并结束背负后，可在主菜单关闭 CarryFriend。",
         ["carryFriendScope"] = "E、X、R 均为长按操作。要用跳跃键自行下背，请在本机安装 CarryFriend。",

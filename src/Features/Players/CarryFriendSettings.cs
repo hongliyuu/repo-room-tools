@@ -28,7 +28,45 @@ internal sealed class CarryFriendSettings
 
     internal static bool IsInitialized => Harmony.HasAnyPatches(PluginId);
     internal static bool CanEditRules => !RoomStateSync.IsGuest;
-    internal bool CanToggle => !Enabled.Value || RoomControls.CurrentRoom == null;
+    internal bool CanToggle => true;
+    internal bool HasPending => pending.HasValue;
+    internal bool DisplayEnabled => pending ?? Enabled.Value;
+
+    private static bool? pending;
+
+    private static System.Reflection.MethodInfo? passengerCheck;
+
+    // 通过软依赖反射查询 CarryFriend 当前乘客，避免 RoomTools 编译期强绑定该插件。
+    internal static bool IsPassenger(PlayerTumble tumble)
+    {
+        if (!tumble || !tumble.playerAvatar || !tumble.playerAvatar.photonView)
+            return false;
+        passengerCheck ??= AccessTools.Method(AccessTools.TypeByName("Zichen_CarryFriend.CarryFriendBehaviour"),
+            "IsPassenger", new[] { typeof(int) });
+        return passengerCheck?.Invoke(null, new object[] { tumble.playerAvatar.photonView.ViewID }) is true;
+    }
+
+    internal static void Tick()
+    {
+        if (pending is not bool value || RoomControls.CurrentRoom != null)
+            return;
+        if (Read(out _) is not { } carry)
+            return;
+        pending = null;
+        carry.Enabled.Value = value;
+    }
+
+    // 房内只记录开关，真正写回 CarryFriend 配置留到退出房间后，避免中途拆掉正在使用的背负状态。
+    internal void SetEnabled(bool enabled)
+    {
+        if (RoomControls.CurrentRoom == null)
+        {
+            pending = null;
+            Enabled.Value = enabled;
+            return;
+        }
+        pending = enabled == Enabled.Value ? null : enabled;
+    }
 
     // 页面与房间同步共同校验插件配置，按已有键读取兼容版本。
     internal static CarryFriendSettings? Read(out bool installed)
@@ -55,12 +93,5 @@ internal sealed class CarryFriendSettings
             var definition = new ConfigDefinition(section, key);
             return config.ContainsKey(definition) ? config[definition] : null;
         }
-    }
-
-    // 房间内保持已启用的插件可用，等退出房间后再关闭。
-    internal void SetEnabled(bool enabled)
-    {
-        if (enabled || CanToggle)
-            Enabled.Value = enabled;
     }
 }
