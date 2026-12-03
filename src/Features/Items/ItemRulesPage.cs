@@ -62,16 +62,16 @@ internal sealed class ItemRulesPage : VisualElement
         rateCaption.style.flexShrink = 0;
         rateGroup.Add(rateCaption);
         charging.Add(rateGroup);
-        var (rate, readout) = AddSliderWithReadout(rateGroup, station.HealingPerSecond.Value,
-            ChargingStationRules.MinimumHealingPerSecond, ChargingStationRules.MaximumHealingPerSecond, FormatRate,
+        var (rate, readout) = AddSliderWithReadout(rateGroup, station.HealingPercentPerSecond.Value,
+            ChargingStationRules.MinimumHealingPercent, ChargingStationRules.MaximumHealingPercent, FormatRate,
             value =>
             {
-                if (station.CanConfigure && station.StationHealing.Value && station.HealingPerSecond.Value != value)
-                    station.HealingPerSecond.Value = value;
+                if (station.CanConfigure && station.StationHealing.Value && station.HealingPercentPerSecond.Value != value)
+                    station.HealingPercentPerSecond.Value = value;
             }, width: 190);
         page.refresh.Add(() =>
         {
-            SetSliderReadout(rate, readout, RoomStateSync.Read(station.HealingPerSecond), FormatRate);
+            SetSliderReadout(rate, readout, RoomStateSync.Read(station.HealingPercentPerSecond), FormatRate);
             SetControlEnabled(rate, station.CanConfigure && station.StationHealing.Value);
         });
         return page;
