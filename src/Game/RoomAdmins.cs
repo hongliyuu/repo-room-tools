@@ -14,7 +14,7 @@ namespace RoomTools.Game;
 internal sealed class RoomAdmins : IDisposable
 {
     internal enum Action { Heal, Revive, Kick, Kill, Knockdown, StandUp, MoveToPlayer, BringPlayer, MoveToTruck, BanRoom, BanPermanent, TeamHeal, TeamRevive, TeamToTruck }
-    internal enum WorldAction { MoveToHost, GoToPlayer, Recharge, RestoreValue, DeleteEquipment, EnemyKill, EnemyFreeze, EnemyProtect, EnemyGoTo }
+    internal enum WorldAction { MoveToHost, GoToPlayer, Recharge, RestoreValue, DeleteEquipment, EnemyKill, EnemyFreeze, EnemyProtect, EnemyGoTo, EnemyFreezeOn, EnemyFreezeOff }
     internal enum RoundAction { OpenExtraction, CancelExtraction, FinishExtraction }
 
     private const byte EventCode = 171;
@@ -487,7 +487,7 @@ internal sealed class RoomAdmins : IDisposable
         }
         if (kind == WorldBatchRequest && message.Length == 5 && message[2] is int batchRequest
             && message[3] is int[] batchViews && message[4] is int batchAction
-            && batchAction >= 0 && batchAction <= (int)WorldAction.EnemyGoTo)
+            && batchAction >= 0 && batchAction <= (int)WorldAction.EnemyFreezeOff)
         {
             if (!IsGrantedPlayer(sender))
             {
@@ -503,7 +503,7 @@ internal sealed class RoomAdmins : IDisposable
         }
         if (kind == WorldRequest && message.Length == 5 && message[2] is int worldRequest
             && message[3] is int viewId && message[4] is int worldAction
-            && worldAction >= 0 && worldAction <= (int)WorldAction.EnemyGoTo)
+            && worldAction >= 0 && worldAction <= (int)WorldAction.EnemyFreezeOff)
         {
             if (nextRequest.GetValueOrDefault(data.Sender) > now)
                 return;

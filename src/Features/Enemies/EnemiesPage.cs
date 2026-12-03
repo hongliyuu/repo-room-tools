@@ -287,9 +287,11 @@ internal sealed class EnemiesPage : VisualElement
         Refresh();
         if (RoomAdmins.Instance is { } admins && admins.CanRequest)
         {
+            bool freeze = snapshot.Any(entry => entry.CanFreeze && !entry.Frozen);
             var views = snapshot.Where(entry => entry.CanFreeze).Select(entry => EnemyViewId(entry.Parent, entry.Body))
                 .Where(id => id > 0).ToArray();
-            string sent = admins.SendWorldBatch(views, RoomAdmins.WorldAction.EnemyFreeze);
+            string sent = admins.SendWorldBatch(views,
+                freeze ? RoomAdmins.WorldAction.EnemyFreezeOn : RoomAdmins.WorldAction.EnemyFreezeOff);
             notify(text[sent], sent == "adminRequestSent");
             return;
         }

@@ -13,7 +13,8 @@ internal static class AdminWorldActions
         if (!view)
             return false;
         if (action is RoomAdmins.WorldAction.EnemyKill or RoomAdmins.WorldAction.EnemyFreeze
-            or RoomAdmins.WorldAction.EnemyProtect or RoomAdmins.WorldAction.EnemyGoTo)
+            or RoomAdmins.WorldAction.EnemyProtect or RoomAdmins.WorldAction.EnemyGoTo
+            or RoomAdmins.WorldAction.EnemyFreezeOn or RoomAdmins.WorldAction.EnemyFreezeOff)
         {
             var parent = view.GetComponentInParent<EnemyParent>();
             var body = parent ? parent.GetComponentInChildren<Enemy>() : view.GetComponentInChildren<Enemy>();
@@ -23,6 +24,8 @@ internal static class AdminWorldActions
                 RoomAdmins.WorldAction.EnemyKill => EnemyControls.TryKill(health),
                 RoomAdmins.WorldAction.EnemyFreeze => EnemyControls.SetFrozen(parent, body, health,
                     !EnemyControls.IsFrozen(body)),
+                RoomAdmins.WorldAction.EnemyFreezeOn => EnemyControls.SetFrozen(parent, body, health, true),
+                RoomAdmins.WorldAction.EnemyFreezeOff => EnemyControls.SetFrozen(parent, body, health, false),
                 RoomAdmins.WorldAction.EnemyProtect => EnemyControls.SetProtected(health,
                     !EnemyControls.IsProtected(health)),
                 RoomAdmins.WorldAction.EnemyGoTo => PlayerRoster.TryMoveNear(body) == null,
