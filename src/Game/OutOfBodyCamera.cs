@@ -1,4 +1,3 @@
-using System;
 using BepInEx.Configuration;
 using HarmonyLib;
 using RoomTools.Features.Players;
@@ -14,8 +13,6 @@ internal sealed class OutOfBodyCamera
     private const float LookScaleGamepad = 100f;
 
     private static OutOfBodyCamera? instance;
-    private static readonly AccessTools.FieldRef<PlayerAvatar, PlayerVoiceChat> VoiceChat =
-        AccessTools.FieldRefAccess<PlayerAvatar, PlayerVoiceChat>("voiceChat");
     private static AccessTools.FieldRef<CameraPosition, float> overrideTimer = null!;
 
     private Vector3 aimLocalPosition;
@@ -27,8 +24,6 @@ internal sealed class OutOfBodyCamera
     private bool bodyKinematic;
     private bool bodyGravity;
     private Rigidbody? body;
-    private Vector3 voiceLocalPosition;
-    private bool voiceMoved;
     private Vector3 position;
     private float yaw;
     private float pitch;
@@ -36,13 +31,10 @@ internal sealed class OutOfBodyCamera
     internal OutOfBodyCamera(ConfigFile config)
     {
         Enabled = config.Bind("OutOfBody", "Enabled", false, "Enable the out-of-body camera while alive.");
-        VoiceFollow = config.Bind("OutOfBody", "VoiceFollow", false,
-            "Move voice chat to the out-of-body camera while active.");
         Shortcut = config.Bind("Input", "ToggleOutOfBody", new KeyboardShortcut(KeyCode.G));
     }
 
     internal ConfigEntry<bool> Enabled { get; }
-    internal ConfigEntry<bool> VoiceFollow { get; }
     internal ConfigEntry<KeyboardShortcut> Shortcut { get; }
     internal bool Active { get; private set; }
     internal bool Available => instance == this
@@ -82,7 +74,7 @@ internal sealed class OutOfBodyCamera
         return true;
     }
 
-    // 只负责退出：死亡、切关或失去权限时立即把相机和语音还给本体；打开面板只冻结输入。
+    // 只负责退出：死亡、切关或失去权限时立即把相机还给本体；打开面板只冻结输入。
     internal void Refresh(bool canReadInput)
     {
         inputAllowed = canReadInput;
@@ -134,11 +126,6 @@ internal sealed class OutOfBodyCamera
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
         }
-
-        var voice = VoiceChat(PlayerAvatar.instance);
-        if (voice)
-            voiceLocalPosition = voice.transform.localPosition;
-        voiceMoved = false;
     }
 
     private void Stop()
@@ -174,20 +161,9 @@ internal sealed class OutOfBodyCamera
             body.useGravity = bodyGravity;
             body = null;
         }
-
-        var voice = avatar ? VoiceChat(avatar) : null;
-        if (voice)
-            RestoreVoice(voice);
     }
 
-    private void RestoreVoice(PlayerVoiceChat voice)
-    {
-        voice.transform.localPosition = voiceLocalPosition;
-        voice.OverrideNoTalkAnimation(0f);
-        voiceMoved = false;
-    }
-
-    // 活着时承接 CameraAim 的更新：本体输入被禁用，自由相机只移动视角和语音源。
+    // 活着时承接 CameraAim 的更新：本体输入被禁用，自由相机只移动视角。
     private void Apply()
     {
         var aim = CameraAim.Instance;
@@ -230,23 +206,6 @@ internal sealed class OutOfBodyCamera
             body.rotation = bodyRotation;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
-        }
-
-        // 语音源只在开关开启时跟随灵魂，关闭时立即回到本体。
-        var voice = VoiceChat(avatar);
-        if (voice)
-        {
-            if (VoiceFollow.Value)
-            {
-                voice.OverridePosition(position, 0.2f);
-                // 声音从灵魂位置发出，本体不应再张嘴。
-                voice.OverrideNoTalkAnimation(float.MaxValue);
-                voiceMoved = true;
-            }
-            else if (voiceMoved)
-            {
-                RestoreVoice(voice);
-            }
         }
 
         // 本体保持原地，禁用移动、抓取和交互，但保留相机输入。

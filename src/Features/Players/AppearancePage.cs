@@ -91,19 +91,6 @@ internal sealed class AppearancePage : VisualElement
         var outOfBodyShortcut = shortcutCapture.CreateFixedField(text["outOfBodyShortcut"], outOfBody.Shortcut);
         outOfBodyShortcutRow.Add(outOfBodyShortcut);
         outOfBodyControls.Add(outOfBodyShortcutRow);
-        var outOfBodyVoiceRow = MakeActionRow();
-        outOfBodyVoiceRow.style.marginTop = 4;
-        outOfBodyCard.Add(outOfBodyVoiceRow);
-        var outOfBodyVoice = AddCompactSwitch(outOfBodyVoiceRow, text["outOfBodyVoice"],
-            outOfBody.VoiceFollow.Value, enabled =>
-            {
-                if (outOfBody.Available)
-                    outOfBody.VoiceFollow.Value = enabled;
-            });
-        outOfBodyVoice.tooltip = text["outOfBodyVoiceHint"];
-        var outOfBodyVoiceHint = MakeLabel(text["outOfBodyVoiceHint"], SmallText, Muted);
-        outOfBodyVoiceHint.style.whiteSpace = WhiteSpace.Normal;
-        outOfBodyCard.Add(outOfBodyVoiceHint);
         var outOfBodyHint = MakeLabel(text["outOfBodyHelp"], SmallText, Muted);
         outOfBodyHint.style.whiteSpace = WhiteSpace.Normal;
         outOfBodyCard.Add(outOfBodyHint);
@@ -115,11 +102,6 @@ internal sealed class AppearancePage : VisualElement
         }
         SetControlEnabled(outOfBodyToggle, outOfBody.Available);
         SetControlEnabled(outOfBodyShortcut, outOfBody.Available);
-        SetControlEnabled(outOfBodyVoice, outOfBody.Available);
-        RegisterCallback<AttachToPanelEvent>(_ =>
-        {
-            SetSwitchValue(outOfBodyToggle, outOfBody.Enabled.Value);
-            SetSwitchValue(outOfBodyVoice, outOfBody.VoiceFollow.Value);
-        });
+        RegisterCallback<AttachToPanelEvent>(_ => SetSwitchValue(outOfBodyToggle, outOfBody.Enabled.Value));
     }
 }
