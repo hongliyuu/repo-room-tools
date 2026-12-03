@@ -41,6 +41,8 @@ internal sealed class UpgradesPage : VisualElement
     private readonly Button temporaryApply;
     private readonly Button temporaryClearAll;
     private readonly VisualElement temporaryList;
+    private readonly List<(string Id, int Index, int Level)> temporaryListEntries = new();
+    private bool temporaryListEditable;
     private int temporaryAttributeIndex;
     private int temporaryPlayerIndex;
     private string? temporarySelectedId;
@@ -411,8 +413,17 @@ internal sealed class UpgradesPage : VisualElement
 
     private void RefreshTemporaryList()
     {
+        var entries = upgrades.TemporaryEntries.OrderBy(entry => entry.Id, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Index).ToArray();
+        bool editable = upgrades.CanEdit;
+        // 列表每帧刷新时只在临时项或权限变化时重建，避免按钮焦点和布局抖动。
+        if (temporaryList.childCount > 0 && editable == temporaryListEditable
+            && entries.SequenceEqual(temporaryListEntries))
+            return;
+        temporaryListEntries.Clear();
+        temporaryListEntries.AddRange(entries);
+        temporaryListEditable = editable;
         temporaryList.Clear();
-        var entries = upgrades.TemporaryEntries.ToArray();
         if (entries.Length == 0)
         {
             temporaryList.Add(MakeLabel(text["upgradeTemporaryNone"], SmallText, Muted));
@@ -436,7 +447,7 @@ internal sealed class UpgradesPage : VisualElement
                 upgrades.ClearTemporary(entry.Id, entry.Index);
                 RefreshTemporary();
             });
-            SetControlEnabled(clear, upgrades.CanEdit);
+            SetControlEnabled(clear, editable);
             row.Add(clear);
             temporaryList.Add(row);
         }
