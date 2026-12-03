@@ -121,10 +121,14 @@ internal sealed class OutOfBodyCamera
             bodyRotation = body.rotation;
             bodyKinematic = body.isKinematic;
             bodyGravity = body.useGravity;
+            // Clear velocity before turning the body kinematic; Unity warns when a kinematic body is written.
+            if (!bodyKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
             body.isKinematic = true;
             body.useGravity = false;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
         }
     }
 
@@ -155,8 +159,13 @@ internal sealed class OutOfBodyCamera
         {
             body.position = bodyPosition;
             body.rotation = bodyRotation;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
+            // Restore dynamic mode before clearing velocity when the original body was dynamic.
+            if (!bodyKinematic)
+            {
+                body.isKinematic = false;
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
             body.isKinematic = bodyKinematic;
             body.useGravity = bodyGravity;
             body = null;

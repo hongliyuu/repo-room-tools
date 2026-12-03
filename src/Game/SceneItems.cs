@@ -377,8 +377,11 @@ internal static class SceneItems
                 Rotation: mover.Item.transform.rotation)).ToArray();
             foreach (var (item, position, facing) in destinations)
             {
-                item.rb.linearVelocity = Vector3.zero;
-                item.rb.angularVelocity = Vector3.zero;
+                if (!item.rb.isKinematic)
+                {
+                    item.rb.linearVelocity = Vector3.zero;
+                    item.rb.angularVelocity = Vector3.zero;
+                }
                 ProtectAfterMove(item);
                 item.Teleport(position, facing);
             }

@@ -419,7 +419,7 @@ internal sealed class VehicleRules
                 body.constraints |= RigidbodyConstraints.FreezePositionY;
             }
             var velocity = body.linearVelocity;
-            if (velocity.y != 0f)
+            if (!body.isKinematic && velocity.y != 0f)
                 body.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
         }
         else
