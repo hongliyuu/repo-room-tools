@@ -41,18 +41,6 @@ BepInEx/config/hongliyuu.roomtools.cfg
 
 语言、主题、界面大小、快捷键和功能开关都可以在游戏内修改。
 
-### 兼容性
-
-- 基础房间功能支持原版客户端加入。
-- 管理员请求、部分同步和界面功能需要双方安装 RoomTools。
-- 购物车缩小需要 ScalerCore 1.1.1 或更高；“背起队友”需要 CarryFriend 1.0.5。两者均为必需依赖。
-
-### 已知问题
-
-- 房主交接后，新房主在当前关卡内可能无法恢复中途加入，需要等下一关。
-- 临时升级只在当前房主内存中保留，换关或房主交接后清空。
-- 管理员不能操作房主，也不能授予/撤销管理员或管理存档。
-
 ---
 
 ## English
@@ -91,15 +79,3 @@ BepInEx/config/hongliyuu.roomtools.cfg
 ```
 
 Language, theme, UI scale, shortcuts and feature toggles can be changed in game.
-
-### Compatibility
-
-- Vanilla clients can join and use basic room features.
-- Admin requests, some synchronization and UI features require RoomTools on both sides.
-- Cart shrinking requires ScalerCore 1.1.1 or newer. Carrying teammates requires CarryFriend 1.0.5. Both are required dependencies.
-
-### Known Issues
-
-- After a host transfer, the new host may be unable to restore late joining in the current level until the next level.
-- Temporary upgrades are kept in host memory only and clear on level change or host transfer.
-- Admins cannot target the host, grant/revoke admins or manage saves.
