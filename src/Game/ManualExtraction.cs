@@ -226,7 +226,7 @@ internal sealed class ManualExtraction
         }
 
         var right = Vector3.Cross(Vector3.up, outward);
-        var edge = platform + outward * (forwardEdge + 0.18f) + right * (rightEdge + 0.16f);
+        var edge = platform + outward * (forwardEdge - 0.22f) + right * (rightEdge + 0.16f);
         var scale = prefab.transform.localScale;
         var health = prefab.GetComponent<CosmeticWorldObject>().health;
         var localFace = health && health.forwardTransform
