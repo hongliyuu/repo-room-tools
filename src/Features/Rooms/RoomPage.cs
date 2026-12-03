@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using Photon.Pun;
 using Photon.Realtime;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -25,6 +27,9 @@ internal sealed class RoomPage : VisualElement
     private readonly VisualElement overview;
     private readonly Label occupancy;
     private readonly Label currentLocation;
+    private readonly Label host;
+    private readonly Label region;
+    private readonly Label midRunSummary;
     private readonly Label roomType;
     private readonly Label accessStatus;
     private readonly SliderInt capacity;
@@ -62,11 +67,24 @@ internal sealed class RoomPage : VisualElement
 
         var summary = MakeActionRow();
         summary.style.alignItems = Align.FlexStart;
+        summary.style.flexWrap = Wrap.Wrap;
         summary.style.marginTop = 14;
         summary.style.paddingTop = 12;
         summary.style.borderTopWidth = 1;
         summary.style.borderTopColor = Divider;
         overview.Add(summary);
+        var hostInfo = new VisualElement();
+        hostInfo.style.marginRight = 20;
+        hostInfo.style.marginBottom = 12;
+        summary.Add(hostInfo);
+        host = AddOverviewValue(hostInfo, "roomHost", SectionTitle);
+
+        var regionInfo = new VisualElement();
+        regionInfo.style.marginRight = 20;
+        regionInfo.style.marginBottom = 12;
+        summary.Add(regionInfo);
+        region = AddOverviewValue(regionInfo, "roomRegion", SectionTitle);
+
         var people = new VisualElement();
         people.style.maxWidth = Length.Percent(100);
         people.style.marginRight = 20;
@@ -88,6 +106,12 @@ internal sealed class RoomPage : VisualElement
         AddOverviewCaption(joining, "roomAccess");
         accessStatus = MakeStatusBadge();
         joining.Add(accessStatus);
+
+        var midRunInfo = new VisualElement();
+        midRunInfo.style.maxWidth = Length.Percent(100);
+        midRunInfo.style.marginBottom = 12;
+        summary.Add(midRunInfo);
+        midRunSummary = AddOverviewValue(midRunInfo, "roomMidRun", SectionTitle);
 
         roomNotice = MakeLabel(text["noHostedRoom"], BodyText, Muted);
         roomNotice.style.whiteSpace = WhiteSpace.Normal;
@@ -248,6 +272,9 @@ internal sealed class RoomPage : VisualElement
             : $"{room.PlayerCount} / {text["roomUnlimitedCapacity"]}";
         currentLocation.text = location;
         roomType.text = type;
+        host.text = room.GetPlayer(room.MasterClientId, false)?.NickName ?? text["roomUnknown"];
+        region.text = RegionName(PhotonNetwork.CloudRegion);
+        midRunSummary.text = MidRunText();
         string status = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
         StatusText = RoomStatusOverlay.DescribeRoomName(room, status);
         accessStatus.text = text[joinStatus];
@@ -288,6 +315,37 @@ internal sealed class RoomPage : VisualElement
             SetControlEnabled(check, lateJoining.CanSetStage(current, stage));
             SetSwitchValue(check, lateJoining.DisplayAllows(stage));
         }
+    }
+
+    private string RegionName(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return "—";
+        string? key = code.ToLowerInvariant() switch
+        {
+            "cn" => "regionCn",
+            "jp" => "regionJp",
+            "asia" => "regionAsia",
+            "eu" => "regionEu",
+            "us" => "regionUs",
+            "usw" => "regionUsWest",
+            _ => null
+        };
+        return key == null ? code.ToUpperInvariant() : $"{text[key]} ({code})";
+    }
+
+    private string MidRunText()
+    {
+        if (lateJoining.DisplayEnabled != true)
+            return text["roomMidRunOff"];
+        var stages = new List<string>();
+        if (lateJoining.DisplayAllows(LateJoining.Stage.Shop) == true)
+            stages.Add(text["roomShop"]);
+        if (lateJoining.DisplayAllows(LateJoining.Stage.Truck) == true)
+            stages.Add(text["roomTruck"]);
+        if (lateJoining.DisplayAllows(LateJoining.Stage.Level) == true)
+            stages.Add(text["midRunLevel"]);
+        return stages.Count == 0 ? text["roomMidRunOff"] : string.Join(" / ", stages);
     }
 
     private void RefreshCapacityButton()
