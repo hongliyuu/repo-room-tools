@@ -22,7 +22,7 @@ internal sealed class CartCargoScaling
     internal const int MaximumCrouchSeconds = 10;
     private const float CartScaleSpeed = 0.9f;
     private const float PlayerScaleSeconds = 0.65f;
-    private const float CartTopMargin = 2f;
+    private const float CartTopMargin = 1f;
 
     private static readonly FieldInfo? GrabEnemy = AccessTools.Field(typeof(PhysGrabObject), "enemyRigidbody");
     private static readonly FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
@@ -378,13 +378,11 @@ internal sealed class CartCargoScaling
 
     private void ReadCargo(PhysGrabCart cart, Transform volume)
     {
-        // 统一的检测区域：车口加上方余量，不再按大件/手持物品单独分支。
-        var halfSize = volume.localScale * 0.5f;
-        var center = volume.position + volume.up * (CartTopMargin * 0.5f);
+        // 统一按世界坐标判断：水平用车口实际范围，垂直只向上加余量，不沿车体局部前向扩展。
+        Vector3 halfSize = CartHalfExtents(volume);
+        Vector3 center = volume.position + Vector3.up * (CartTopMargin * 0.5f);
         halfSize.y += CartTopMargin * 0.5f;
-        halfSize.x *= 1.15f;
-        halfSize.z *= 1.15f;
-        foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, volume.rotation))
+        foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, Quaternion.identity))
         {
             var target = item.gameObject;
             if (desired.ContainsKey(target) || !TryGetCargoPercent(item, out int percent))
@@ -393,13 +391,26 @@ internal sealed class CartCargoScaling
         }
     }
 
+    // 把旋转后的车口包围盒转成世界轴对齐范围，供向上扩展使用。
+    private static Vector3 CartHalfExtents(Transform volume)
+    {
+        Vector3 local = volume.localScale * 0.5f;
+        Vector3 right = volume.right;
+        Vector3 up = volume.up;
+        Vector3 forward = volume.forward;
+        return new Vector3(
+            Mathf.Abs(right.x) * local.x + Mathf.Abs(up.x) * local.y + Mathf.Abs(forward.x) * local.z,
+            Mathf.Abs(right.y) * local.x + Mathf.Abs(up.y) * local.y + Mathf.Abs(forward.y) * local.z,
+            Mathf.Abs(right.z) * local.x + Mathf.Abs(up.z) * local.y + Mathf.Abs(forward.z) * local.z);
+    }
+
     // 车口上方留出较大余量，让盖在车上的大件也能触发；缩小后只要中心还在这个区域就保持。
     private static bool CartRegionContains(Transform volume, Vector3 point)
     {
-        Vector3 offset = Quaternion.Inverse(volume.rotation) * (point - volume.position);
-        Vector3 half = volume.localScale * 0.5f;
-        return Mathf.Abs(offset.x) <= half.x * 1.15f
-            && Mathf.Abs(offset.z) <= half.z * 1.15f
+        Vector3 offset = point - volume.position;
+        Vector3 half = CartHalfExtents(volume);
+        return Mathf.Abs(offset.x) <= half.x
+            && Mathf.Abs(offset.z) <= half.z
             && offset.y >= -half.y - 0.3f
             && offset.y <= half.y + CartTopMargin;
     }
