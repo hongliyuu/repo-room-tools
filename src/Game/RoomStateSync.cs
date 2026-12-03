@@ -13,7 +13,7 @@ internal sealed class RoomStateSync : IDisposable
 {
     private const byte EventCode = 176;
     private const string Protocol = "hongliyuu.roomtools.roomState.1";
-    private const string DoorProtocol = "hongliyuu.roomtools.lateJoinDoors.1";
+    private const string DoorProtocol = "hongliyuu.roomtools.lateJoinPoses.1";
     private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
     {
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
@@ -112,10 +112,10 @@ internal sealed class RoomStateSync : IDisposable
         }
 
         if (message.Length == 2 && message[0] is string doorProtocol && doorProtocol == DoorProtocol
-            && message[1] is object[] doors)
+            && message[1] is object[] poses)
         {
             if (data.Sender == PhotonNetwork.CurrentRoom?.MasterClientId)
-                LateJoinWorldState.ReceiveDoors(doors);
+                LateJoinWorldState.ReceivePoses(poses);
             return;
         }
 
@@ -170,8 +170,8 @@ internal sealed class RoomStateSync : IDisposable
     internal static bool SendLateJoinIntro(Player player, int viewId) =>
         Send(player.ActorNumber, new object[] { Protocol, viewId });
 
-    internal static bool SendLateJoinDoors(Player player, object[] doors) =>
-        Send(player.ActorNumber, new object[] { DoorProtocol, doors });
+    internal static bool SendLateJoinPoses(Player player, object[] poses) =>
+        Send(player.ActorNumber, new object[] { DoorProtocol, poses });
 
     internal static bool SendLateJoinReady(int host, int viewId) =>
         Send(host, new object[] { Protocol, viewId, true });

@@ -29,7 +29,27 @@ internal static class LateJoinWorldState
         SyncBoxes(scene, player);
         SyncBatteries(scene, player);
         SyncCartContents(scene, player);
+        SyncPoses(scene, player);
         SyncDoors(scene, player);
+    }
+
+    // 场景物件的位置和旋转不随对象创建自动补发；统一发送当前姿态，覆盖装备、贵重物、推车和门。
+    private static void SyncPoses(Scene scene, Player player)
+    {
+        var poses = new List<object>();
+        foreach (var obj in Object.FindObjectsByType<PhysGrabObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!obj || obj.dead || !obj.rb || obj.rb.isKinematic
+                || obj.GetComponent<PlayerTumble>() || obj.GetComponent<EnemyRigidbody>())
+                continue;
+            if (!TrySceneView(obj, scene, out var view))
+                continue;
+            poses.Add(view.ViewID);
+            poses.Add(obj.rb.position);
+            poses.Add(obj.rb.rotation);
+        }
+        if (poses.Count > 0)
+            RoomStateSync.SendLateJoinPoses(player, poses.ToArray());
     }
 
     // 枪械使用同一电量组件记录弹量。通过原版读数消息同步，不播放充放电声音。
@@ -75,25 +95,16 @@ internal static class LateJoinWorldState
     // 原版移除联网对象后会清理创建缓存。仍存在的铰链与商店门单独恢复碰撞状态。
     private static void SyncDoors(Scene scene, Player player)
     {
-        var poses = new List<object>();
         foreach (var hinge in Object.FindObjectsByType<PhysGrabHinge>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (!TrySceneView(hinge, scene, out var view))
                 continue;
 
-            if (hinge.TryGetComponent<PhysGrabObject>(out var body) && body.rb)
-            {
-                poses.Add(view.ViewID);
-                poses.Add(body.rb.position);
-                poses.Add(body.rb.rotation);
-            }
             if (HingeBroken?.GetValue(hinge) is true)
                 view.RPC("HingeBreakRPC", player);
             if (HingeDestroyed?.GetValue(hinge) is true)
                 view.RPC("DestroyHingeRPC", player);
         }
-        if (poses.Count > 0)
-            RoomStateSync.SendLateJoinDoors(player, poses.ToArray());
 
         var door = ShopKeycardDoor.instance;
         if (door && TrySceneView(door, scene, out var doorView)
@@ -101,15 +112,15 @@ internal static class LateJoinWorldState
             doorView.RPC("StateSetRPC", player, System.Convert.ToInt32(state));
     }
 
-    // 场景缓存生成的门默认是关闭姿态，后来者按房主当前门体位置和旋转补齐碰撞与视觉。
-    internal static void ReceiveDoors(object[] doors)
+    // 场景缓存的默认姿态与房主当前状态不一致时，客户端按视图 ID 补回位置和旋转。
+    internal static void ReceivePoses(object[] poses)
     {
-        if (doors.Length % 3 != 0)
+        if (poses.Length % 3 != 0)
             return;
-        for (int i = 0; i < doors.Length; i += 3)
+        for (int i = 0; i < poses.Length; i += 3)
         {
-            if (doors[i] is not int viewId || doors[i + 1] is not Vector3 position
-                || doors[i + 2] is not Quaternion rotation)
+            if (poses[i] is not int viewId || poses[i + 1] is not Vector3 position
+                || poses[i + 2] is not Quaternion rotation)
                 continue;
             var view = PhotonView.Find(viewId);
             if (view && view.TryGetComponent<PhysGrabObject>(out var body))
