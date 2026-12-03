@@ -33,19 +33,15 @@ internal sealed class RoomPage : VisualElement
     private Room? room;
     private int lastLimit = -1;
     private readonly Label roomNotice;
-    private readonly Label midRunAccess;
-    private readonly Label midRunContext;
-    private readonly Label midRunReason;
     private readonly Toggle lateJoiningToggle;
     private readonly Toggle roomNamePrefix;
     private readonly Toggle dropGearOnLeave;
     private readonly (LateJoining.Stage Stage, Toggle Check)[] stageChecks;
-    private readonly LateJoinProgressView arrivalProgress;
     internal PageTabs Tabs { get; }
 
     internal string StatusText { get; private set; } = string.Empty;
 
-    internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining, LoadingStatus loading,
+    internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
         bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
         ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)
     {
@@ -98,23 +94,6 @@ internal sealed class RoomPage : VisualElement
         scroll.Add(roomNotice);
 
         var midRun = MakeScrollView(page: true);
-        var statusRow = MakeActionRow();
-        statusRow.style.marginBottom = 8;
-        midRunAccess = MakeStatusBadge();
-        midRunAccess.style.alignSelf = Align.Center;
-        midRunAccess.style.marginRight = 8;
-        statusRow.Add(midRunAccess);
-        midRunContext = MakeLabel(string.Empty, BodyText, Ink);
-        midRunContext.style.whiteSpace = WhiteSpace.Normal;
-        statusRow.Add(midRunContext);
-        midRun.Add(statusRow);
-        midRunReason = MakeLabel(string.Empty, BodyText, Muted);
-        midRunReason.style.whiteSpace = WhiteSpace.Normal;
-        midRunReason.style.marginBottom = 8;
-        midRun.Add(midRunReason);
-
-        arrivalProgress = new LateJoinProgressView(text, lateJoining, loading, notify);
-        midRun.Add(arrivalProgress);
 
         var rules = AddJoinSection("midRunControls");
         lateJoiningToggle = AddCompactSwitch(rules, text["midRunEnable"], false, enabled =>
@@ -243,10 +222,7 @@ internal sealed class RoomPage : VisualElement
     internal void Refresh(Room? current)
     {
         if (room != current)
-        {
             lastLimit = -1;
-            arrivalProgress.ClearRows();
-        }
 
         room = current;
         roomNotice.style.display = room == null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -256,11 +232,6 @@ internal sealed class RoomPage : VisualElement
         if (room == null)
         {
             StatusText = string.Empty;
-            midRunAccess.text = "—";
-            midRunAccess.style.color = Muted;
-            midRunAccess.style.backgroundColor = SidebarBackground;
-            midRunContext.text = text["noHostedRoom"];
-            midRunReason.style.display = DisplayStyle.None;
             capacity.lowValue = 1;
             capacity.highValue = Math.Max(DefaultCapacity, RoomControls.CapacityLimit);
             capacity.SetValueWithoutNotify(DefaultCapacity);
@@ -287,13 +258,6 @@ internal sealed class RoomPage : VisualElement
         };
         accessStatus.style.color = foreground;
         accessStatus.style.backgroundColor = background;
-        midRunAccess.text = accessStatus.text;
-        midRunAccess.style.color = foreground;
-        midRunAccess.style.backgroundColor = background;
-        midRunContext.text = $"{location} · {occupancy.text}";
-        string? reason = lateJoining.AdmissionReasonKey(room);
-        midRunReason.text = reason == null ? string.Empty : text[reason];
-        midRunReason.style.display = reason == null ? DisplayStyle.None : DisplayStyle.Flex;
         int minimum = Math.Max(1, room.PlayerCount);
         capacity.highValue = Math.Max(minimum, Math.Max(room.MaxPlayers, RoomControls.CapacityLimit));
         capacity.lowValue = minimum;
@@ -304,8 +268,6 @@ internal sealed class RoomPage : VisualElement
         }
         RefreshCapacityButton();
     }
-
-    internal void RefreshJoinProgress() => arrivalProgress.Refresh(room);
 
     // 总开关关闭时保留各阶段的已保存值，只禁用编辑。
     private void RefreshJoiningRules(Room? current)

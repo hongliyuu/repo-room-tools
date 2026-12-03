@@ -183,16 +183,6 @@ internal sealed class LateJoining
         prefabCacheView != 0 && scene.Level == cachedLevel && scene.gameObject.scene != sourceScene
         && scene.PhotonView && scene.PhotonView.ViewID == prefabCacheView;
 
-    // 页面直接读取接纳规则的关闭原因；大厅继续使用原版的房间状态。
-    internal string? AdmissionReasonKey(Room current)
-    {
-        if (current != room || current != RoomControls.HostRoom || !RunManager.instance || !RunManager.instance.levelCurrent
-            || SemiFunc.RunIsLobbyMenu())
-            return null;
-
-        return AccessBlockReason(current, LevelGenerator.Instance) ?? lastAccessError;
-    }
-
     // Steam 和 Photon 入口共用同一个关卡状态判断，满员由 Photon 负责拦截。
     private string? AccessBlockReason(Room current, LevelGenerator? scene)
     {
