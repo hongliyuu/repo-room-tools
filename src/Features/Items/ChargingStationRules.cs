@@ -35,6 +35,7 @@ internal sealed class ChargingStationRules
     internal void Install(Harmony harmony)
     {
         harmony.PatchAll(typeof(Station));
+        harmony.PatchAll(typeof(StationUpdate));
         instance = this;
     }
 
@@ -45,7 +46,8 @@ internal sealed class ChargingStationRules
         if (station != ChargingStation.instance)
             return;
 
-        if (!StationHealing.Value || !area || !RoundControls.CanEdit || SemiFunc.RunIsShop())
+        var healArea = area && area.gameObject ? area : station.transform;
+        if (!StationHealing.Value || !healArea || (!RoundControls.CanEdit && !SemiFunc.RunIsShop()))
         {
             healingStation = null;
             return;
@@ -61,9 +63,10 @@ internal sealed class ChargingStationRules
             return;
         nextHealingAt = now + 1d;
 
-        Vector3 size = area.lossyScale;
+        Vector3 size = healArea == station.transform
+            ? new Vector3(2.4f, 2.4f, 2.4f) : healArea.lossyScale;
         var bounds = new Bounds(Vector3.zero, new Vector3(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z)));
-        Quaternion inverse = Quaternion.Inverse(area.rotation);
+        Quaternion inverse = Quaternion.Inverse(healArea.rotation);
         Vector3 up = inverse * Vector3.up;
         int rate = HealingPerSecond.Value;
         foreach (var player in SemiFunc.PlayerGetAll())
@@ -72,15 +75,22 @@ internal sealed class ChargingStationRules
                 continue;
 
             // Test the player's body above their feet against the raised charging volume.
-            Vector3 feet = inverse * (player.transform.position - area.position);
+            Vector3 feet = inverse * (player.transform.position - healArea.position);
             bool inArea = bounds.Contains(feet)
                 || (bounds.IntersectRay(new Ray(feet, up), out float height) && height <= 1.2f);
             if (!inArea || PlayerRoster.GetLife(player) != PlayerLife.Alive
                 || PlayerRoster.TryReadHealth(player) is not { } health || health.Current <= 0 || health.Current >= health.Max)
                 continue;
 
-            player.playerHealth.HealOther(Mathf.Min(rate, health.Max - health.Current), false);
+            player.playerHealth.HealOther(Mathf.Min(rate, health.Max - health.Current), true);
         }
+    }
+
+    [HarmonyPatch(typeof(ChargingStation), "Update")]
+    private static class StationUpdate
+    {
+        private static void Postfix(ChargingStation __instance, Transform ___chargeArea) =>
+            HostRules?.HealAtStation(__instance, ___chargeArea);
     }
 
     [HarmonyPatch(typeof(ChargingStation), "ChargeAreaCheck")]
@@ -98,9 +108,6 @@ internal sealed class ChargingStationRules
             ___chargeFloat = Mathf.Max(___chargeFloat, 0.0001f);
             ___batteryChargeCost = 0f;
         }
-
-        private static void Postfix(ChargingStation __instance, Transform ___chargeArea) =>
-            HostRules?.HealAtStation(__instance, ___chargeArea);
 
         private static void Finalizer(ref float ___chargeFloat, ref float ___batteryChargeCost,
             (float Charge, float Cost)? __state)
