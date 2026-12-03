@@ -22,7 +22,6 @@ internal sealed class CartCargoScaling
     internal const int MaximumCrouchSeconds = 10;
     private const float CartScaleSpeed = 0.9f;
     private const float PlayerScaleSeconds = 0.65f;
-    private const float CartOpeningHeight = 0.55f;
 
     private static readonly FieldInfo? GrabEnemy = AccessTools.Field(typeof(PhysGrabObject), "enemyRigidbody");
     private static readonly FieldInfo? EnemySpawned = AccessTools.Field(typeof(EnemyParent), "Spawned");
@@ -376,12 +375,8 @@ internal sealed class CartCargoScaling
 
     private void ReadCargo(PhysGrabCart cart, Transform volume)
     {
-        // Include the opening above the basket so cargo can shrink as it enters.
-        float extension = CartOpeningHeight * 0.5f;
-        Vector3 center = volume.position + volume.up * extension;
-        Vector3 halfSize = volume.localScale * 0.5f;
-        halfSize.y += extension;
-        foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, volume.rotation))
+        // 以车口实际区域判定：任意碰撞体进入车口就开始缩小；不向上扩大，避免靠近车体触发。
+        foreach (var item in SceneItems.ObjectsInCartBox(cart, volume.position, volume.localScale * 0.5f, volume.rotation))
         {
             var target = item.gameObject;
             if (!desired.ContainsKey(target) && TryGetCargoPercent(item, out int percent))
