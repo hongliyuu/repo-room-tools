@@ -29,6 +29,7 @@ internal sealed class PlayersPage : VisualElement
     private readonly PlayerAbilities abilities;
     private readonly VisualElement personalSection;
     private readonly VisualElement flightSection;
+    private readonly VisualElement noStaggerRow;
     private readonly Toggle stamina;
     private readonly Toggle invincible;
     private readonly Toggle flight;
@@ -130,6 +131,16 @@ internal sealed class PlayersPage : VisualElement
             value => SetAbility(isStamina: true, value));
         invincible = AddCompactSwitch(personal, text["playerInvincible"], false,
             value => SetAbility(isStamina: false, value));
+        noStaggerRow = MakeActionRow();
+        personal.Add(noStaggerRow);
+        noStagger = AddCompactSwitch(noStaggerRow, text["playerNoStagger"], abilities.NoStaggerValue,
+            enabled =>
+            {
+                if (abilities.CanConfigure)
+                    abilities.SetNoStagger(enabled);
+                RefreshPersonalAbilities();
+            });
+        noStagger.tooltip = text["playerNoStaggerHint"];
         var flightControls = AddGroup("playerFlightToggle", out flightSection);
         flightControls.style.minHeight = ControlHeight + 4;
         flight = MakeSwitch(string.Empty, abilities.IsFlying, enabled =>
@@ -152,16 +163,6 @@ internal sealed class PlayersPage : VisualElement
         shortcut.Add(shortcutLabel);
         shortcut.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
         flightControls.Add(shortcut);
-        var noStaggerRow = MakeActionRow();
-        flightControls.Add(noStaggerRow);
-        noStagger = AddCompactSwitch(noStaggerRow, text["playerNoStagger"], abilities.NoStaggerValue,
-            enabled =>
-            {
-                if (abilities.CanConfigure)
-                    abilities.SetNoStagger(enabled);
-                RefreshPersonalAbilities();
-            });
-        noStagger.tooltip = text["playerNoStaggerHint"];
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
@@ -490,8 +491,9 @@ internal sealed class PlayersPage : VisualElement
         invincible.tooltip = AbilityHint("playerInvincible", abilities.InvincibleAssigned);
         SetSwitchValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
+        noStaggerRow.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
         SetSwitchValue(noStagger, abilities.NoStaggerValue);
-        SetControlEnabled(noStagger, abilities.CanConfigure);
+        SetControlEnabled(noStagger, local && abilities.CanConfigure);
 
         string AbilityHint(string key, bool assigned) =>
             text[local && assigned ? "playerAbilityHostAssigned" : values.HasValue ? key : "playerAbilityUnavailable"];

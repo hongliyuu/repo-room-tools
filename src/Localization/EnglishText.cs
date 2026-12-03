@@ -225,7 +225,7 @@ internal static class EnglishText
         ["playerFlightStopped"] = "Flight disabled.",
         ["playerFlightControls"] = "Movement follows your view. Hold Sprint to fly faster. Jump to rise and crouch to descend.",
         ["playerNoStagger"] = "No stagger",
-        ["playerNoStaggerHint"] = "Ignore hit freeze and knockdown stagger. Local only; requires RoomTools on this client.",
+        ["playerNoStaggerHint"] = "Ignore hit freeze, knockdown stagger, forced tumbling and knockdowns. Damage still applies. Local only.",
         ["playerInteractionGroup"] = "Interaction",
         ["playerAccessGroup"] = "Access",
         ["playerModerationGroup"] = "Moderation",

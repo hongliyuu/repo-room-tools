@@ -225,7 +225,7 @@ internal static class ChineseText
         ["playerFlightStopped"] = "飞行已关闭。",
         ["playerFlightControls"] = "移动方向跟随视角。按住冲刺键加速，跳跃键上升，蹲伏键下降。",
         ["playerNoStagger"] = "无僵直",
-        ["playerNoStaggerHint"] = "免疫受击冻结和倒地硬直；仅本机，安装 RoomTools 才生效。",
+        ["playerNoStaggerHint"] = "免疫受击冻结、倒地硬直、强制翻滚和击倒；仍会受到伤害。仅本机生效。",
         ["playerInteractionGroup"] = "互动",
         ["playerAccessGroup"] = "权限",
         ["playerModerationGroup"] = "房间管理",

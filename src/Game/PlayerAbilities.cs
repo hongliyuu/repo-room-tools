@@ -83,8 +83,14 @@ internal sealed class PlayerAbilities
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
         harmony.PatchAll(typeof(Tumble));
+        harmony.PatchAll(typeof(NoStaggerTumbleSet));
+        harmony.PatchAll(typeof(NoStaggerTumbleForce));
+        harmony.PatchAll(typeof(NoStaggerTumbleTorque));
+        harmony.PatchAll(typeof(NoStaggerGrab));
         harmony.PatchAll(typeof(NoStaggerHurtFreeze));
         harmony.PatchAll(typeof(NoStaggerTumbleStun));
+        harmony.PatchAll(typeof(NoStaggerTumbleOverride));
+        harmony.PatchAll(typeof(NoStaggerTumbleOverrideTime));
         sync.Install();
         instance = this;
     }
@@ -282,8 +288,49 @@ internal sealed class PlayerAbilities
     [HarmonyPatch(typeof(PlayerTumble), "TumbleRequest")]
     private static class Tumble
     {
-        private static bool Prefix(bool __0, PlayerAvatar ___playerAvatar) => !__0
-            || instance is not { } rules || !rules.flying || rules.flying.playerAvatarScript != ___playerAvatar;
+        private static bool Prefix(bool __0, bool __1, PlayerAvatar ___playerAvatar)
+        {
+            if (!__0 || instance is not { } rules || ___playerAvatar != PlayerAvatar.instance)
+                return true;
+            if (rules.flying && rules.flying.playerAvatarScript == ___playerAvatar)
+                return false;
+            // 玩家自己的主动翻滚保留；强制击倒/翻滚由无僵直拦截。
+            return rules.NoStagger.Value != true || __1;
+        }
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleSet))]
+    private static class NoStaggerTumbleSet
+    {
+        private static bool Prefix(bool __0, PlayerTumble __instance) => !__0
+            || instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleForce))]
+    private static class NoStaggerTumbleForce
+    {
+        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleTorque))]
+    private static class NoStaggerTumbleTorque
+    {
+        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PhysGrabObject), nameof(PhysGrabObject.GrabStarted))]
+    private static class NoStaggerGrab
+    {
+        private static bool Prefix(PhysGrabObject __instance)
+        {
+            if (instance?.NoStagger.Value != true)
+                return true;
+            var tumble = __instance.GetComponent<PlayerTumble>();
+            return !tumble || !tumble.playerAvatar || tumble.playerAvatar != PlayerAvatar.instance;
+        }
     }
 
     [HarmonyPatch(typeof(PlayerHealth), nameof(PlayerHealth.HurtFreezeOverride))]
@@ -297,6 +344,22 @@ internal sealed class PlayerAbilities
     private static class NoStaggerTumbleStun
     {
         private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleOverride))]
+    private static class NoStaggerTumbleOverride
+    {
+        private static bool Prefix(bool __0, PlayerTumble __instance) => !__0
+            || instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleOverrideTime))]
+    private static class NoStaggerTumbleOverrideTime
+    {
+        private static bool Prefix(float __0, PlayerTumble __instance) => __0 <= 0f
+            || instance?.NoStagger.Value != true
             || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
     }
 }
