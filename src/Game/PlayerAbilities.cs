@@ -60,6 +60,8 @@ internal sealed class PlayerAbilities
     internal static bool IsLocal(PlayerSummary selected) => RoomControls.CurrentRoom == null
         ? selected.ActorNumber == 0 : selected.ActorNumber == PhotonNetwork.LocalPlayer?.ActorNumber;
 
+    internal static bool StaggerImmune(PlayerAvatar avatar) => instance?.IsStaggerImmune(avatar) == true;
+
     internal (bool Stamina, bool Invincible)? Read(PlayerSummary selected) => IsLocal(selected)
         ? (HasUnlimitedStamina, HasInvincibility) : sync.Read(selected);
 

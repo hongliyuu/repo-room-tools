@@ -515,7 +515,8 @@ internal static class PlayerRoster
     internal static bool CanKnockdown(PlayerSummary selected) =>
         GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
         && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
-        && ResolveAvatar(selected) is { } avatar && GetLife(avatar) == PlayerLife.Alive
+        && ResolveAvatar(selected) is { } avatar && !PlayerAbilities.StaggerImmune(avatar)
+        && GetLife(avatar) == PlayerLife.Alive
         && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble;
 
     internal static bool TryKnockdown(PlayerSummary selected)
