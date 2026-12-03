@@ -11,7 +11,8 @@ namespace RoomTools.Features.Players;
 
 internal sealed class AppearancePage : VisualElement
 {
-    internal AppearancePage(UiText text, ThirdPersonCamera view, ShortcutCapture shortcutCapture)
+    internal AppearancePage(UiText text, ThirdPersonCamera view, OutOfBodyCamera outOfBody,
+        ShortcutCapture shortcutCapture)
     {
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -64,6 +65,61 @@ internal sealed class AppearancePage : VisualElement
         {
             SetSwitchValue(toggle, view.Enabled.Value);
             SetSliderReadout(slider, readout, view.Distance.Value, FormatDistance);
+        });
+
+        var outOfBodyCard = MakeCard();
+        outOfBodyCard.style.flexShrink = 0;
+        scroll.Add(outOfBodyCard);
+        outOfBodyCard.Add(MakeHeading(text["outOfBody"]));
+        var outOfBodyControls = MakeActionRow();
+        outOfBodyControls.style.justifyContent = Justify.SpaceBetween;
+        outOfBodyControls.style.minHeight = ControlHeight + 4;
+        outOfBodyCard.Add(outOfBodyControls);
+        var outOfBodyToggle = AddCompactSwitch(outOfBodyControls, text["outOfBodyEnable"],
+            outOfBody.Enabled.Value, enabled =>
+            {
+                if (outOfBody.Available)
+                    outOfBody.Enabled.Value = enabled;
+            });
+        outOfBodyToggle.tooltip = text[outOfBody.Available ? "outOfBodyHelp" : "outOfBodyUnavailable"];
+        var outOfBodyShortcutRow = MakeActionRow();
+        outOfBodyShortcutRow.style.flexWrap = Wrap.NoWrap;
+        outOfBodyShortcutRow.style.maxWidth = Length.Percent(100);
+        var outOfBodyShortcutCaption = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
+        outOfBodyShortcutCaption.style.marginRight = 8;
+        outOfBodyShortcutRow.Add(outOfBodyShortcutCaption);
+        var outOfBodyShortcut = shortcutCapture.CreateFixedField(text["outOfBodyShortcut"], outOfBody.Shortcut);
+        outOfBodyShortcutRow.Add(outOfBodyShortcut);
+        outOfBodyControls.Add(outOfBodyShortcutRow);
+        var outOfBodyVoiceRow = MakeActionRow();
+        outOfBodyVoiceRow.style.marginTop = 4;
+        outOfBodyCard.Add(outOfBodyVoiceRow);
+        var outOfBodyVoice = AddCompactSwitch(outOfBodyVoiceRow, text["outOfBodyVoice"],
+            outOfBody.VoiceFollow.Value, enabled =>
+            {
+                if (outOfBody.Available)
+                    outOfBody.VoiceFollow.Value = enabled;
+            });
+        outOfBodyVoice.tooltip = text["outOfBodyVoiceHint"];
+        var outOfBodyVoiceHint = MakeLabel(text["outOfBodyVoiceHint"], SmallText, Muted);
+        outOfBodyVoiceHint.style.whiteSpace = WhiteSpace.Normal;
+        outOfBodyCard.Add(outOfBodyVoiceHint);
+        var outOfBodyHint = MakeLabel(text["outOfBodyHelp"], SmallText, Muted);
+        outOfBodyHint.style.whiteSpace = WhiteSpace.Normal;
+        outOfBodyCard.Add(outOfBodyHint);
+        if (!outOfBody.Available)
+        {
+            var unavailable = MakeLabel(text["outOfBodyUnavailable"], SmallText, Muted);
+            unavailable.style.whiteSpace = WhiteSpace.Normal;
+            outOfBodyCard.Add(unavailable);
+        }
+        SetControlEnabled(outOfBodyToggle, outOfBody.Available);
+        SetControlEnabled(outOfBodyShortcut, outOfBody.Available);
+        SetControlEnabled(outOfBodyVoice, outOfBody.Available);
+        RegisterCallback<AttachToPanelEvent>(_ =>
+        {
+            SetSwitchValue(outOfBodyToggle, outOfBody.Enabled.Value);
+            SetSwitchValue(outOfBodyVoice, outOfBody.VoiceFollow.Value);
         });
     }
 }

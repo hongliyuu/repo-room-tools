@@ -24,6 +24,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private RoomToolsMenu? menu;
     private PlayerAbilities playerAbilities = null!;
     private ThirdPersonCamera thirdPerson = null!;
+    private OutOfBodyCamera outOfBody = null!;
     private PlayerBans playerBans = null!;
     private PlayerActions playerActions = null!;
     private RoomAdmins roomAdmins = null!;
@@ -88,7 +89,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddEnemies(enemySpawnMultiplier);
         menu.AddItems(itemProtection, orbRules, battery, station);
         menu.AddVehicles(vehicleRules, vehicleCargoRules, battery, cartCargoScaling);
-        menu.AddAppearance(thirdPerson);
+        menu.AddAppearance(thirdPerson, outOfBody);
         menu.AddLabels();
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
         menu.AddCarry();
@@ -165,6 +166,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         lifetime.Install("microphone", microphone.Install, microphone.Dispose);
         thirdPerson = new ThirdPersonCamera(config);
         lifetime.Install("thirdperson", thirdPerson.Install, thirdPerson.Uninstall);
+        outOfBody = new OutOfBodyCamera(config);
+        lifetime.Install("outofbody", outOfBody.Install, outOfBody.Uninstall);
 
         return voiceSetting;
     }
@@ -296,6 +299,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             activeRoom = room;
             EnemyControls.ResetFreezes();
             thirdPerson.Reset();
+            outOfBody.Reset();
             playerActions.Reset();
             checkpoints.Reset();
             menu.OnRoomChanged(room);
@@ -339,6 +343,9 @@ internal sealed class RoomToolsRuntime : IDisposable
         if (acceptsGameplayInput && thirdPerson.Available && ShortcutPressed(thirdPerson.Shortcut.Value)
             && PlayerRoster.GetLife(SemiFunc.PlayerAvatarLocal()) == PlayerLife.Alive)
             thirdPerson.Enabled.Value = !thirdPerson.Enabled.Value;
+        if (acceptsGameplayInput && outOfBody.Available && ShortcutPressed(outOfBody.Shortcut.Value))
+            outOfBody.Toggle();
+        outOfBody.Refresh(acceptsGameplayInput);
         bool scanPressed = acceptsGameplayInput && labelSettings.Scan.Enabled.Value
             && ShortcutPressed(labelSettings.ScanShortcut.Value);
         enemyHealthSync.Refresh(menu.IsEnemyListVisible || gameplay &&
@@ -371,6 +378,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
         thirdPerson.Reset();
+        outOfBody.Reset();
         cartCargoScaling.Reset();
         playerActions.Reset();
         checkpoints.Reset();

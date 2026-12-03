@@ -160,8 +160,8 @@ internal sealed class RoomToolsMenu : IDisposable
                 (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
         });
 
-    internal void AddAppearance(ThirdPersonCamera camera) =>
-        AddPage<AppearancePage>("appearancePage", "shirt", (text, _) => new AppearancePage(text, camera, shortcutCapture));
+    internal void AddAppearance(ThirdPersonCamera camera, OutOfBodyCamera outOfBody) =>
+        AddPage<AppearancePage>("appearancePage", "shirt", (text, _) => new AppearancePage(text, camera, outOfBody, shortcutCapture));
 
     internal void AddLabels() => AddPage<PageTabs>("labelsPage", "eye", (text, previous) =>
     {
