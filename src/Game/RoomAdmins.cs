@@ -29,6 +29,7 @@ internal sealed class RoomAdmins : IDisposable
     private readonly Func<Player, int, Action, bool> execute;
     private readonly System.Action<bool> reply;
     private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
+    private readonly HashSet<int> inheritedRoles = new();
     private readonly Dictionary<int, float> nextRequest = new();
     private readonly LoadBalancingClient client;
     private Room? room;
@@ -73,6 +74,14 @@ internal sealed class RoomAdmins : IDisposable
     internal bool IsAdmin(int actor) => actor > 0 && Array.IndexOf(roles, actor) >= 0;
     internal bool CanGrant(PlayerSummary target) => ResolveTarget(target) != null;
     internal bool HasGrant(PlayerSummary target) => target.AccountId is { } id && grants.ContainsKey(id);
+
+    // 房主交接时把旧房主当前房间内的管理员角色带入本局，但不写入新房主的管理员名单。
+    internal void AdoptRoles()
+    {
+        foreach (int actor in roles)
+            inheritedRoles.Add(actor);
+        Revision++;
+    }
     internal bool CanRequest => room != null && room == RoomControls.CurrentRoom && host == room.MasterClientId
         && room != RoomControls.HostRoom && PhotonNetwork.LocalPlayer is { } local && IsAdmin(local.ActorNumber);
 
@@ -156,7 +165,8 @@ internal sealed class RoomAdmins : IDisposable
         {
             foreach (int actor in nextRequest.Keys.Where(actor => room.GetPlayer(actor, false) == null).ToArray())
                 nextRequest.Remove(actor);
-            var current = room.Players.Values.Where(IsGrantedPlayer).Select(player => player.ActorNumber).OrderBy(id => id).ToArray();
+            var current = room.Players.Values.Where(player => IsGrantedPlayer(player) || inheritedRoles.Contains(player.ActorNumber))
+                .Select(player => player.ActorNumber).OrderBy(id => id).ToArray();
             if (!current.SequenceEqual(roles))
             {
                 roles = current;
@@ -180,6 +190,15 @@ internal sealed class RoomAdmins : IDisposable
         int master = current?.MasterClientId ?? 0;
         if (room == current && host == master)
             return;
+        if (room != current)
+            inheritedRoles.Clear();
+        else if (current != null && master > 0 && PhotonNetwork.LocalPlayer is { } local
+            && local.ActorNumber == master && master != host)
+        {
+            // 本地成为新房主时保留从旧房主收到的管理员角色，Refresh 会把这些角色并入当前名单。
+            foreach (int actor in roles)
+                inheritedRoles.Add(actor);
+        }
         room = current;
         host = master;
         roles = Array.Empty<int>();
@@ -240,7 +259,8 @@ internal sealed class RoomAdmins : IDisposable
             return;
         nextRequest[data.Sender] = now + 0.3f;
         if (!IsGrantedPlayer(sender) || room.GetPlayer(target, false) is not { IsInactive: false } recipient
-            || !AllowsTarget((Action)action, sender == recipient, recipient.IsMasterClient || IsGrantedPlayer(recipient)))
+            || !AllowsTarget((Action)action, sender == recipient, recipient.IsMasterClient || IsGrantedPlayer(recipient)
+                || IsAdmin(recipient.ActorNumber)))
         {
             SendTo(data.Sender, Reply, request, false);
             return;

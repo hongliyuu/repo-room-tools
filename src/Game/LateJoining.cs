@@ -379,6 +379,18 @@ internal sealed class LateJoining
         && FindArrival(closingScene!, avatar.photonView.Owner) is { GameplayConfirmed: false } arrival
         && arrival.Avatar == avatar;
 
+    // 新主人接管后旧房主的场景缓存不可用，先关闭旧入口并重新准备缓存，准备完成后再由 RefreshAccess 开放。
+    internal void OnHostTakeover()
+    {
+        RefreshRoom();
+        if (room == null)
+            return;
+        if (room.IsOpen && PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient)
+            PhotonNetwork.SetRoomOpen(false);
+        PrepareSceneCache();
+        RefreshAccess(Time.unscaledTime, true);
+    }
+
     internal void PrepareSceneCache()
     {
         RefreshRoom();

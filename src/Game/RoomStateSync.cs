@@ -19,9 +19,15 @@ internal sealed class RoomStateSync : IDisposable
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
         "Items", "ChargingStation", "Vehicles", "CartShrink",
     };
+    private static readonly HashSet<string> MigrationSections = new(StringComparer.Ordinal)
+    {
+        "LateJoining", "Revival", "Round",
+    };
     internal static RoomStateSync? Instance { get; private set; }
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
     private readonly TeamUpgrades upgrades;
+    private readonly LateJoining lateJoining;
+    private readonly RoomAdmins admins;
     private readonly LoadingStatus loading;
     private readonly Dictionary<string, ConfigEntryBase> settings = new(StringComparer.Ordinal);
     private readonly Dictionary<int, float> nextReply = new();
@@ -37,12 +43,18 @@ internal sealed class RoomStateSync : IDisposable
     private float progressExpires;
     private int[]? upgradeRules;
     private Dictionary<string, object>? hostSettings;
+    private Dictionary<string, object>? lastHostSettings;
+    private int[]? lastUpgradeRules;
+    private int lastHostActor;
     private bool carryRulesRegistered;
     private Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? progress;
 
-    internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config)
+    internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config, RoomAdmins admins,
+        LateJoining lateJoining)
     {
         this.upgrades = upgrades;
+        this.lateJoining = lateJoining;
+        this.admins = admins;
         this.loading = loading;
         foreach (var entry in config)
             if (SharedSections.Contains(entry.Key.Section) && IsSharedValueType(entry.Value.SettingType))
@@ -161,6 +173,9 @@ internal sealed class RoomStateSync : IDisposable
         request = 0;
         hostSettings = ValidateSettings(values);
         upgradeRules = ValidRules(receivedRules) ? receivedRules : null;
+        lastHostSettings = hostSettings;
+        lastUpgradeRules = upgradeRules;
+        lastHostActor = host;
         rulesExpire = now + 4.5f;
         progress = view != 0 ? ReadProgress(room, receivedRows) : null;
         progressExpires = now + 2.5f;
@@ -250,6 +265,20 @@ internal sealed class RoomStateSync : IDisposable
         int currentHost = current?.MasterClientId ?? 0;
         if (room != current || host != currentHost)
         {
+            bool sameRoom = room != null && room == current;
+            bool localMaster = PhotonNetwork.InRoom && PhotonNetwork.LocalPlayer is { } local
+                && local.ActorNumber == currentHost;
+            if (sameRoom && localMaster && host != currentHost && lastHostActor == host
+                && lastHostSettings != null)
+                AdoptHostState();
+
+            if (!sameRoom)
+            {
+                lastHostSettings = null;
+                lastUpgradeRules = null;
+                lastHostActor = 0;
+            }
+
             room = current;
             host = currentHost;
             upgradeRules = null;
@@ -270,6 +299,32 @@ internal sealed class RoomStateSync : IDisposable
             request = 0;
             nextRequest = 0;
         }
+    }
+
+    // 旧房主离开后，新房主只接管会影响本局继续运行的关键配置；其余配置保留新房主自己的值。
+    private void AdoptHostState()
+    {
+        if (lastHostSettings != null)
+        {
+            foreach (var (key, entry) in settings)
+            {
+                if (!MigrationSections.Contains(entry.Definition.Section)
+                    || !lastHostSettings.TryGetValue(key, out var value) || value == null)
+                    continue;
+                try
+                {
+                    entry.BoxedValue = value;
+                }
+                catch (Exception)
+                {
+                    // 旧房主的配置值类型或范围与当前版本不兼容时跳过，保留本地值。
+                }
+            }
+        }
+        if (lastUpgradeRules != null)
+            upgrades.AdoptHostRules(lastUpgradeRules);
+        admins.AdoptRoles();
+        lateJoining.OnHostTakeover();
     }
 
     private static bool Send(int actor, object[] message) => PhotonNetwork.RaiseEvent(EventCode, message,
