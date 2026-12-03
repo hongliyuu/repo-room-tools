@@ -447,11 +447,14 @@ internal sealed class PlayersPage : VisualElement
             && (canManage || admins.CanAct(rescueTarget, RescueAction(rescueTarget))));
         foreach (var (action, button) in moveButtons)
             SetControlEnabled(button, canManage && selection is { } targetPlayer && PlayerRoster.CanMove(targetPlayer, action));
-        SetControlEnabled(kill, canManage && selection is { } killTarget && PlayerRoster.CanKillPlayer(killTarget));
+        SetControlEnabled(kill, selection is { } killTarget
+            && ((canManage && PlayerRoster.CanKillPlayer(killTarget)) || admins.CanAct(killTarget, RoomAdmins.Action.Kill)));
         bool down = selection is { } downTarget && PlayerRoster.IsDown(downTarget);
         knockdown.text = text[down ? "playerStandUp" : "playerKnockdown"];
-        SetControlEnabled(knockdown, canManage && selection is { } controlTarget
-            && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)));
+        var knockdownAction = down ? RoomAdmins.Action.StandUp : RoomAdmins.Action.Knockdown;
+        SetControlEnabled(knockdown, selection is { } controlTarget
+            && ((canManage && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)))
+                || admins.CanAct(controlTarget, knockdownAction)));
         SetControlEnabled(kick, canKick);
         bool canBan = selection is { } banTarget && bans.CanBan(banTarget);
         SetControlEnabled(banRoom, canBan);
@@ -510,20 +513,37 @@ internal sealed class PlayersPage : VisualElement
 
     private void AskKill()
     {
-        if (selection is not { } player || !PlayerRoster.CanKillPlayer(player))
+        if (selection is not { } player)
+            return;
+        bool host = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
+        if (host ? !PlayerRoster.CanKillPlayer(player) : !admins.CanAct(player, RoomAdmins.Action.Kill))
             return;
         ConfirmationOverlay.Show(kill, text["playerConfirmKill"],
             () => KillSelected(player), text.Format("playerKillPrompt", DisplayName(player)));
     }
 
-    private void KillSelected(PlayerSummary player) =>
+    private void KillSelected(PlayerSummary player)
+    {
+        if (admins.CanRequest)
+        {
+            NotifyResult(admins.Send(player, RoomAdmins.Action.Kill), "adminRequestSent");
+            return;
+        }
         NotifyResult(playerActions.Kill(player) ? "playerKilled" : "playerActionUnavailable", "playerKilled");
+    }
 
     private void ToggleKnockdown()
     {
         if (selection is not { } player)
             return;
         bool down = PlayerRoster.IsDown(player);
+        var action = down ? RoomAdmins.Action.StandUp : RoomAdmins.Action.Knockdown;
+        if (admins.CanRequest)
+        {
+            NotifyResult(admins.Send(player, action), "adminRequestSent");
+            RefreshActions();
+            return;
+        }
         bool changed = down ? playerActions.StandUp(player) : playerActions.Knockdown(player);
         NotifyResult(changed ? down ? "playerStoodUp" : "playerKnockedDown" : "playerActionUnavailable",
             down ? "playerStoodUp" : "playerKnockedDown");

@@ -168,6 +168,9 @@ internal sealed class PlayerActions
             RoomAdmins.Action.Heal => Heal(target, operatorName),
             RoomAdmins.Action.Revive => RevivePlayer(target, automatic: false, operatorName) == ReviveResult.Revived,
             RoomAdmins.Action.Kick => Kick(target, operatorName),
+            RoomAdmins.Action.Kill => Kill(target, operatorName),
+            RoomAdmins.Action.Knockdown => Knockdown(target, operatorName),
+            RoomAdmins.Action.StandUp => StandUp(target, operatorName),
             _ => false
         };
     }
