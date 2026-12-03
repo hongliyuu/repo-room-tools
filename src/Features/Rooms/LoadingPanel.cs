@@ -123,9 +123,7 @@ internal sealed class LoadingPanel : VisualElement
     internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
     {
         bool loadingNow = loading.CanShow;
-        // 只要房主还有未结束的加入进度，就保留面板，不按阶段或等待时长过滤。
-        bool waitingForLateJoin = lateJoining.Progress.Count > 0;
-        if (!loadingNow && !expanded && !waitingForLateJoin)
+        if (!loadingNow && !expanded)
         {
             Hide();
             return;
