@@ -81,9 +81,9 @@ internal sealed class RoomToolsMenu : IDisposable
         toggleShortcut = config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
             "Keyboard shortcut to open or close RoomTools.");
         rosterShortcut = config.Bind("Input", "RoomRoster", new KeyboardShortcut(KeyCode.LeftAlt),
-            "Hold to show the room roster during gameplay.");
+            "Hold to show the loading and room player panel during gameplay.");
         rosterShortcutEnabled = config.Bind("Input", "RoomRosterEnabled", true,
-            "Allow the shortcut to show the room roster during gameplay.");
+            "Allow the shortcut to show the loading and room player panel during gameplay.");
         languagePreference = config.Bind("Interface", "Language", UiLanguage.Auto, new ConfigDescription(
             "RoomTools display language.", new AcceptableValueList<string>(UiLanguage.PreferenceIds)));
         themePreference = config.Bind("Interface", "Theme", UiTheme.Default.Key, new ConfigDescription(

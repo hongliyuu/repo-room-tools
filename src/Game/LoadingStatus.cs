@@ -27,9 +27,12 @@ internal sealed class LoadingStatus
     {
         internal Player Player { get; }
         internal float Started { get; }
+        internal float StageStarted;
         internal Stage Phase;
         internal string StageKey => StageKeys[(int)Phase];
         internal int Seconds;
+        internal bool AvatarFound;
+        internal bool AnimationDone;
         internal bool Ready => Phase is Stage.Ready or Stage.LocalReady;
         internal bool ReportedDelay;
         internal string KickStatus = "";
@@ -37,7 +40,7 @@ internal sealed class LoadingStatus
         internal Entry(Player player, float started)
         {
             Player = player;
-            Started = started;
+            Started = StageStarted = started;
         }
     }
 
@@ -128,14 +131,22 @@ internal sealed class LoadingStatus
                 continue;
             if (!players.TryGetValue(player.ActorNumber, out var entry) || !ReferenceEquals(entry.Player, player))
                 players[player.ActorNumber] = entry = new Entry(player, now);
-            entry.Phase = introReady != null ? (introReady.Contains(player.ActorNumber) ? Stage.Ready : Stage.Intro)
+            var avatar = SemiFunc.PlayerAvatarGetFromPhotonPlayer(player);
+            entry.AvatarFound = avatar;
+            entry.AnimationDone = avatar && LateJoinIntro.OwnAnimationCompleted(avatar);
+            var phase = introReady != null ? (introReady.Contains(player.ActorNumber) ? Stage.Ready : Stage.Intro)
                 : spawn?.Contains(player) == true ? Stage.Ready
                 : player.IsLocal && localSpawned ? Stage.LocalReady
                 : enemies?.Contains(player) == true ? Stage.Enemies
                 : modules?.Contains(player) == true ? Stage.Rooms
                 : avatars?.Contains(player) == true ? Stage.Avatar
                 : Stage.Pending;
-            entry.Seconds = Mathf.FloorToInt(now - entry.Started);
+            if (entry.Phase != phase)
+            {
+                entry.Phase = phase;
+                entry.StageStarted = now;
+            }
+            entry.Seconds = Mathf.FloorToInt(now - entry.StageStarted);
             Roster.Add(entry);
             if (entry.Ready)
             {

@@ -334,6 +334,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             menu.Refresh(room);
         }
 
+        LateJoinWorldState.Tick();
         cartCargoScaling.Refresh();
         manualExtraction.Refresh();
 

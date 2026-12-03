@@ -253,10 +253,16 @@ internal sealed class LoadingPanel : VisualElement
         bool delayed = !unconfirmedGameplay && seconds >= LoadingStatus.DelayedAfterSeconds
             && (entry == null || RoomControls.HostRoom != null || loading.HasHostProgress);
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
-        row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
-        row.Stage.tooltip = row.Stage.text;
-        row.Stage.style.color = unconfirmed ? Danger : waiting ? Muted : Positive;
-        row.Stage.style.backgroundColor = unconfirmed ? DangerBackground : waiting ? WindowBackground : AccentBackground;
+        bool avatarStuck = entry != null && (!entry.AvatarFound || !entry.AnimationDone);
+        string stageText = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
+        if (entry != null && displayedLoading)
+            stageText += " / " + text[!entry.AvatarFound ? "loadAvatarMissing"
+                : !entry.AnimationDone ? "loadAvatarLoading" : "loadAvatarDone"];
+        row.Stage.text = stageText;
+        row.Stage.tooltip = stageText;
+        row.Stage.style.color = unconfirmed || (avatarStuck && delayed) ? Danger : waiting ? Muted : Positive;
+        row.Stage.style.backgroundColor = unconfirmed || (avatarStuck && delayed) ? DangerBackground
+            : waiting ? WindowBackground : AccentBackground;
         row.Time.text = seconds is int elapsed ? text.Format(delayed ? "loadWaitLong" : "loadWaitTime", elapsed) : "";
         row.Time.style.color = delayed ? Danger : Muted;
         row.Time.style.display = waiting ? DisplayStyle.Flex : DisplayStyle.None;

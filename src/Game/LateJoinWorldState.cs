@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
@@ -10,109 +11,208 @@ namespace RoomTools.Game;
 
 internal static class LateJoinWorldState
 {
+    private const int ActionsPerFrame = 8;
+    private const int PosesPerBatch = 40;
     private static readonly FieldInfo? BoxHealth = AccessTools.Field(typeof(CosmeticWorldObject), "healthAmountTarget");
     private static readonly FieldInfo? BoxExploding = AccessTools.Field(typeof(CosmeticWorldObject), "exploding");
     private static readonly FieldInfo? HingeBroken = AccessTools.Field(typeof(PhysGrabHinge), "broken");
     private static readonly FieldInfo? HingeDestroyed = AccessTools.Field(typeof(PhysGrabHinge), "dead");
     private static readonly FieldInfo? ShopDoorState = AccessTools.Field(typeof(ShopKeycardDoor), "currentState");
     private static readonly MethodInfo? BatteryBars = AccessTools.Method(typeof(ItemBattery), "BatteryBarsGet");
+    private static readonly Queue<Job> Jobs = new();
 
-    // 客机确认地图后补发当前对象的可交互状态。原版联网创建和销毁事件维护对象身份。
+    private sealed class Job
+    {
+        internal readonly Player Player;
+        internal readonly Scene Scene;
+        internal readonly Queue<Action> Actions = new();
+
+        internal Job(Player player, Scene scene)
+        {
+            Player = player;
+            Scene = scene;
+        }
+    }
+
+    // 客机确认地图后补发当前对象的可交互状态。对象多时分帧发送，避免一次卡住房主。
     internal static void Sync(LevelGenerator generator, Player player)
     {
         var room = RoomControls.HostRoom;
         if (room == null || !generator || generator != LevelGenerator.Instance || player.IsLocal || player.IsInactive
             || !ReferenceEquals(room.GetPlayer(player.ActorNumber, false), player))
             return;
+        foreach (var existing in Jobs)
+            if (ReferenceEquals(existing.Player, player))
+                return;
 
-        var scene = generator.gameObject.scene;
-        SyncBoxes(scene, player);
-        SyncBatteries(scene, player);
-        SyncCartContents(scene, player);
-        SyncPoses(scene, player);
-        SyncDoors(scene, player);
+        var job = new Job(player, generator.gameObject.scene);
+        job.Actions.Enqueue(() => QueueBoxes(job));
+        job.Actions.Enqueue(() => QueueBatteries(job));
+        job.Actions.Enqueue(() => QueueCartContents(job));
+        job.Actions.Enqueue(() => QueuePoses(job));
+        job.Actions.Enqueue(() => QueueDoors(job));
+        Jobs.Enqueue(job);
     }
 
-    // 场景物件的位置和旋转不随对象创建自动补发；统一发送当前姿态，覆盖装备、贵重物、推车和门。
-    private static void SyncPoses(Scene scene, Player player)
+    internal static void Tick()
     {
+        for (int count = 0; count < ActionsPerFrame && Jobs.Count > 0; count++)
+        {
+            var job = Jobs.Peek();
+            if (!Valid(job) || job.Actions.Count == 0)
+            {
+                Jobs.Dequeue();
+                continue;
+            }
+
+            var action = job.Actions.Dequeue();
+            try
+            {
+                action();
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"Late join world sync failed: {error}");
+                Jobs.Dequeue();
+            }
+        }
+    }
+
+    private static bool Valid(Job job) =>
+        job.Player != null && !job.Player.IsInactive && job.Scene.IsValid() && job.Scene.isLoaded
+        && RoomControls.HostRoom?.GetPlayer(job.Player.ActorNumber, false) is { } player
+        && ReferenceEquals(player, job.Player);
+
+    // 场景物件的当前位置和姿态不随对象创建立即补发；统一发送当前姿态，覆盖装备、贵重物、推车和门。
+    private static void QueuePoses(Job job)
+    {
+        if (!Valid(job))
+            return;
+
         var poses = new List<object>();
-        foreach (var obj in Object.FindObjectsByType<PhysGrabObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (var obj in UnityEngine.Object.FindObjectsByType<PhysGrabObject>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
         {
             if (!obj || obj.dead || !obj.rb || obj.rb.isKinematic
                 || obj.GetComponent<PlayerTumble>() || obj.GetComponent<EnemyRigidbody>())
                 continue;
-            if (!TrySceneView(obj, scene, out var view))
+            if (!TrySceneView(obj, job.Scene, out var view))
                 continue;
             poses.Add(view.ViewID);
             poses.Add(obj.rb.position);
             poses.Add(obj.rb.rotation);
         }
-        if (poses.Count > 0)
-            RoomStateSync.SendLateJoinPoses(player, poses.ToArray());
-    }
 
-    // 枪械使用同一电量组件记录弹量。通过原版读数消息同步，不播放充放电声音。
-    private static void SyncBatteries(Scene scene, Player player)
-    {
-        foreach (var battery in Object.FindObjectsByType<ItemBattery>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        for (int index = 0; index < poses.Count; index += PosesPerBatch * 3)
         {
-            if (!TrySceneView(battery, scene, out var view) || !float.IsFinite(battery.batteryLife)
-                || BatteryBars?.Invoke(battery, null) is not int bars)
-                continue;
-
-            view.RPC("BatteryFullPercentChangeRPC", player, bars, false, battery.batteryLife, false);
-            if (battery.batteryActive)
-                view.RPC("BatteryToggleRPC", player, true);
+            int length = Mathf.Min(PosesPerBatch * 3, poses.Count - index);
+            var batch = poses.GetRange(index, length).ToArray();
+            job.Actions.Enqueue(() =>
+            {
+                if (Valid(job))
+                    RoomStateSync.SendLateJoinPoses(job.Player, batch);
+            });
         }
     }
 
-    // 交货小箱沿用原版房间对象的创建记录。同步现有箱子，保留其位置和原版外观状态。
-    private static void SyncBoxes(Scene scene, Player player)
+    // 箱子的碰撞和电量由同一组 RPC 补发；逐箱排队，避免一帧内集中发送。
+    private static void QueueBoxes(Job job)
     {
-        foreach (var box in Object.FindObjectsByType<CosmeticWorldObject>(FindObjectsSortMode.None))
+        if (!Valid(job))
+            return;
+        foreach (var box in UnityEngine.Object.FindObjectsByType<CosmeticWorldObject>(FindObjectsSortMode.None))
         {
-            if (!TrySceneView(box, scene, out var view) || !box.TryGetComponent<PhysGrabObject>(out var item) || item.dead)
+            if (!TrySceneView(box, job.Scene, out var view) || !box.TryGetComponent<PhysGrabObject>(out var item)
+                || item.dead)
                 continue;
 
-            if (item.rb)
-                view.RPC("SetPositionRPC", player, item.rb.position, item.rb.rotation);
-            if (BoxHealth?.GetValue(box) is float health)
-                view.RPC("HealthUpdateRPC", player, health);
-            if (BoxExploding?.GetValue(box) is true)
-                view.RPC("ExplodingSetRPC", player, true);
+            job.Actions.Enqueue(() =>
+            {
+                if (!Valid(job) || !box || !view)
+                    return;
+                if (item.rb)
+                    view.RPC("SetPositionRPC", job.Player, item.rb.position, item.rb.rotation);
+                if (BoxHealth?.GetValue(box) is float health)
+                    view.RPC("HealthUpdateRPC", job.Player, health);
+                if (BoxExploding?.GetValue(box) is true)
+                    view.RPC("ExplodingSetRPC", job.Player, true);
+            });
+        }
+    }
+
+    // 枪械使用同一电量组件记录弹量。通过原版读数补发，不播放充放电声音。
+    private static void QueueBatteries(Job job)
+    {
+        if (!Valid(job))
+            return;
+        foreach (var battery in UnityEngine.Object.FindObjectsByType<ItemBattery>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+        {
+            if (!TrySceneView(battery, job.Scene, out var view) || !float.IsFinite(battery.batteryLife)
+                || BatteryBars?.Invoke(battery, null) is not int bars)
+                continue;
+
+            job.Actions.Enqueue(() =>
+            {
+                if (!Valid(job) || !battery || !view)
+                    return;
+                view.RPC("BatteryFullPercentChangeRPC", job.Player, bars, false, battery.batteryLife, false);
+                if (battery.batteryActive)
+                    view.RPC("BatteryToggleRPC", job.Player, true);
+            });
         }
     }
 
     // 推车的原版状态只在变动时广播。后来者需要收到当前已装车的标记。
-    private static void SyncCartContents(Scene scene, Player player)
+    private static void QueueCartContents(Job job)
     {
-        foreach (var item in Object.FindObjectsByType<PhysGrabObjectImpactDetector>(FindObjectsSortMode.None))
-            if (item.inCart && TrySceneView(item, scene, out var view))
-                view.RPC("InCartRPC", player, true);
+        if (!Valid(job))
+            return;
+        foreach (var item in UnityEngine.Object.FindObjectsByType<PhysGrabObjectImpactDetector>(
+                     FindObjectsSortMode.None))
+            if (item.inCart && TrySceneView(item, job.Scene, out var view))
+            {
+                job.Actions.Enqueue(() =>
+                {
+                    if (Valid(job) && item && view)
+                        view.RPC("InCartRPC", job.Player, true);
+                });
+            }
     }
 
     // 原版移除联网对象后会清理创建缓存。仍存在的铰链与商店门单独恢复碰撞状态。
-    private static void SyncDoors(Scene scene, Player player)
+    private static void QueueDoors(Job job)
     {
-        foreach (var hinge in Object.FindObjectsByType<PhysGrabHinge>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        if (!Valid(job))
+            return;
+        foreach (var hinge in UnityEngine.Object.FindObjectsByType<PhysGrabHinge>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
         {
-            if (!TrySceneView(hinge, scene, out var view))
+            if (!TrySceneView(hinge, job.Scene, out var view))
                 continue;
 
-            if (HingeBroken?.GetValue(hinge) is true)
-                view.RPC("HingeBreakRPC", player);
-            if (HingeDestroyed?.GetValue(hinge) is true)
-                view.RPC("DestroyHingeRPC", player);
+            job.Actions.Enqueue(() =>
+            {
+                if (!Valid(job) || !hinge || !view)
+                    return;
+                if (HingeBroken?.GetValue(hinge) is true)
+                    view.RPC("HingeBreakRPC", job.Player);
+                if (HingeDestroyed?.GetValue(hinge) is true)
+                    view.RPC("DestroyHingeRPC", job.Player);
+            });
         }
 
         var door = ShopKeycardDoor.instance;
-        if (door && TrySceneView(door, scene, out var doorView)
+        if (door && TrySceneView(door, job.Scene, out var doorView)
             && ShopDoorState?.GetValue(door) is System.Enum state)
-            doorView.RPC("StateSetRPC", player, System.Convert.ToInt32(state));
+            job.Actions.Enqueue(() =>
+            {
+                if (Valid(job) && door && doorView)
+                    doorView.RPC("StateSetRPC", job.Player, Convert.ToInt32(state));
+            });
     }
 
-    // 场景缓存的默认姿态与房主当前状态不一致时，客户端按视图 ID 补回位置和旋转。
+    // 场景缓存里保存的默认姿态与房主当前状态不一致时，客机按视图 ID 补回位置和旋转。
     internal static void ReceivePoses(object[] poses)
     {
         if (poses.Length % 3 != 0)
