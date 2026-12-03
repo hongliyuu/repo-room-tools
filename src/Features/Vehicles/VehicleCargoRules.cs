@@ -242,10 +242,12 @@ internal sealed class VehicleCargoRules
             {
                 var item = ___validObjectsInBox[index];
                 bool held = item && SceneItems.IsHeld(item);
-                bool inCart = item && !held && SceneItems.IsInCart(item);
+                // inCart 是碰撞后保持 0.1 秒的瞬时标记；用实际车厢包含关系避免同一物品在两次扫描间反复放行。
+                bool cartBlocked = item && !held && !rules.AbsorbCartItems.Value
+                    && SceneItems.IsInPhysicalCart(item);
                 if (!item || item.dead
                     || (held && !rules.AbsorbHeldItems.Value)
-                    || (inCart && !rules.AbsorbCartItems.Value)
+                    || cartBlocked
                     || !item.TryGetComponent<ValuableObject>(out var valuable)
                     || CommittedToExtraction(valuable))
                     continue;
