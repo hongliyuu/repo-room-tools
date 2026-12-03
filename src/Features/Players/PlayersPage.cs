@@ -471,7 +471,8 @@ internal sealed class PlayersPage : VisualElement
         banRoom.tooltip = banPermanent.tooltip = canManage && canKick && !canBan ? text["banIdentityUnavailable"] : string.Empty;
         admin.text = selection is { } candidate && canManage && admins.HasGrant(candidate) ? text["adminRevoke"] : text["adminGrant"];
         SetControlEnabled(admin, selection is { } grant && admins.CanGrant(grant));
-        admin.tooltip = text["adminScope"];
+        admin.tooltip = selection is { } grantHint && PlayerAbilities.RoomToolsInstalled(grantHint) != true
+            ? text["adminNeedsMod"] : text["adminScope"];
         SetControlEnabled(copyOutfit, canCopy);
         SetControlEnabled(mute, selection is { } speaker && PlayerMute.CanToggle(speaker));
         mute.text = selection is { } muted && PlayerMute.IsMuted(muted) ? text["playerUnmute"] : text["playerMute"];

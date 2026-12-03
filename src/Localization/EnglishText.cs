@@ -367,6 +367,7 @@ internal static class EnglishText
         ["adminRevoke"] = "Revoke admin",
         ["adminRole"] = "Admin",
         ["adminScope"] = "Admins with RoomTools can heal, revive and kick eligible players.",
+        ["adminNeedsMod"] = "The target does not have RoomTools and cannot be made an admin.",
         ["adminSaved"] = "Saved administrators",
         ["adminEmpty"] = "No matching administrators.",
         ["adminConfirmRevoke"] = "Confirm revocation",

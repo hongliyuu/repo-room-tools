@@ -84,7 +84,8 @@ internal sealed class RoomAdmins : IDisposable
     internal bool CanEditSaved => RoomControls.CurrentRoom == null || RoomControls.HostRoom != null;
     internal IEnumerable<KeyValuePair<string, string>> Saved => grants;
     internal bool IsAdmin(int actor) => actor > 0 && Array.IndexOf(roles, actor) >= 0;
-    internal bool CanGrant(PlayerSummary target) => ResolveTarget(target) != null;
+    internal bool CanGrant(PlayerSummary target) => ResolveTarget(target) != null
+        && PlayerAbilities.RoomToolsInstalled(target) == true;
     internal bool HasGrant(PlayerSummary target) => target.AccountId is { } id && grants.ContainsKey(id);
 
     // 房主交接时把旧房主当前房间内的管理员角色带入本局，但不写入新房主的管理员名单。
@@ -100,7 +101,7 @@ internal sealed class RoomAdmins : IDisposable
 
     internal string Toggle(PlayerSummary target)
     {
-        if (ResolveTarget(target) is not { } player || PlayerBans.Account(player) is not { } id)
+        if (!CanGrant(target) || ResolveTarget(target) is not { } player || PlayerBans.Account(player) is not { } id)
             return "playerActionUnavailable";
         return Set(id, player.NickName ?? string.Empty, !grants.ContainsKey(id));
     }

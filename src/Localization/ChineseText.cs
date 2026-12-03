@@ -367,6 +367,7 @@ internal static class ChineseText
         ["adminRevoke"] = "撤销管理员",
         ["adminRole"] = "管理员",
         ["adminScope"] = "安装 RoomTools 的管理员可治疗、复活和踢出符合条件的玩家。",
+        ["adminNeedsMod"] = "目标玩家未安装 RoomTools，无法设为管理员。",
         ["adminSaved"] = "已保存的管理员",
         ["adminEmpty"] = "没有符合条件的管理员。",
         ["adminConfirmRevoke"] = "确认撤权",
