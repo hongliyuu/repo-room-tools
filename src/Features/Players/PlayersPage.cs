@@ -32,7 +32,10 @@ internal sealed class PlayersPage : VisualElement
     private readonly Toggle stamina;
     private readonly Toggle invincible;
     private readonly Toggle flight;
+    private readonly Toggle noStagger;
     private readonly Button rescue;
+    private readonly Button kill;
+    private readonly Button knockdown;
     private readonly (PlayerRoster.Move Move, Button Button)[] moveButtons;
     private readonly Button kick;
     private readonly Button banRoom;
@@ -149,9 +152,23 @@ internal sealed class PlayersPage : VisualElement
         shortcut.Add(shortcutLabel);
         shortcut.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
         flightControls.Add(shortcut);
+        var noStaggerRow = MakeActionRow();
+        flightControls.Add(noStaggerRow);
+        noStagger = AddCompactSwitch(noStaggerRow, text["playerNoStagger"], abilities.NoStaggerValue,
+            enabled =>
+            {
+                if (abilities.CanConfigure)
+                    abilities.SetNoStagger(enabled);
+                RefreshPersonalAbilities();
+            });
+        noStagger.tooltip = text["playerNoStaggerHint"];
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
+
+        var control = AddGroup("playerControlGroup", out _);
+        kill = AddAction(control, "playerKill", AskKill, ButtonTone.Destructive);
+        knockdown = AddAction(control, "playerKnockdown", ToggleKnockdown, ButtonTone.Caution);
 
         var movement = AddGroup("playerMoveGroup", out _);
         moveButtons = new[]
@@ -410,7 +427,7 @@ internal sealed class PlayersPage : VisualElement
     {
         RefreshPersonalAbilities();
         bool canManage = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
-        bool canRescue = PlayerRoster.IsActiveRound();
+        bool canRescue = RoundControls.CanEdit;
         bool canKick = selection is { } player && (PlayerRoster.CanKick(player) || admins.CanAct(player, RoomAdmins.Action.Kick));
         bool canCopy = selection is { } source && PlayerOutfit.CanSelect(source);
         selectedName.text = selection is { } selected ? DisplayName(selected) : text["playerActions"];
@@ -427,6 +444,11 @@ internal sealed class PlayersPage : VisualElement
             && (canManage || admins.CanAct(rescueTarget, RescueAction(rescueTarget))));
         foreach (var (action, button) in moveButtons)
             SetControlEnabled(button, canManage && selection is { } targetPlayer && PlayerRoster.CanMove(targetPlayer, action));
+        SetControlEnabled(kill, canManage && selection is { } killTarget && PlayerRoster.CanKillPlayer(killTarget));
+        bool down = selection is { } downTarget && PlayerRoster.IsDown(downTarget);
+        knockdown.text = text[down ? "playerStandUp" : "playerKnockdown"];
+        SetControlEnabled(knockdown, canManage && selection is { } controlTarget
+            && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)));
         SetControlEnabled(kick, canKick);
         bool canBan = selection is { } banTarget && bans.CanBan(banTarget);
         SetControlEnabled(banRoom, canBan);
@@ -468,6 +490,8 @@ internal sealed class PlayersPage : VisualElement
         invincible.tooltip = AbilityHint("playerInvincible", abilities.InvincibleAssigned);
         SetSwitchValue(flight, abilities.IsFlying);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
+        SetSwitchValue(noStagger, abilities.NoStaggerValue);
+        SetControlEnabled(noStagger, abilities.CanConfigure);
 
         string AbilityHint(string key, bool assigned) =>
             text[local && assigned ? "playerAbilityHostAssigned" : values.HasValue ? key : "playerAbilityUnavailable"];
@@ -478,6 +502,28 @@ internal sealed class PlayersPage : VisualElement
         if (selection is not { } player || !abilities.Set(player, isStamina, value))
             notify(text["playerActionUnavailable"], false);
         RefreshPersonalAbilities();
+    }
+
+    private void AskKill()
+    {
+        if (selection is not { } player || !PlayerRoster.CanKillPlayer(player))
+            return;
+        ConfirmationOverlay.Show(kill, text["playerConfirmKill"],
+            () => KillSelected(player), text.Format("playerKillPrompt", DisplayName(player)));
+    }
+
+    private void KillSelected(PlayerSummary player) =>
+        NotifyResult(playerActions.Kill(player) ? "playerKilled" : "playerActionUnavailable", "playerKilled");
+
+    private void ToggleKnockdown()
+    {
+        if (selection is not { } player)
+            return;
+        bool down = PlayerRoster.IsDown(player);
+        bool changed = down ? playerActions.StandUp(player) : playerActions.Knockdown(player);
+        NotifyResult(changed ? down ? "playerStoodUp" : "playerKnockedDown" : "playerActionUnavailable",
+            down ? "playerStoodUp" : "playerKnockedDown");
+        RefreshActions();
     }
 
     private void RescueSelected()

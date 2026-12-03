@@ -35,7 +35,8 @@ internal static class RoundControls
 
     internal static bool CanEdit => CanControlRun && GameDirector.instance.currentState == GameDirector.gameState.Main;
 
-    internal static bool RevivalStageActive => RunActive && SemiFunc.RunIsLevel()
+    internal static bool RevivalStageActive => RunActive
+        && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop())
         && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
 
     internal static bool CanReviveInLevel => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && RevivalStageActive;

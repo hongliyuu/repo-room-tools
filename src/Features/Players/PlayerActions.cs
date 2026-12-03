@@ -72,6 +72,15 @@ internal sealed class PlayerActions
     internal bool Heal(PlayerSummary player, string? operatorName = null) =>
         ApplyPlayerAction(player, "activityHeal", PlayerRoster.TryHeal, operatorName);
 
+    internal bool Kill(PlayerSummary player, string? operatorName = null) =>
+        ApplyPlayerAction(player, "activityKill", PlayerRoster.TryKillPlayer, operatorName);
+
+    internal bool Knockdown(PlayerSummary player, string? operatorName = null) =>
+        ApplyPlayerAction(player, "activityKnockdown", PlayerRoster.TryKnockdown, operatorName);
+
+    internal bool StandUp(PlayerSummary player, string? operatorName = null) =>
+        ApplyPlayerAction(player, "activityStandUp", PlayerRoster.TryStandUp, operatorName);
+
     internal bool Kick(PlayerSummary player, string? operatorName = null) =>
         ApplyPlayerAction(player, "activityKick", PlayerRoster.TryKick, operatorName);
 

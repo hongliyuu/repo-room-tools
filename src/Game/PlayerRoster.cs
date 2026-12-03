@@ -484,7 +484,8 @@ internal static class PlayerRoster
 
     internal static bool TryHeal(PlayerSummary selected)
     {
-        if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer() || !IsActiveRound())
+        if (!GameManager.instance || !SemiFunc.IsMasterClientOrSingleplayer()
+            || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main)
             return false;
 
         var avatar = ResolveAvatar(selected);
@@ -492,6 +493,54 @@ internal static class PlayerRoster
             return false;
 
         avatar.playerHealth.HealOther(hp.Max, true);
+        return true;
+    }
+
+    internal static bool IsDown(PlayerSummary selected) =>
+        ResolveAvatar(selected) is { } avatar && IsTumbling?.GetValue(avatar) is true;
+
+    internal static bool CanKillPlayer(PlayerSummary selected) =>
+        GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
+        && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
+        && ResolveAvatar(selected) is { } avatar && GetLife(avatar) == PlayerLife.Alive;
+
+    internal static bool TryKillPlayer(PlayerSummary selected)
+    {
+        if (!CanKillPlayer(selected) || ResolveAvatar(selected) is not { } avatar)
+            return false;
+        avatar.photonView.RPC(nameof(PlayerAvatar.PlayerDeathRPC), RpcTarget.All, -1);
+        return true;
+    }
+
+    internal static bool CanKnockdown(PlayerSummary selected) =>
+        GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer()
+        && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
+        && ResolveAvatar(selected) is { } avatar && GetLife(avatar) == PlayerLife.Alive
+        && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble;
+
+    internal static bool TryKnockdown(PlayerSummary selected)
+    {
+        if (!CanKnockdown(selected) || ResolveAvatar(selected) is not { } avatar
+            || Tumble?.GetValue(avatar) is not PlayerTumble tumble || !tumble)
+            return false;
+        tumble.TumbleRequest(true, false);
+        tumble.TumbleOverride(true);
+        tumble.TumbleOverrideTime(3600f);
+        return true;
+    }
+
+    internal static bool CanStandUp(PlayerSummary selected) =>
+        GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && IsDown(selected)
+        && ResolveAvatar(selected) is { } avatar && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble;
+
+    internal static bool TryStandUp(PlayerSummary selected)
+    {
+        if (!CanStandUp(selected) || ResolveAvatar(selected) is not { } avatar
+            || Tumble?.GetValue(avatar) is not PlayerTumble tumble || !tumble)
+            return false;
+        tumble.TumbleOverride(false);
+        tumble.TumbleOverrideTime(0f);
+        tumble.TumbleRequest(false, false);
         return true;
     }
 

@@ -27,12 +27,22 @@ internal sealed class PlayerAbilities
     {
         Stamina = config.Bind("PlayerAbilities", "UnlimitedStamina", false);
         Invincible = config.Bind("PlayerAbilities", "Invincible", false);
+        NoStagger = config.Bind("PlayerAbilities", "NoStagger", false);
         FlightShortcut = config.Bind("Input", "ToggleFlight", new KeyboardShortcut(KeyCode.H));
         sync = new PlayerAbilitySync(Stamina, Invincible);
     }
 
     private ConfigEntry<bool> Stamina { get; }
     private ConfigEntry<bool> Invincible { get; }
+    private ConfigEntry<bool> NoStagger { get; }
+    internal bool NoStaggerValue => NoStagger.Value;
+    internal bool SetNoStagger(bool enabled)
+    {
+        if (!CanConfigure)
+            return false;
+        NoStagger.Value = enabled;
+        return true;
+    }
     internal ConfigEntry<KeyboardShortcut> FlightShortcut { get; }
     internal bool CanConfigure => instance == this;
     internal bool StaminaAssigned => sync.Stamina.HasValue;
@@ -73,6 +83,8 @@ internal sealed class PlayerAbilities
         harmony.PatchAll(typeof(Damage));
         harmony.PatchAll(typeof(DirectDeath));
         harmony.PatchAll(typeof(Tumble));
+        harmony.PatchAll(typeof(NoStaggerHurtFreeze));
+        harmony.PatchAll(typeof(NoStaggerTumbleStun));
         sync.Install();
         instance = this;
     }
@@ -272,5 +284,19 @@ internal sealed class PlayerAbilities
     {
         private static bool Prefix(bool __0, PlayerAvatar ___playerAvatar) => !__0
             || instance is not { } rules || !rules.flying || rules.flying.playerAvatarScript != ___playerAvatar;
+    }
+
+    [HarmonyPatch(typeof(PlayerHealth), nameof(PlayerHealth.HurtFreezeOverride))]
+    private static class NoStaggerHurtFreeze
+    {
+        private static bool Prefix(PlayerHealth __instance) => instance?.NoStagger.Value != true
+            || __instance.GetComponentInParent<PlayerAvatar>() != PlayerAvatar.instance;
+    }
+
+    [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleStunTime))]
+    private static class NoStaggerTumbleStun
+    {
+        private static bool Prefix(PlayerTumble __instance) => instance?.NoStagger.Value != true
+            || !__instance.playerAvatar || __instance.playerAvatar != PlayerAvatar.instance;
     }
 }
