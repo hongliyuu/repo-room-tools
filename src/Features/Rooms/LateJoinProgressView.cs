@@ -171,10 +171,7 @@ internal sealed class LateJoinProgressView : VisualElement
             name.text = $"{nickname} · #{Player.ActorNumber}";
             name.tooltip = name.text;
             string status = view.text.Format("midRunStageTime", view.text[stage], seconds);
-            bool unconfirmed = stage == LateJoining.GameplayUnconfirmedStage;
-            detail.text = !unconfirmed && seconds >= LoadingStatus.DelayedAfterSeconds
-                ? view.text.Format("midRunDelayed", status) : status;
-            detail.tooltip = unconfirmed ? view.text["midRunUnconfirmedHint"] : string.Empty;
+            detail.text = status;
             retry.style.display = view.lateJoining.CanRetry(Player) ? DisplayStyle.Flex : DisplayStyle.None;
             bool pending = view.loading.IsKickPending(Player);
             bool canKick = !pending && PlayerRoster.CanKick(Player);

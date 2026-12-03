@@ -8,7 +8,6 @@ namespace RoomTools.Game;
 
 internal static class LateJoinIntro
 {
-    private const string AnimationRpc = nameof(PlayerAvatar.LoadingLevelAnimationCompletedRPC);
     private static readonly FieldInfo? AvatarCompleted =
         AccessTools.Field(typeof(PlayerAvatar), "levelAnimationCompleted");
     private static readonly FieldInfo? AnimationStarted =
@@ -16,62 +15,14 @@ internal static class LateJoinIntro
     private static readonly FieldInfo? AnimationCompleted =
         AccessTools.Field(typeof(LoadingUI), "levelAnimationCompleted");
     private static (Room Room, LevelGenerator Scene, int Host)? pending;
-    private static PlayerAvatar? cachedAvatar;
 
     internal static void Install(Harmony harmony)
     {
-        harmony.PatchAll(typeof(CacheOwnAnimation));
         harmony.PatchAll(typeof(FinishLocalIntro));
         harmony.PatchAll(typeof(ReportGameplay));
     }
 
     internal static bool OwnAnimationCompleted(PlayerAvatar avatar) => AvatarCompleted?.GetValue(avatar) is true;
-
-    // 热重载后不会再触发原版动画回调，已完成的本地角色补发一次自己的确认。
-    internal static void RestoreOwnAnimation()
-    {
-        if (RoomControls.CurrentRoom == null || !GameDirector.instance
-            || GameDirector.instance.currentState != GameDirector.gameState.Main
-            || !LevelGenerator.Instance || !LevelGenerator.Instance.Generated)
-            return;
-
-        var avatar = SemiFunc.PlayerAvatarLocal();
-        if (avatar && cachedAvatar != avatar && avatar.gameObject.scene == LevelGenerator.Instance.gameObject.scene
-            && OwnAnimationCompleted(avatar))
-            CacheAnimation(avatar);
-    }
-
-    private static bool CacheAnimation(PlayerAvatar avatar)
-    {
-        var view = avatar.photonView;
-        if (!PhotonNetwork.InRoom || !PhotonNetwork.IsConnectedAndReady || !view || view.ViewID == 0
-            || view.Owner != PhotonNetwork.LocalPlayer || view.PersistAcrossSceneReset)
-            return false;
-
-        if (cachedAvatar != avatar)
-        {
-            view.RPC(AnimationRpc, RpcTarget.AllBuffered);
-            cachedAvatar = avatar;
-        }
-        return true;
-    }
-
-    [HarmonyPatch(typeof(PlayerAvatar), "LoadingLevelAnimationCompleted")]
-    private static class CacheOwnAnimation
-    {
-        // 角色每关重新创建。保留所有者的原版确认，供同关后续加入的人重放。
-        private static bool Prefix(PlayerAvatar __instance) => !CacheAnimation(__instance);
-    }
-
-    // 原版只接受角色所有者的动画确认。房主只补发自己已完成的确认。
-    internal static void SendHostAnimation(Player player)
-    {
-        var avatar = SemiFunc.PlayerAvatarLocal();
-        if (avatar && avatar.photonView && avatar.photonView.ViewID != 0
-            && avatar.photonView.Owner == PhotonNetwork.LocalPlayer
-            && OwnAnimationCompleted(avatar))
-            avatar.photonView.RPC(AnimationRpc, player);
-    }
 
     // 客机只接收当前房主对当前关卡发来的入场确认。
     internal static void Receive(int sender, int viewId)
@@ -92,7 +43,7 @@ internal static class LateJoinIntro
         }
     }
 
-    // 后来者仍要等地图生成和自己的动画，其他角色过去的动画确认不会重放给它。
+    // 装了 RoomTools 的客机只等自己的动画，其他角色的确认由房主代发。
     [HarmonyPatch(typeof(LoadingUI), "LateUpdate")]
     private static class FinishLocalIntro
     {

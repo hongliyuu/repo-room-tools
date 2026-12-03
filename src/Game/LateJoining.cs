@@ -86,7 +86,8 @@ internal sealed class LateJoining
     internal static bool IsSupported => Instance != null && LateJoiningPatches.IsSupported && HandoffActive != null
         && LoadingStatus.AvatarsReady != null && Spawned != null && ItemValue != null
         && ShoppingNames != null && ShoppingValues != null && LoadingStatus.Modules != null && LoadingStatus.Spawn != null
-        && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null;
+        && RunNetwork != null && SupportsCacheCleanup != null && CachePersistenceKey != null
+        && LateJoinVouch.IsSupported;
 
     internal bool Allows(Stage stage) => allowedStages[stage].Value;
     internal bool? DisplayAllows(Stage stage) => RoomStateSync.Read(allowedStages[stage]);
@@ -324,13 +325,13 @@ internal sealed class LateJoining
             return false;
 
         sceneWithDeferredCompletion = scene;
-        // 热重载前可能已有客机收到 GenerateDone，补发房主自己的原版动画确认。
+        // 热重载前可能已有客机收到 GenerateDone，补发所有在场角色的原版确认。
         if (scene == restoredScene && LoadingStatus.Spawn?.GetValue(scene) is List<Player> ready)
         {
             foreach (var player in ready)
             {
                 if (!player.IsLocal && !player.IsInactive && room?.GetPlayer(player.ActorNumber) == player)
-                    LateJoinIntro.SendHostAnimation(player);
+                    LateJoinVouch.SendTo(player);
             }
         }
         restoredScene = null;
@@ -503,7 +504,6 @@ internal sealed class LateJoining
     // 根据游戏的角色、地图和生成确认推进加入阶段，并记录加载过久或中途离场。
     internal void RefreshProgress(float now)
     {
-        LateJoinIntro.RestoreOwnAnimation();
         RefreshRoom();
         Progress.Clear();
         if (room == null || ShowOutroProgress(room, now) || arrivals.Count == 0)
@@ -535,6 +535,12 @@ internal sealed class LateJoining
             var avatar = arrival.Avatar;
             if (arrival.SceneStartSentAt is { } sentAt)
             {
+                // 原版客机可能缺少历史角色的开场确认而停在加载画面，定时幂等补发。
+                float interval = now - sentAt > 30f ? 15f : 5f;
+                if (!arrival.GameplayConfirmed && now - arrival.LastIntroSentAt >= interval
+                    && now - sentAt <= 180f)
+                    SendIntro(arrival);
+
                 // 原版客机只有进入 Main 后才采集移动输入。自身动画结束只用于诊断。
                 bool ownAnimation = avatar && LateJoinIntro.OwnAnimationCompleted(avatar);
                 bool introObserved = ownAnimation || GetStage(arrival.Scene.Level) == Stage.Truck;
@@ -543,7 +549,11 @@ internal sealed class LateJoining
                 if (arrival.GameplayConfirmed || moved)
                 {
                     if (avatar)
+                    {
                         RoomInventory.Instance?.RestoreReturningDeath(avatar!);
+                        LinkVoice(arrival);
+                        LateJoinVouch.SendTo(arrival.Player);
+                    }
                     logger.LogInfo($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
                     arrivals.RemoveAt(i);
                     continue;
@@ -666,7 +676,26 @@ internal sealed class LateJoining
             return;
 
         arrival.GameplayConfirmed = true;
+        LinkVoice(arrival);
+        LateJoinVouch.SendTo(arrival.Player);
         logger.LogInfo($"Late join gameplay confirmed: actor={sender}, elapsed={Mathf.FloorToInt(Time.unscaledTime - arrival.Started)}s.");
+    }
+
+    // 补发后来者的语音链接；失败时由下一轮开场重发继续尝试。
+    private void LinkVoice(Arrival arrival)
+    {
+        if (arrival.VoiceLinked || arrival.Avatar is not { } avatar)
+            return;
+
+        try
+        {
+            if (LateJoinVouch.SendVoiceToOthers(avatar) > 0)
+                arrival.VoiceLinked = true;
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning($"Late join voice relink failed: actor={arrival.Player.ActorNumber}, {error}");
+        }
     }
 
     // 只允许补发幂等的开场状态。出生、生成完成和场景物件的回放仍由各自的阶段控制。
@@ -694,9 +723,11 @@ internal sealed class LateJoining
     // 开场确认是兼容补发。发送失败时仍让客机收到原版关卡完成消息。
     private bool SendIntro(Arrival arrival)
     {
+        arrival.LastIntroSentAt = Time.unscaledTime;
         try
         {
-            LateJoinIntro.SendHostAnimation(arrival.Player);
+            LateJoinVouch.SendTo(arrival.Player);
+            LinkVoice(arrival);
             int viewId = arrival.Scene.PhotonView.ViewID;
             if (RoomStateSync.SendLateJoinIntro(arrival.Player, viewId))
                 return true;
@@ -795,7 +826,9 @@ internal sealed class LateJoining
         internal bool PreparationFailed;
         internal float? SceneStartSentAt;
         internal bool GameplayConfirmed;
+        internal bool VoiceLinked;
         internal float LastRetryAt;
+        internal float LastIntroSentAt;
 
         internal Arrival(Player player, LevelGenerator scene, float started)
         {

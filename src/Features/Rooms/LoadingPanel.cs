@@ -257,7 +257,7 @@ internal sealed class LoadingPanel : VisualElement
             && (entry == null || RoomControls.HostRoom != null || loading.HasHostProgress);
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
-        row.Stage.tooltip = unconfirmedGameplay ? text["midRunUnconfirmedHint"] : row.Stage.text;
+        row.Stage.tooltip = row.Stage.text;
         row.Stage.style.color = unconfirmed ? Danger : waiting ? Muted : Positive;
         row.Stage.style.backgroundColor = unconfirmed ? DangerBackground : waiting ? WindowBackground : AccentBackground;
         row.Time.text = seconds is int elapsed ? text.Format(delayed ? "loadWaitLong" : "loadWaitTime", elapsed) : "";
