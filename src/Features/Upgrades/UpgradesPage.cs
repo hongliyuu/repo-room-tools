@@ -43,6 +43,8 @@ internal sealed class UpgradesPage : VisualElement
     private readonly VisualElement temporaryList;
     private readonly List<(string Id, int Index, int Level)> temporaryListEntries = new();
     private bool temporaryListEditable;
+    private string temporaryListNames = string.Empty;
+    private string temporaryListNameCache = string.Empty;
     private int temporaryAttributeIndex;
     private int temporaryPlayerIndex;
     private string? temporarySelectedId;
@@ -371,6 +373,8 @@ internal sealed class UpgradesPage : VisualElement
                 string.IsNullOrWhiteSpace(player.Name) ? text["unnamed"] : player.Name).ToList();
             if (names.Count == 0)
                 names.Add(text["upgradeTemporaryNone"]);
+            temporaryListNames = string.Join("\n", temporaryPlayers.Select(player =>
+                $"{player.AccountId}={player.Name}"));
             int playerIndex = 0;
             if (!string.IsNullOrEmpty(selectedId))
                 playerIndex = temporaryPlayers.FindIndex(player => player.AccountId == selectedId);
@@ -416,13 +420,15 @@ internal sealed class UpgradesPage : VisualElement
         var entries = upgrades.TemporaryEntries.OrderBy(entry => entry.Id, StringComparer.Ordinal)
             .ThenBy(entry => entry.Index).ToArray();
         bool editable = upgrades.CanEdit;
-        // 列表每帧刷新时只在临时项或权限变化时重建，避免按钮焦点和布局抖动。
+        // 列表每帧刷新时只在临时项、玩家名或权限变化时重建，避免按钮焦点和布局抖动。
         if (temporaryList.childCount > 0 && editable == temporaryListEditable
+            && temporaryListNames == temporaryListNameCache
             && entries.SequenceEqual(temporaryListEntries))
             return;
         temporaryListEntries.Clear();
         temporaryListEntries.AddRange(entries);
         temporaryListEditable = editable;
+        temporaryListNameCache = temporaryListNames;
         temporaryList.Clear();
         if (entries.Length == 0)
         {
