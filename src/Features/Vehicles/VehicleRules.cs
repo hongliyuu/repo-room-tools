@@ -35,6 +35,7 @@ internal sealed class VehicleRules
     private static readonly int TerrainLayer = LayerMask.NameToLayer("Default");
     private readonly RaycastHit[] landingHits = new RaycastHit[24];
     private readonly Collider[] landingOverlaps = new Collider[24];
+    private readonly RaycastHit[] pitHits = new RaycastHit[32];
     private readonly ConditionalWeakTable<Rigidbody, HoverState> hoverStates = new();
     private readonly HashSet<Rigidbody> lockedBodies = new();
     internal VehicleLiftInput LiftInput { get; }
@@ -87,7 +88,6 @@ internal sealed class VehicleRules
         internal bool OverGap;
         internal bool Controlled;
         internal bool ManualLift;
-        internal float TakeoffGround;
         internal float VerticalSpeed;
     }
 
@@ -112,50 +112,34 @@ internal sealed class VehicleRules
         return shape;
     }
 
-    // 自动悬浮和手动升降各自生成目标速度，驾驶席只决定输入和常规驾驶离地间距。
+    // 载具只做深坑保护：检测到死亡坑时锁住高度，其余情况完全交回原版物理。
     private void UpdateVehicleHover(ItemVehicle vehicle, PhysGrabObject obj, Rigidbody body, float throttle)
     {
-        bool enabled = HoverVehicles.Value;
-        bool canLift = CanLift;
-        if ((!enabled && !canLift) || GetFootprint(obj, body) is not { } footprint)
+        if (!HoverVehicles.Value || GetFootprint(obj, body) is not { } footprint)
         {
             ReleaseBody(body);
             return;
         }
 
-        var driver = VehicleLiftInput.Driver(vehicle);
-        bool driving = driver is not null;
-        int direction = canLift && driver is not null ? LiftInput.DirectionFor(vehicle, driver) : 0;
-        var grabOffset = driving ? Vector3.zero : GetGrabOffset(obj);
-        var request = driving ? vehicle.transform.forward * throttle : grabOffset;
         var state = hoverStates.GetValue(body, static _ => new HoverState());
-        if (!canLift || (!driving && !(enabled && obj.grabbed)))
-            state.ManualLift = false;
-        if (!state.ManualLift && (direction > 0 || (direction < 0 && state.OverGap)))
+        bool overPit = TouchesPit(footprint, footprint.center) || PitBelow(footprint.center);
+        var motion = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
+        if (!overPit && motion.sqrMagnitude > 0.04f)
         {
-            state.ManualLift = true;
-            state.TakeoffGround = state.FloorHeight ?? footprint.min.y;
-            state.VerticalSpeed = 0f;
+            var lead = footprint.center + motion.normalized * Mathf.Max(footprint.extents.x, footprint.extents.z);
+            overPit = PitBelow(lead);
         }
-
-        if (state.ManualLift)
+        state.OverGap = overPit;
+        state.Controlled = state.OverGap;
+        state.TargetUp = null;
+        state.ManualLift = false;
+        state.VerticalSpeed = 0f;
+        if (!state.OverGap)
         {
-            float target = driving ? Mathf.Clamp(direction * LiftSpeed, -LandingSpeed, LiftSpeed)
-                : Mathf.Clamp(grabOffset.y * HeightGain, -LandingSpeed, LiftSpeed);
-            if (UpdateManualLift(body, footprint, state, target))
-            {
-                UpdateGapLock(body, state);
-                return;
-            }
-        }
-
-        if (!enabled)
-        {
-            ReleaseBody(body);
+            UnlockHeight(body);
             return;
         }
-
-        FollowTerrain(body, footprint, vehicle, state, request, grabOffset.y, driving, obj.grabbed);
+        state.HoldHeight = body.position.y;
         UpdateGapLock(body, state);
     }
 
@@ -307,32 +291,6 @@ internal sealed class VehicleRules
     }
 
     // 手动下降允许到达更低的安全地面。松键时立即保高，遇到坑沿或死亡坑就停止下降。
-    private bool UpdateManualLift(Rigidbody body, Bounds footprint, HoverState state, float target)
-    {
-        state.Controlled = true;
-        state.TargetUp = Vector3.up;
-        float step = Time.fixedDeltaTime;
-        state.VerticalSpeed = target == 0f ? 0f : Mathf.MoveTowards(state.VerticalSpeed, target, LiftAcceleration * step);
-        var travel = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up) * step;
-        float minimum = state.TakeoffGround - DeepGroundCheckDrop;
-        state.OverGap = !TryGetGround(footprint, Vector3.zero, minimum, out var floor, allowLowerRoom: true)
-            || (travel.sqrMagnitude > 0.0001f && !TryGetGround(footprint, travel, minimum, out _, allowLowerRoom: true));
-        state.HoldHeight = body.position.y;
-        if (target >= 0f)
-            return true;
-
-        if (state.OverGap)
-            state.VerticalSpeed = 0f;
-        else if (footprint.min.y - floor <= GroundContactDistance || HasTerrainInTravel(body, Vector3.down, GroundContactDistance))
-        {
-            state.FloorHeight = floor;
-            state.ManualLift = false;
-            state.VerticalSpeed = 0f;
-            return false;
-        }
-        return true;
-    }
-
     private static bool IsRoomFloor(Bounds footprint, float height)
     {
         var point = new Vector3(footprint.center.x, height + 0.5f, footprint.center.z);
@@ -353,6 +311,23 @@ internal sealed class VehicleRules
             if (SceneItems.IsPitTrigger(landingOverlaps[index]))
                 return true;
         return false;
+    }
+
+    private bool PitBelow(Vector3 center)
+    {
+        int count = Physics.RaycastNonAlloc(center, Vector3.down, pitHits, 12f, Physics.AllLayers,
+            QueryTriggerInteraction.Collide);
+        float pitDistance = float.PositiveInfinity;
+        float floorDistance = float.PositiveInfinity;
+        for (int index = 0; index < count; index++)
+        {
+            var hit = pitHits[index];
+            if (SceneItems.IsPitTrigger(hit.collider))
+                pitDistance = Mathf.Min(pitDistance, hit.distance);
+            else if (!hit.rigidbody && hit.collider.gameObject.layer == TerrainLayer && hit.normal.y >= 0.6f)
+                floorDistance = Mathf.Min(floorDistance, hit.distance);
+        }
+        return pitDistance < floorDistance;
     }
 
     private static bool HasTerrainInTravel(Rigidbody body, Vector3 direction, float distance)
