@@ -184,14 +184,14 @@ internal sealed class RoundPage : VisualElement
         if (shop.panel != null)
             shop.Refresh();
         foreach (var (button, canExecute) in transitionButtons)
-            SetControlEnabled(button, canExecute());
+            SetControlEnabled(button, canExecute() || RoomAdmins.CanAdminRequest);
         var run = RunManager.instance;
         var current = run ? run.levelCurrent : null;
         currentLevel.text = run && current && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby())
             ? $"{run.levelsCompleted}" : "—";
         string phase = RoomControls.PhaseKey();
         currentMap.text = phase == "roomLevel" && current ? MapName(current) : text[phase];
-        bool canChange = RoundControls.CanChooseMap;
+        bool canChange = RoundControls.CanChooseMap || RoomAdmins.CanAdminRequest;
         var available = run && run.levels != null ? run.levels.Where(level => level && !string.IsNullOrEmpty(level.name))
             .Distinct().OrderBy(MapName).ToArray() : Array.Empty<Level>();
         if (!selectableMaps.SequenceEqual(available))
@@ -357,6 +357,12 @@ internal sealed class RoundPage : VisualElement
     private void AskForTransition(Button button, string caption, string prompt, Func<bool> available,
         Func<Level, bool> execute, string action, string destination, Level? selectedMap = null)
     {
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest)
+        {
+            string sent = admins.SendTransition(action, selectedMap ? selectedMap.name : string.Empty);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         if (!available())
             return;
         var origin = RunManager.instance.levelCurrent;
@@ -377,7 +383,8 @@ internal sealed class RoundPage : VisualElement
 
     private void AskForMap()
     {
-        if (!RoundControls.CanChooseMap || mapPicker.index < 0 || mapPicker.index >= selectableMaps.Count)
+        if ((!RoundControls.CanChooseMap && !RoomAdmins.CanAdminRequest) || mapPicker.index < 0
+            || mapPicker.index >= selectableMaps.Count)
             return;
         var target = selectableMaps[mapPicker.index];
         AskForTransition(changeMap, text["confirmMapChange"], text.Format("mapChangePrompt", MapName(target)),

@@ -20,7 +20,7 @@ internal sealed class RoomAdmins : IDisposable
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
     private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
-        CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9, RoundRequest = 10;
+        CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9, RoundRequest = 10, TransitionRequest = 11;
     internal static RoomAdmins? Instance { get; private set; }
     private readonly ConfigFile config;
     private readonly Dictionary<string, ConfigEntryBase> configEntries = new(StringComparer.Ordinal);
@@ -263,6 +263,20 @@ internal sealed class RoomAdmins : IDisposable
         return "adminRequestSent";
     }
 
+    internal string SendTransition(string action, string target)
+    {
+        if (!CanRequest || string.IsNullOrEmpty(action))
+            return "playerActionUnavailable";
+        if (pending != 0)
+            return "adminRequestPending";
+        int request = ++requestId;
+        if (!SendTo(host, TransitionRequest, request, action, target ?? string.Empty))
+            return "playerActionUnavailable";
+        pending = request;
+        deadline = Time.unscaledTime + 5f;
+        return "adminRequestSent";
+    }
+
     internal void Refresh()
     {
         RefreshRoom();
@@ -396,6 +410,30 @@ internal sealed class RoomAdmins : IDisposable
                 changed = avatar && TeamUpgrades.Instance?.SetTemporary(avatar, temporaryIndex, temporaryLevel) == true;
             }
             SendTo(data.Sender, Reply, temporaryRequest, changed);
+            return;
+        }
+        if (kind == TransitionRequest && message.Length == 5 && message[2] is int transitionRequest
+            && message[3] is string transitionAction && message[4] is string transitionTarget)
+        {
+            if (!IsGrantedPlayer(sender) || RunManager.instance is not { } run || !run.levelCurrent)
+            {
+                SendTo(data.Sender, Reply, transitionRequest, false);
+                return;
+            }
+            var origin = run.levelCurrent;
+            var targetLevel = string.IsNullOrEmpty(transitionTarget) ? null
+                : run.levels.FirstOrDefault(level => level && level.name == transitionTarget);
+            bool applied = transitionAction switch
+            {
+                "returnShop" => RoundControls.TryGoToShop(origin),
+                "roundRestart" => RoundControls.TryRestart(origin),
+                "roundSkip" => RoundControls.TrySkip(origin),
+                "roundReturnLobby" => RoundControls.TryReturnToLobby(origin),
+                "changeMap" => targetLevel && RoundControls.TryChangeMap(origin, targetLevel),
+                "shopReload" or "shopSwitch" => targetLevel && RoundControls.TryReloadShop(origin, targetLevel),
+                _ => false
+            };
+            SendTo(data.Sender, Reply, transitionRequest, applied);
             return;
         }
         if (kind == RoundRequest && message.Length == 5 && message[2] is int roundRequest
