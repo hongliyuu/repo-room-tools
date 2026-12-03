@@ -40,7 +40,7 @@ internal sealed class SceneObjectRow : VisualElement
         {
             if (entry.Object)
                 run(entry.Object, SceneItems.TryMoveToHost, vehicles ? "sceneVehicleMoved" : "sceneItemMoved");
-        });
+        }, ButtonTone.Primary);
         movePlayer = AddAction("sceneObjectGoTo", () =>
         {
             if (entry.Object)
@@ -92,14 +92,16 @@ internal sealed class SceneObjectRow : VisualElement
         equipment = item.Category == SceneItems.Kind.Equipment;
         restoreValue = item.Category is SceneItems.Kind.Valuable or SceneItems.Kind.Orb;
         protectable = restoreValue || item.Category == SceneItems.Kind.CosmeticBox;
-        movePlayer.style.display = item.Category == SceneItems.Kind.Vehicle || restoreValue
-            ? DisplayStyle.Flex : DisplayStyle.None;
+        movePlayer.style.display = DisplayStyle.Flex;
         rechargeable = (equipment || item.Category == SceneItems.Kind.Vehicle) && item.Object
             && item.Object.TryGetComponent<ItemBattery>(out _);
         Cells.NameLabel.text = Cells.NameLabel.tooltip = name;
         Cells.Arrange(compact);
         extra.style.visibility = restoreValue || rechargeable ? Visibility.Visible : Visibility.Hidden;
         extra.text = text[restoreValue ? "sceneItemRestoreValue" : "sceneItemRecharge"];
+        // 修复货值用警示色，充电用主操作色。
+        extra.style.backgroundColor = restoreValue ? WarningBackground : Accent;
+        extra.style.color = restoreValue ? Warning : Surface;
         if (last != null)
         {
             last.style.visibility = equipment || protectable ? Visibility.Visible : Visibility.Hidden;
@@ -166,9 +168,9 @@ internal sealed class SceneObjectRow : VisualElement
         }
     }
 
-    private Button AddAction(string key, Action? action = null)
+    private Button AddAction(string key, Action? action = null, ButtonTone tone = ButtonTone.Standard)
     {
-        var button = MakeButton(text[key], action, Surface, Accent);
+        var button = MakeButton(text[key], action, tone);
         AddListActionSlot(Cells.Actions, button);
         return button;
     }

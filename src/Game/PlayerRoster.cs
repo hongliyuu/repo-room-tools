@@ -159,7 +159,9 @@ internal static class PlayerRoster
     internal static bool CanMoveLocalPlayer => CanMovePlayers && CanReposition(SemiFunc.PlayerAvatarLocal());
 
     internal static bool CanMoveNear(PhysGrabObject target) => CanMoveLocalPlayer && target && !target.dead
-        && SceneItems.Classify(target, out _) is SceneItems.Kind.Vehicle or SceneItems.Kind.Valuable or SceneItems.Kind.Orb;
+        && SceneItems.Classify(target, out _) != null;
+
+    internal static bool CanMoveNear(Enemy? target) => CanMoveLocalPlayer && target && target.isActiveAndEnabled;
 
     // 从目标周围找空位。目标被抓住或车上有人时也可以传送，因为移动的是房主。
     internal static string? TryMoveNear(PhysGrabObject target)
@@ -172,6 +174,21 @@ internal static class PlayerRoster
         var mover = SemiFunc.PlayerAvatarLocal();
         var rotation = Quaternion.Euler(0f, mover.transform.eulerAngles.y, 0f);
         var result = MoveNear(mover, target.transform.position, rotation, 5f);
+        return result == "playerMoveSent" ? null : result;
+    }
+
+    // 怪物不是 PhysGrabObject，按中心点单独找玩家落点。
+    internal static string? TryMoveNear(Enemy? target)
+    {
+        if (!target)
+            return "playerActionUnavailable";
+        if (!CanMoveNear(target))
+            return "playerActionUnavailable";
+
+        var mover = SemiFunc.PlayerAvatarLocal();
+        var rotation = Quaternion.Euler(0f, mover.transform.eulerAngles.y, 0f);
+        var point = target.CenterTransform ? target.CenterTransform.position : target.transform.position;
+        var result = MoveNear(mover, point, rotation, 5f);
         return result == "playerMoveSent" ? null : result;
     }
 

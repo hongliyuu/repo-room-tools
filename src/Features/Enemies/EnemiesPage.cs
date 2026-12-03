@@ -18,11 +18,12 @@ namespace RoomTools.Features.Enemies;
 
 internal sealed class EnemiesPage : VisualElement
 {
-    private const int ActionWidth = 3 * ObjectListColumns.ActionSlotWidth;
+    private const int ActionWidth = 4 * ObjectListColumns.ActionSlotWidth;
 
     private sealed class EnemyRow : VisualElement
     {
         internal readonly ObjectListColumns Cells;
+        internal readonly Button GoTo;
         internal readonly Button Kill;
         internal readonly Button Protection;
         internal readonly Button Freeze;
@@ -30,14 +31,17 @@ internal sealed class EnemiesPage : VisualElement
         internal Enemy? TargetBody;
         internal EnemyHealth? TargetHealth;
 
-        internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect, Action<EnemyRow> freeze)
+        internal EnemyRow(UiText text, Action<EnemyRow> kill, Action<EnemyRow> protect, Action<EnemyRow> freeze,
+            Action<EnemyRow> goTo)
         {
             Cells = MakeColumns(text, heading: false);
             Cells.style.flexGrow = 1;
             Add(Cells);
+            GoTo = MakeButton(text["sceneObjectGoTo"], () => goTo(this), ButtonTone.Primary);
             Freeze = MakeButton(text["enemyFreeze"], () => freeze(this), Surface, Accent);
             Protection = MakeButton(text["sceneItemInvincible"], () => protect(this), Surface, Accent);
             Kill = MakeButton(text["enemyKill"], () => kill(this), ButtonTone.Destructive);
+            AddListActionSlot(Cells.Actions, GoTo);
             AddListActionSlot(Cells.Actions, Freeze);
             AddListActionSlot(Cells.Actions, Protection);
             AddListActionSlot(Cells.Actions, Kill);
@@ -107,6 +111,7 @@ internal sealed class EnemiesPage : VisualElement
         toolbar.Add(freezeAll);
         killAll = MakeButton(text["enemyKillAll"], null, ButtonTone.Destructive);
         killAll.style.marginBottom = 4;
+        killAll.style.marginLeft = 8;
         killAll.tooltip = text["enemyKillAllHint"];
         killAll.clicked += () => ConfirmationOverlay.Show(killAll, text["enemyConfirmKillAll"], KillAll, text["enemyKillAllHint"]);
         toolbar.Add(killAll);
@@ -122,7 +127,7 @@ internal sealed class EnemiesPage : VisualElement
             fixedItemHeight = ObjectListRowHeight,
             selectionType = SelectionType.None,
             makeItem = () => new EnemyRow(text, row => KillOne(row.Target, row.TargetHealth),
-                row => ToggleProtection(row.Target, row.TargetHealth), ToggleFreeze),
+                row => ToggleProtection(row.Target, row.TargetHealth), ToggleFreeze, GoTo),
             bindItem = BindRow,
             unbindItem = UnbindRow
         };
@@ -228,6 +233,9 @@ internal sealed class EnemiesPage : VisualElement
         SetButtonSelected(row.Protection, entry.Protected, Surface, AccentBackground);
         SetControlEnabled(row.Protection, entry.CanProtect);
         row.Protection.tooltip = text[entry.Protected ? "enemyRemoveProtection" : "sceneItemInvincible"];
+        bool canGo = PlayerRoster.CanMoveNear(entry.Body);
+        SetControlEnabled(row.GoTo, canGo);
+        row.GoTo.tooltip = text[canGo ? "sceneObjectGoTo" : "playerActionUnavailable"];
         SetControlEnabled(row.Kill, entry.CanKill);
         row.Kill.tooltip = entry.Protected ? text["enemyRemoveProtection"] : row.Kill.text;
     }
@@ -238,6 +246,13 @@ internal sealed class EnemiesPage : VisualElement
         row.Target = null;
         row.TargetBody = null;
         row.TargetHealth = null;
+    }
+
+    private void GoTo(EnemyRow row)
+    {
+        string? error = PlayerRoster.TryMoveNear(row.TargetBody);
+        notify(text[error ?? "playerMoveSent"], error == null);
+        Refresh();
     }
 
     private void ToggleProtection(EnemyParent? target, EnemyHealth? health)
