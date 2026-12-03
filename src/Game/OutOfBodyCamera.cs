@@ -199,9 +199,16 @@ internal sealed class OutOfBodyCamera
         if (avatar.playerAvatarVisuals)
             avatar.playerAvatarVisuals.ShowSelfOverride(0.15f);
 
-        // 冻结本体，避免角色朝向或物理被视角带着走。
+        // 冻结本体，避免角色朝向或物理被视角带着走；外部传送会把本体移出锁定点，此时退出出窍并跟随本体。
         if (body)
         {
+            if ((body.position - bodyPosition).sqrMagnitude > 0.5625f)
+            {
+                bodyPosition = body.position;
+                bodyRotation = body.rotation;
+                Stop();
+                return;
+            }
             body.position = bodyPosition;
             body.rotation = bodyRotation;
             body.linearVelocity = Vector3.zero;
