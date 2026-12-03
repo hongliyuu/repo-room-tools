@@ -378,16 +378,27 @@ internal sealed class CartCargoScaling
 
     private void ReadCargo(PhysGrabCart cart, Transform volume)
     {
-        // 统一按世界坐标判断：水平用车口实际范围，垂直只向上加余量，不沿车体局部前向扩展。
-        Vector3 halfSize = CartHalfExtents(volume);
-        Vector3 center = volume.position + Vector3.up * (CartTopMargin * 0.5f);
-        halfSize.y += CartTopMargin * 0.5f;
-        foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, Quaternion.identity))
+        Vector3 localHalf = volume.localScale * 0.5f;
+        // 车斗本身按实际旋转范围判断，任意碰撞体进入就缩小。
+        Add(volume.position, localHalf, volume.rotation, filter: false);
+
+        // 车口上方用世界正上方扩展；用物体根位置过滤，避免把车侧面的物品算进来。
+        Vector3 topHalf = CartHalfExtents(volume);
+        Vector3 topCenter = volume.position + Vector3.up * (CartTopMargin * 0.5f);
+        topHalf.y += CartTopMargin * 0.5f;
+        Add(topCenter, topHalf, Quaternion.identity, filter: true);
+
+        void Add(Vector3 center, Vector3 halfSize, Quaternion rotation, bool filter)
         {
-            var target = item.gameObject;
-            if (desired.ContainsKey(target) || !TryGetCargoPercent(item, out int percent))
-                continue;
-            desired[target] = percent;
+            foreach (var item in SceneItems.ObjectsInCartBox(cart, center, halfSize, rotation))
+            {
+                if (filter && !CartRegionContains(volume, item.transform.position))
+                    continue;
+                var target = item.gameObject;
+                if (desired.ContainsKey(target) || !TryGetCargoPercent(item, out int percent))
+                    continue;
+                desired[target] = percent;
+            }
         }
     }
 
@@ -407,12 +418,14 @@ internal sealed class CartCargoScaling
     // 车口上方留出较大余量，让盖在车上的大件也能触发；缩小后只要中心还在这个区域就保持。
     private static bool CartRegionContains(Transform volume, Vector3 point)
     {
-        Vector3 offset = point - volume.position;
-        Vector3 half = CartHalfExtents(volume);
-        return Mathf.Abs(offset.x) <= half.x
-            && Mathf.Abs(offset.z) <= half.z
-            && offset.y >= -half.y - 0.3f
-            && offset.y <= half.y + CartTopMargin;
+        // 水平严格限制在车斗开口的局部范围内；垂直单独按世界正上方计算。
+        Vector3 local = Quaternion.Inverse(volume.rotation) * (point - volume.position);
+        Vector3 half = volume.localScale * 0.5f;
+        float above = point.y - volume.position.y;
+        return Mathf.Abs(local.x) <= half.x
+            && Mathf.Abs(local.z) <= half.z
+            && above >= -half.y - 0.3f
+            && above <= half.y + CartTopMargin;
     }
 
     private static EnemyHealth? EnemyFromCartObject(PhysGrabObject item)
@@ -644,7 +657,7 @@ internal sealed class CartCargoScaling
             return true;
         foreach (var cart in carts)
             if (cart && SceneItems.GetCartVolume(cart) is { } volume
-                && CartRegionContains(volume, cargo.centerPoint))
+                && CartRegionContains(volume, cargo.transform.position))
                 return true;
         return false;
     }
