@@ -570,7 +570,8 @@ internal sealed class LateJoining
                         LateJoinVouch.SendTo(arrival.Player);
                         QueueVoiceFollowup(arrival);
                     }
-                    logger.LogInfo($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
+                    logger.LogInfo($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s, "
+                        + $"source={(arrival.GameplayConfirmed ? "confirm" : "movement")}.");
                     arrivals.RemoveAt(i);
                     continue;
                 }
@@ -671,6 +672,13 @@ internal sealed class LateJoining
             arrival.ReportedDelay = true;
             logger.LogWarning($"Late join waiting: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
             Activity?.Add("activityLoadDelay", arrival.Player.NickName, PlayerBans.Account(arrival.Player), stage: stage, seconds: seconds);
+        }
+        if (stage == "midRunAwaitRejoin" && seconds > 0 && seconds % 30 == 0
+            && Time.unscaledTime - arrival.LastWaitLog >= 25f)
+        {
+            arrival.LastWaitLog = Time.unscaledTime;
+            logger.LogWarning($"Late join still waiting for gameplay: actor={arrival.Player.ActorNumber}, "
+                + $"elapsed={seconds}s, introSends={arrival.IntroSends}.");
         }
         Progress.Add((arrival.Player, stage, seconds));
     }
@@ -814,6 +822,9 @@ internal sealed class LateJoining
     {
         bool first = arrival.LastIntroSentAt == 0;
         arrival.LastIntroSentAt = Time.unscaledTime;
+        arrival.IntroSends++;
+        if (first || arrival.IntroSends % 10 == 0)
+            logger.LogInfo($"Late join intro attempt: actor={arrival.Player.ActorNumber}, sends={arrival.IntroSends}.");
         try
         {
             int vouched = LateJoinVouch.SendTo(arrival.Player);
@@ -923,6 +934,8 @@ internal sealed class LateJoining
         internal bool WorldSynced;
         internal float? SceneStartSentAt;
         internal bool GameplayConfirmed;
+        internal int IntroSends;
+        internal float LastWaitLog;
         internal bool VoiceLinked;
         internal float LastRetryAt;
         internal float LastIntroSentAt;
