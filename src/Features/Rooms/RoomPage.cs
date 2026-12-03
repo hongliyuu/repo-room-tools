@@ -278,7 +278,7 @@ internal sealed class RoomPage : VisualElement
         SetControlEnabled(lateJoiningToggle, canConfigure);
         SetSwitchValue(lateJoiningToggle, lateJoining.DisplayEnabled);
         SetSwitchValue(roomNamePrefix, RoomStateSync.Read(lateJoining.PrefixPublicRoomName));
-        SetControlEnabled(roomNamePrefix, !RoomStateSync.IsGuest);
+        SetControlEnabled(roomNamePrefix, !RoomStateSync.IsGuest || RoomAdmins.CanAdminRequest);
         var inventory = RoomInventory.Instance;
         bool canChangeDropRule = current != null && ReferenceEquals(current, RoomControls.HostRoom) && inventory != null;
         SetSwitchValue(dropGearOnLeave, canChangeDropRule ? inventory!.DropOnLeave : null);
