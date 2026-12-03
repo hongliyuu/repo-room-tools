@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Logging;
+using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -219,7 +220,7 @@ internal sealed class RoundPage : VisualElement
 
         RoundControls.ReadExtractionPoints(points);
         RefreshManualExtraction();
-        bool canOpen = RoundControls.CanGoToShop;
+        bool canOpen = RoundControls.CanGoToShop || RoomAdmins.CanAdminRequest;
         bool canTeleport = canOpen && PlayerRoster.CanMoveLocalPlayer;
         if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen || canTeleportToPoints != canTeleport)
         {
@@ -300,22 +301,22 @@ internal sealed class RoundPage : VisualElement
             if (status is "extractionAvailable" or "extractionLocked")
             {
                 action = MakeButton(text["openExtraction"], () =>
-                    ApplyExtraction("openExtraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested", number), Surface, Ink);
+                    ApplyExtraction("openExtraction", () => RoundControls.TryOpenExtraction(point), "extractionRequested", number, point), Surface, Ink);
                 SetControlEnabled(action, status == "extractionAvailable" && canOpenPoints);
             }
             else if (canCancel || status is "extractionWarning" or "extractionSuccess")
             {
                 action = MakeButton(text["cancelExtraction"], () =>
-                    ApplyExtraction("cancelExtraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested", number), Surface, Ink);
-                SetControlEnabled(action, canCancel);
+                    ApplyExtraction("cancelExtraction", () => RoundControls.TryCancelExtraction(point), "cancelExtractionRequested", number, point), Surface, Ink);
+                SetControlEnabled(action, canCancel || RoomAdmins.CanAdminRequest);
             }
             else if (status == "extractionActive")
             {
                 var finish = MakeButton(text["finishExtraction"], null, ButtonTone.Caution);
                 finish.clicked += () => ConfirmationOverlay.Show(finish, text["confirmFinishExtraction"],
-                    () => ApplyExtraction("finishExtraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested", number),
+                    () => ApplyExtraction("finishExtraction", () => RoundControls.TryFinishExtraction(point), "finishExtractionRequested", number, point),
                     text.Format("finishExtractionPrompt", name), caution: true);
-                SetControlEnabled(finish, canFinish);
+                SetControlEnabled(finish, canFinish || RoomAdmins.CanAdminRequest);
                 action = finish;
             }
             var actions = MakeActionRow();
@@ -385,8 +386,21 @@ internal sealed class RoundPage : VisualElement
 
     private string MapName(Level level) => text.MapName(level);
 
-    private void ApplyExtraction(string operation, Func<bool> action, string success, int number)
+    private void ApplyExtraction(string operation, Func<bool> action, string success, int number, ExtractionPoint point)
     {
+        if (RoomAdmins.Instance is { } admins && admins.CanRequest
+            && point.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0)
+        {
+            var roundAction = operation switch
+            {
+                "openExtraction" => RoomAdmins.RoundAction.OpenExtraction,
+                "cancelExtraction" => RoomAdmins.RoundAction.CancelExtraction,
+                _ => RoomAdmins.RoundAction.FinishExtraction
+            };
+            string sent = admins.SendRound(roundAction, view.ViewID);
+            notify(text[sent], sent == "adminRequestSent");
+            return;
+        }
         var map = RunManager.instance ? RunManager.instance.levelCurrent : null;
         bool accepted = Apply(operation, action, success);
         activity.AddRoundAction(operation, accepted, map, "roomLevel", number);

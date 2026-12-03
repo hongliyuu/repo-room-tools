@@ -61,7 +61,8 @@ internal sealed class ManualExtraction
         instance = this;
     }
 
-    internal string? BlockReason => RoomControls.CurrentRoom != null && RoomControls.HostRoom == null ? "midRunHostOnly"
+    internal string? BlockReason => RoomControls.CurrentRoom != null && RoomControls.HostRoom == null
+        && !RoomAdmins.CanAdminRequest ? "midRunHostOnly"
         : Chainloader.PluginInfos.ContainsKey("Vippy.BigFriendlyButton") ? "manualExtractionExternal"
         : instance != this ? "manualExtractionUnavailable" : null;
 
