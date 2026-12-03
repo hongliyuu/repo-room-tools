@@ -36,19 +36,6 @@ internal static class TeamUpgradePatches
         }
     }
 
-    [HarmonyPatch(typeof(ItemToggle), nameof(ItemToggle.ToggleItem))]
-    private static class BlockLocalToggle
-    {
-        private static bool Prefix(ItemToggle __instance, bool __0, int __1) =>
-            !__0 || TeamUpgrades.Instance?.IsItemLocked(__instance, __1) != true;
-    }
-
-    [HarmonyPatch(typeof(ItemToggle), "Start")]
-    private static class ItemReady
-    {
-        private static void Postfix(ItemToggle __instance) => TeamUpgrades.Instance?.TrackItem(__instance);
-    }
-
     [HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.OnPlayerEnteredRoom))]
     private static class PlayerEntered
     {

@@ -834,7 +834,6 @@ internal sealed class LateJoining
             bool inLevel = GetStage(arrival.Scene.Level) == Stage.Level;
             TeamUpgrades.Instance?.PreparePlayer(avatar);
             PunManager.instance.SyncAllDictionaries();
-            TeamUpgrades.Instance?.SyncItemLocks(arrival.Player);
             if (inLevel)
                 LateJoinLevel.SyncBeforeSpawn(arrival.Scene, arrival.Player);
 

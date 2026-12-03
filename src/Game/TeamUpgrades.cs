@@ -51,11 +51,9 @@ internal sealed class TeamUpgrades
 
     private static readonly FieldInfo? Health = AccessTools.Field(typeof(PlayerHealth), "health");
     private static readonly FieldInfo? HealthSet = AccessTools.Field(typeof(PlayerHealth), "healthSet");
-    private static readonly FieldInfo? ToggleDisabled = AccessTools.Field(typeof(ItemToggle), "disabled");
     private static readonly FieldInfo? TogglePlayer = AccessTools.Field(typeof(ItemToggle), "playerTogglePhotonID");
     private readonly Rule[] rules = Array.ConvertAll(Attributes, _ => new Rule());
     private readonly Dictionary<(string Id, int Index), (int Baseline, int Level)> temporary = new();
-    private readonly Dictionary<ItemToggle, int> lockedItems = new();
     private readonly ManualLogSource logger;
     private readonly ConfigEntry<bool> shareUpgrades;
     private readonly ConfigEntry<int>[] savedLimits;
@@ -82,7 +80,7 @@ internal sealed class TeamUpgrades
         for (int i = 0; i < rules.Length; i++)
             rules[i].Limit = savedLimits[i].Value;
     }
-    internal static bool HasRequiredFields => Health != null && HealthSet != null && ToggleDisabled != null && TogglePlayer != null;
+    internal static bool HasRequiredFields => Health != null && HealthSet != null && TogglePlayer != null;
     internal static bool InRun => RunManager.instance && RunManager.instance.levelCurrent
         && (SemiFunc.RunIsLevel() || SemiFunc.RunIsShop() || SemiFunc.RunIsLobby());
     private static bool HasAuthority => GameManager.instance
@@ -105,7 +103,6 @@ internal sealed class TeamUpgrades
                 rule.TeamLevel = null;
             temporary.Clear();
             restoredScene = null;
-            lockedItems.Clear();
         }
         else if (stats != currentStats)
         {
@@ -120,7 +117,6 @@ internal sealed class TeamUpgrades
         temporary.Clear();
         foreach (var rule in rules)
             rule.TeamLevel = null;
-        RefreshLocks();
     }
 
     internal void RestoreRules()
@@ -140,7 +136,6 @@ internal sealed class TeamUpgrades
                 else if (rule.Limit > 0)
                     ApplyIndividualCap(i);
             }
-            RefreshItemLocks();
         }
         catch (Exception error)
         {
@@ -260,7 +255,6 @@ internal sealed class TeamUpgrades
         for (int i = 0; i < edits.Length; i++)
             if (edits[i].Limit.HasValue)
                 savedLimits[i].Value = rules[i].Limit;
-        RefreshItemLocks();
         logger.LogInfo($"Team upgrade settings applied: shared={shared}, edited={edits.Count(edit => edit.Level.HasValue || edit.Limit.HasValue)}.");
         return true;
     }
@@ -490,7 +484,6 @@ internal sealed class TeamUpgrades
                 int previous = rule.TeamLevel ?? before;
                 int target = NextSharedLevel(previous, rule.Limit);
                 SetTeamLevel(index, target, id, target == previous ? health : null);
-                RefreshItemLocks();
             }
             else if (rule.Limit > 0 && levels[id] > rule.Limit)
             {
@@ -508,86 +501,7 @@ internal sealed class TeamUpgrades
     internal static int NextSharedLevel(int current, int limit) =>
         (limit > 0 && current >= limit) || current == int.MaxValue ? current : current + 1;
 
-    internal void TrackItem(ItemToggle toggle)
-    {
-        if (!HasAuthority || !InRun)
-            return;
-        RefreshSession();
-        if (!Shared || !toggle.TryGetComponent<ItemUpgrade>(out var item))
-            return;
-        int index = FindAttribute(item);
-        if (index >= 0)
-            UpdateItemLock(index, toggle);
-    }
-
-    internal bool IsItemLocked(ItemToggle toggle, int viewId)
-    {
-        if (lockedItems.ContainsKey(toggle))
-            return true;
-        if (!HasAuthority || !StatsManager.instance || !rules.Any(rule => rule.Limit > 0)
-            || !toggle.TryGetComponent<ItemUpgrade>(out var item))
-            return false;
-        int index = FindAttribute(item);
-        if (index < 0 || rules[index].Limit == 0)
-            return false;
-        var avatar = SemiFunc.PlayerAvatarGetFromPhotonID(viewId);
-        return avatar && Attributes[index].Levels(StatsManager.instance)
-            .GetValueOrDefault(SemiFunc.PlayerGetSteamID(avatar)) >= rules[index].Limit;
-    }
-
-    private void RefreshItemLocks()
-    {
-        ForgetDestroyedItems();
-        if (lockedItems.Count == 0 && (!Shared || !rules.Any(rule => rule.Limit > 0 && rule.TeamLevel >= rule.Limit)))
-            return;
-        foreach (var item in UnityEngine.Object.FindObjectsByType<ItemUpgrade>(FindObjectsSortMode.None))
-        {
-            int index = FindAttribute(item);
-            if (index >= 0 && item.TryGetComponent<ItemToggle>(out var toggle))
-                UpdateItemLock(index, toggle);
-        }
-    }
-
-    private void UpdateItemLock(int index, ItemToggle toggle)
-    {
-        var rule = rules[index];
-        bool locked = Shared && rule.Limit > 0 && rule.TeamLevel >= rule.Limit;
-        if (locked == lockedItems.ContainsKey(toggle))
-            return;
-        if (locked && ToggleDisabled?.GetValue(toggle) is not false)
-            return;
-        if (!SetItemDisabled(toggle, locked))
-            return;
-        if (locked)
-            lockedItems.Add(toggle, index);
-        else
-            lockedItems.Remove(toggle);
-    }
-
-    private bool SetItemDisabled(ItemToggle toggle, bool disabled)
-    {
-        if (!multiplayer)
-        {
-            toggle.ToggleDisable(disabled);
-            return true;
-        }
-        if (!toggle.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)
-            return false;
-        // ItemToggle.Start may not have cached the view when a new item is found.
-        view.RPC("ToggleDisableRPC", RpcTarget.All, disabled);
-        return true;
-    }
-
-    internal void SyncItemLocks(Player player)
-    {
-        foreach (var toggle in lockedItems.Keys)
-        {
-            if (toggle && toggle.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0)
-                view.RPC("ToggleDisableRPC", player, true);
-        }
-    }
-
-    // 中途加入者完成生成后补发有效的升级数据和升级道具占用状态。
+    // 中途加入者完成生成后补发有效的升级数据；升级道具不因上限被禁用，使用后由 FinishPurchase 压回上限。
     internal void SyncFinishingArrival(PlayerAvatar avatar, Player player)
     {
         if (!RequiresPlayerIdentity)
@@ -607,36 +521,11 @@ internal sealed class TeamUpgrades
             int level = attribute.Levels(StatsManager.instance).GetValueOrDefault(id);
             view.RPC(nameof(PunManager.UpdateStatRPC), player, attribute.Stat, id, level);
         }
-        SyncItemLocks(player);
         logger.LogInfo($"Team upgrade sync: actor={player.ActorNumber}, shared={Shared}, attributes={Attributes.Length}.");
-    }
-
-    internal void ForgetDestroyedItems()
-    {
-        foreach (var item in lockedItems.Keys.Where(item => !item).ToArray())
-            lockedItems.Remove(item);
-    }
-
-    private void RefreshLocks()
-    {
-        if (lockedItems.Count == 0 || !HasAuthority)
-            return;
-        ForgetDestroyedItems();
-        foreach (var entry in lockedItems.ToArray())
-            UpdateItemLock(entry.Value, entry.Key);
     }
 
     internal void Dispose()
     {
-        if (HasAuthority && room == RoomControls.CurrentRoom)
-        {
-            foreach (var toggle in lockedItems.Keys)
-            {
-                if (toggle)
-                    SetItemDisabled(toggle, false);
-            }
-        }
-        lockedItems.Clear();
         temporary.Clear();
     }
 }

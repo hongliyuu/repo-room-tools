@@ -385,7 +385,6 @@ internal sealed class RoomToolsRuntime : IDisposable
         cartCargoScaling.Reset();
         playerActions.Reset();
         checkpoints.Reset();
-        teamUpgrades.ForgetDestroyedItems();
         nextRoomCheck = 0;
         menu?.OnSceneChanged();
     }
