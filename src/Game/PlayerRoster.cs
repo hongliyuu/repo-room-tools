@@ -36,7 +36,7 @@ internal static partial class PlayerRoster
 
     internal sealed class TeamTruckLanding
     {
-        internal TeamTruckLanding(Vector3 origin) => Candidates = SceneSpawning.TruckCandidates(origin).ToArray();
+        internal TeamTruckLanding(Vector3 origin) => Candidates = ScenePlacement.TruckCandidates(origin).ToArray();
 
         internal readonly (Vector3 Position, Collider Volume)[] Candidates;
         internal readonly List<Vector3> Reserved = new();

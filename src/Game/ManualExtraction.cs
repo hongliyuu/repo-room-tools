@@ -254,7 +254,7 @@ internal sealed partial class ManualExtraction
             localFace = localFace.z < 0f ? Vector3.back : Vector3.forward;
         }
         var rotation = Quaternion.LookRotation(outward) * Quaternion.Inverse(Quaternion.LookRotation(localFace));
-        if (SceneSpawning.FindBounds(prefab, rotation, scale) is { } bounds)
+        if (ScenePlacement.FindBounds(prefab, rotation, scale) is { } bounds)
             edge += Vector3.up * (bounds.extents.y + 0.05f) - bounds.center;
         return (edge, rotation, scale);
     }

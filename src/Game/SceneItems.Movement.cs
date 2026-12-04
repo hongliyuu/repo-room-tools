@@ -95,9 +95,9 @@ internal static partial class SceneItems
         float start = Mathf.Min(objectBounds.extents.x, objectBounds.extents.z) + 0.85f;
         float searchRadius = Mathf.Max(start + 3.6f, 6f);
         var bottom = new Vector3(objectBounds.center.x, objectBounds.min.y, objectBounds.center.z);
-        foreach (var candidate in SceneSpawning.NearbyCandidates(feet, rotation, start, searchRadius))
+        foreach (var candidate in ScenePlacement.NearbyCandidates(feet, rotation, start, searchRadius))
         {
-            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.8f, out var floor))
+            if (!ScenePlacement.TryLandingFloor(candidate, terrain, 0.8f, out var floor))
                 continue;
 
             if (Physics.Linecast(eye, floor.point + Vector3.up, terrain, QueryTriggerInteraction.Ignore)

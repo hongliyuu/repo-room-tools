@@ -165,7 +165,7 @@ internal static partial class PlayerRoster
             foreach (float offset in new[] { 0f, -0.8f, 0.8f, -1.6f, 1.6f, -2.4f, 2.4f })
             {
                 var probe = ramp + outward * (frontEdge + distance) + right * offset;
-                if (!SceneSpawning.TryLandingFloor(probe, terrain, 0.7f, out var floor))
+                if (!ScenePlacement.TryLandingFloor(probe, terrain, 0.7f, out var floor))
                     continue;
 
                 var feet = floor.point + Vector3.up * 0.05f;
@@ -208,7 +208,7 @@ internal static partial class PlayerRoster
                 return LandInTruck(feet);
             }
 
-            foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.8f, 2.6f)
+            foreach (var candidate in ScenePlacement.NearbyCandidates(origin, rotation, 0.8f, 2.6f)
                 .Prepend(origin))
             {
                 if (!TryTruckLanding(mover, candidate, terrain, players, out var feet, reserved: destinations.Reserved))
@@ -242,7 +242,7 @@ internal static partial class PlayerRoster
         int terrain = LayerMask.GetMask("Default");
         Physics.SyncTransforms();
         var players = SemiFunc.PlayerGetAll();
-        foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.8f, 2.6f).Prepend(origin))
+        foreach (var candidate in ScenePlacement.NearbyCandidates(origin, rotation, 0.8f, 2.6f).Prepend(origin))
         {
             if (TryTruckLanding(avatar, candidate, terrain, players, out var feet))
                 return (feet, rotation);
@@ -254,7 +254,7 @@ internal static partial class PlayerRoster
         List<PlayerAvatar> players, out Vector3 feet, Collider? truckVolume = null, List<Vector3>? reserved = null)
     {
         feet = default;
-        if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
+        if (!ScenePlacement.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
             return false;
         var landing = floor.point + Vector3.up * 0.05f;
         var roomProbe = landing + Vector3.up * 0.5f;
@@ -279,9 +279,9 @@ internal static partial class PlayerRoster
         int terrain = LayerMask.GetMask("Default");
         Physics.SyncTransforms();
         var players = SemiFunc.PlayerGetAll();
-        foreach (var candidate in SceneSpawning.NearbyCandidates(origin, rotation, 0.85f, radius))
+        foreach (var candidate in ScenePlacement.NearbyCandidates(origin, rotation, 0.85f, radius))
         {
-            if (!SceneSpawning.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
+            if (!ScenePlacement.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
                 continue;
             var feet = floor.point + Vector3.up * 0.05f;
             if (Physics.Linecast(origin + Vector3.up, feet + Vector3.up, terrain, QueryTriggerInteraction.Ignore)
