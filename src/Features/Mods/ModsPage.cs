@@ -78,10 +78,11 @@ internal sealed class ModsPage : VisualElement
             installedLabel.text = isInstalled ? text["modsInstalledBadge"] : text["modsRecommendedBadge"];
             installedLabel.style.color = isInstalled ? Positive : Muted;
             row.Add(installedLabel);
-            var description = MakeLabel($"{mod.Description} {mod.Link}", SmallText, Muted);
+            var description = MakeLabel(mod.Description, SmallText, Muted);
             description.style.whiteSpace = WhiteSpace.Normal;
             description.style.flexGrow = 1;
             row.Add(description);
+            row.Add(MakeButton(text["modsOpenLink"], () => Application.OpenURL(mod.Link)));
         }
         content.Add(recommended);
         status.text = selected == null ? text["modsSelectHint"] : text["modsConfigHint"];
@@ -115,6 +116,7 @@ internal sealed class ModsPage : VisualElement
         if (entry.SettingType == typeof(bool) && entry is ConfigEntry<bool> boolean)
         {
             AddCompactSwitch(parent, entry.Definition.Key, boolean.Value, value => Save(entry, value));
+            AddHint(parent, entry);
             return;
         }
 
@@ -129,6 +131,7 @@ internal sealed class ModsPage : VisualElement
                 catch { dropdown.SetValueWithoutNotify(entry.BoxedValue.ToString()); }
             });
             row.Add(dropdown);
+            AddHint(parent, entry);
             return;
         }
 
@@ -144,10 +147,23 @@ internal sealed class ModsPage : VisualElement
                     TrySaveText(entry, field);
             });
             row.Add(field);
+            AddHint(parent, entry);
             return;
         }
 
         row.Add(MakeLabel(text["modsReadOnly"], SmallText, Muted));
+        AddHint(parent, entry);
+    }
+
+    private void AddHint(VisualElement parent, ConfigEntryBase entry)
+    {
+        string description = entry.Description.Description;
+        if (string.IsNullOrWhiteSpace(description))
+            return;
+        var hint = MakeLabel(description, SmallText, Muted);
+        hint.style.whiteSpace = WhiteSpace.Normal;
+        hint.style.marginBottom = 4;
+        parent.Add(hint);
     }
 
     private void TrySaveText(ConfigEntryBase entry, TextField field)
@@ -170,15 +186,19 @@ internal sealed class ModsPage : VisualElement
     private void Save(ConfigEntryBase entry, object value)
     {
         if (entry.Description.AcceptableValues?.IsValid(value) == false)
+        {
+            status.text = text["modsInvalidValue"];
             return;
+        }
         try
         {
             entry.BoxedValue = value;
             entry.ConfigFile.Save();
+            status.text = text["modsSaved"];
         }
         catch
         {
-            // 目标模组配置异常时保留原值，页面下一次刷新会回填原配置。
+            status.text = text["modsSaveFailed"];
         }
     }
 }
