@@ -54,7 +54,7 @@ internal static class ModCatalog
     {
         new RecommendedMod("CarryFriend", "背起队友功能由 CarryFriend 自己实现。", "zichen.carryfriend",
             "https://thunderstore.io/c/repo/p/Zichen/CarryFriend/"),
-        new RecommendedMod("ShrinkCart", "购物车缩小功能由 ShrinkCart 自己实现。", "", 
+        new RecommendedMod("ShrinkCart", "购物车缩小功能由 ShrinkCart 自己实现。", "",
             "https://thunderstore.io/c/repo/p/AngelcoMilk/ShrinkCart/")
     };
 
