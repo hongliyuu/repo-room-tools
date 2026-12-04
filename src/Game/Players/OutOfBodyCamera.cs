@@ -1,6 +1,5 @@
 using BepInEx.Configuration;
 using HarmonyLib;
-using RoomTools.Features.Players;
 using UnityEngine;
 
 namespace RoomTools.Game;

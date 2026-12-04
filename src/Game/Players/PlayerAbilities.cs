@@ -1,7 +1,6 @@
 using BepInEx.Configuration;
 using HarmonyLib;
 using Photon.Pun;
-using RoomTools.Features.Players;
 using UnityEngine;
 
 namespace RoomTools.Game;

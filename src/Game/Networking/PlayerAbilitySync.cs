@@ -3,7 +3,6 @@ using BepInEx.Configuration;
 using ExitGames.Client.Photon;
 using Photon.Pun;
 using Photon.Realtime;
-using RoomTools.Features.Players;
 using UnityEngine;
 
 namespace RoomTools.Game;

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Photon.Pun;
-using RoomTools.Features.Players;
 using RoomTools.Features.Vehicles;
 using UnityEngine;
 using Object = UnityEngine.Object;

@@ -1,4 +1,4 @@
-namespace RoomTools.Features.Players;
+namespace RoomTools.Game;
 
 internal enum PlayerLife
 {

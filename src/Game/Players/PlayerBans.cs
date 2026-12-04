@@ -6,7 +6,6 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using Photon.Realtime;
-using RoomTools.Features.Players;
 using UnityEngine;
 
 namespace RoomTools.Game;

@@ -5,7 +5,6 @@ using ExitGames.Client.Photon;
 using HarmonyLib;
 using Photon.Pun;
 using Photon.Realtime;
-using RoomTools.Features.Players;
 using RoomTools.Localization;
 using UnityEngine;
 
