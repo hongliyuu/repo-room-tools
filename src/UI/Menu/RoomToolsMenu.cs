@@ -8,6 +8,7 @@ using Photon.Realtime;
 using RoomTools.Features.Display;
 using RoomTools.Features.Enemies;
 using RoomTools.Features.Items;
+using RoomTools.Features.Mods;
 using RoomTools.Features.Vehicles;
 using RoomTools.Features.Players;
 using RoomTools.Features.Rooms;
@@ -181,6 +182,8 @@ internal sealed class RoomToolsMenu : IDisposable
             Watch(page, page.Refresh);
             return page;
         });
+
+    internal void AddMods() => AddPage<ModsPage>("modsTitle", "cards", (text, _) => new ModsPage(text));
 
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {

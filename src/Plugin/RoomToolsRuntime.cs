@@ -91,6 +91,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddAppearance(thirdPerson, outOfBody);
         menu.AddLabels();
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
+        menu.AddMods();
         menu.AddSettings(voiceSetting, activity);
         menu.Initialize();
 
