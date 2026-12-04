@@ -3,6 +3,7 @@
 ## 项目结构
 
 - 新增和改写代码优先按功能归属组织。页面、设置、业务操作和专用补丁放在对应的 `src/Features/<功能>/`。跨功能共用的游戏接入放在 `src/Game/`，公共 UI 控件和窗口放在 `src/UI/`。
+- `src/Game/` 按领域放在二级目录：`Enemies/`、`Items/`、`Networking/`、`Players/`、`Rooms/`、`Rounds/`、`Saves/`、`Spawning/`、`UI/`、`World/`。同一 partial 类型的所有文件放在同一目录，用 `类型名.职责.cs` 标明拆分职责；现有 `RoomTools.Game` 命名空间保持不变。
 - BepInEx 入口、功能接线和补丁生命周期归 `src/Plugin/`。入口只接收 Unity 生命周期回调，运行模块按功能接线和调度。
 - 页面调用业务操作入口。权限、场景和目标检查集中在操作入口，界面读取同一套可用性规则。具体页面组装和刷新归 RoomTools 菜单。
 - 新版 UI 用 C# 和 Unity UI Toolkit 实现。`src/UI/Menu/` 放菜单接线、主窗口和组件预览页，`Controls/` 放公共控件，`Styling/` 放主题和基础样式。命名空间跟随目录。上游设计系统的本地参考路径见 [新版 UI 的落点](docs/TECHNICAL.md#新版-ui-的落点)。
