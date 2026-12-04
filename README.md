@@ -15,22 +15,21 @@ Host tools and room management for R.E.P.O. Press `Insert` to open.
 - **物品与载具**：查找和传送场上物品、充电、恢复价值；生成装备、贵重物、怪物和载具。
 - **怪物**：击杀、冻结、保护和生成。
 - **升级**：共享升级、等级上限和临时调整。
-- **辅助**：第三人称、灵魂出窍、透视与扫描、背起队友。
+- **辅助**：第三人称、灵魂出窍、透视与扫描。
+- **模组管理**：查看已加载模组、编辑可读配置，并浏览 CarryFriend、ShrinkCart 等推荐模组。
 - **管理员**：安装 RoomTools 的管理员可请求房主执行大部分房间操作，但不能操作房主、授予管理员或管理存档。
 
-### 必需依赖
+### 依赖与推荐模组
 
 - **BepInEx 5**
-- **ScalerCore 1.1.1 或更高**
-- **CarryFriend 1.0.5**
 
-ScalerCore 用于购物车货物缩小和队友缩放，CarryFriend 用于背起队友。
+CarryFriend 和 ShrinkCart 是可选推荐模组。RoomTools 只提供统一的模组管理入口和安装建议，不实现这些模组的运行逻辑。
 
 ### 安装
 
-在模组管理器中搜索 `RoomTools` 并安装，管理器会同时安装依赖。手动安装步骤如下。
+在模组管理器中搜索 `RoomTools` 并安装。CarryFriend、ShrinkCart 等推荐模组按需单独安装。手动安装步骤如下。
 
-1. 安装以上依赖。
+1. 安装 BepInEx 5。
 2. 将 `RoomTools.dll` 放入 `BepInEx/plugins/`。
 3. 启动游戏，按 `Insert` 打开面板。
 
@@ -58,22 +57,21 @@ BepInEx/config/hongliyuu.roomtools.cfg
 - **Items & Vehicles**: Find and teleport scene items, recharge, restore value; spawn equipment, valuables, enemies and vehicles.
 - **Enemies**: Kill, freeze, protect and spawn.
 - **Upgrades**: Shared upgrades, level limits and temporary adjustments.
-- **Extras**: Third-person camera, out-of-body camera, ESP/scan labels and carrying teammates.
+- **Extras**: Third-person camera, out-of-body camera and ESP/scan labels.
+- **Mod manager**: View loaded mods, edit supported configuration values and browse recommended mods such as CarryFriend and ShrinkCart.
 - **Admins**: Admins with RoomTools can request most room actions from the host, but cannot target the host, grant admins or manage saves.
 
-### Required Dependencies
+### Dependencies and Recommended Mods
 
 - **BepInEx 5**
-- **ScalerCore 1.1.1 or newer**
-- **CarryFriend 1.0.5**
 
-ScalerCore provides cart cargo shrinking and teammate scaling. CarryFriend provides teammate carrying.
+CarryFriend and ShrinkCart are optional recommended mods. RoomTools only provides a unified mod management page and installation suggestions; those mods own their runtime behavior.
 
 ### Installation
 
-Search for `RoomTools` in your mod manager and install it with its dependencies. For manual installation, follow the steps below.
+Search for `RoomTools` in your mod manager. Install CarryFriend and ShrinkCart separately when needed. For manual installation, follow the steps below.
 
-1. Install the dependencies above.
+1. Install BepInEx 5.
 2. Place `RoomTools.dll` in `BepInEx/plugins/`.
 3. Launch the game and press `Insert`.
 

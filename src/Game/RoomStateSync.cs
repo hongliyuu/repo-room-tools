@@ -17,7 +17,7 @@ internal sealed class RoomStateSync : IDisposable
     private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
     {
         "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
-        "Items", "ChargingStation", "Vehicles", "CartShrink", "TeamUpgrades",
+        "Items", "ChargingStation", "Vehicles", "TeamUpgrades",
     };
     private static readonly HashSet<string> MigrationSections = new(StringComparer.Ordinal)
     {
@@ -47,7 +47,6 @@ internal sealed class RoomStateSync : IDisposable
     private Dictionary<string, object>? lastHostSettings;
     private int[]? lastUpgradeRules;
     private int lastHostActor;
-    private bool carryRulesRegistered;
     private Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? progress;
 
     internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config, RoomAdmins admins,
@@ -194,7 +193,6 @@ internal sealed class RoomStateSync : IDisposable
 
     private Hashtable ReadSettings()
     {
-        RegisterCarryRules();
         var values = new Hashtable();
         foreach (var (key, entry) in settings)
             values[key] = entry.SettingType.IsEnum ? entry.BoxedValue.ToString() : entry.BoxedValue;
@@ -203,7 +201,6 @@ internal sealed class RoomStateSync : IDisposable
 
     private Dictionary<string, object> ValidateSettings(Hashtable values)
     {
-        RegisterCarryRules();
         var valid = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var (key, entry) in settings)
         {
@@ -219,16 +216,6 @@ internal sealed class RoomStateSync : IDisposable
                 valid.Add(key, received);
         }
         return valid;
-    }
-
-    // 背负总开关是本机偏好，只登记双方兼容的四项房间参数。
-    private void RegisterCarryRules()
-    {
-        if (carryRulesRegistered || CarryFriendSettings.Read(out _) is not { } carry)
-            return;
-        foreach (var entry in carry.SharedRules)
-            settings.Add(Key(entry.Definition), entry);
-        carryRulesRegistered = true;
     }
 
     private static bool ValidRules(int[] values)

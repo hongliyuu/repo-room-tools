@@ -32,7 +32,6 @@ internal sealed class RoomToolsRuntime : IDisposable
     private ManualExtraction manualExtraction = null!;
     private VehicleRules vehicleRules = null!;
     private VehicleCargoRules vehicleCargoRules = null!;
-    private CartCargoScaling cartCargoScaling = null!;
     private ShopDrawRules shopDrawRules = null!;
     private LabelSettings labelSettings = null!;
     private EnemyHealthSync enemyHealthSync = null!;
@@ -88,11 +87,10 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
         menu.AddEnemies(enemySpawnMultiplier);
         menu.AddItems(itemProtection, orbRules, battery, station);
-        menu.AddVehicles(vehicleRules, vehicleCargoRules, battery, cartCargoScaling);
+        menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
         menu.AddAppearance(thirdPerson, outOfBody);
         menu.AddLabels();
         menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
-        menu.AddCarry();
         menu.AddSettings(voiceSetting, activity);
         menu.Initialize();
 
@@ -215,8 +213,6 @@ internal sealed class RoomToolsRuntime : IDisposable
     {
         vehicleRules = new VehicleRules(config);
         vehicleCargoRules = new VehicleCargoRules(config);
-        cartCargoScaling = new CartCargoScaling(config, logger);
-        lifetime.Install("cart-scale", cartCargoScaling.Install, cartCargoScaling.Uninstall);
         lifetime.Install("vehicles", vehicleRules.Install, vehicleRules.Uninstall);
         lifetime.Install("vehicle-cargo", vehicleCargoRules.Install, vehicleCargoRules.Uninstall);
     }
@@ -320,7 +316,6 @@ internal sealed class RoomToolsRuntime : IDisposable
             teamUpgrades.RestoreRules();
             menu.RefreshAppearance();
             roomStateSync.Refresh(now);
-            CarryFriendSettings.Tick();
             playerAbilities.RefreshRoom(now);
             loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();
@@ -335,7 +330,6 @@ internal sealed class RoomToolsRuntime : IDisposable
         }
 
         LateJoinWorldState.Tick();
-        cartCargoScaling.Refresh();
         manualExtraction.Refresh();
 
         var page = NativeMenu.GetCurrentPage();
@@ -385,7 +379,6 @@ internal sealed class RoomToolsRuntime : IDisposable
         playerAbilities.StopFlight();
         thirdPerson.Reset();
         outOfBody.Reset();
-        cartCargoScaling.Reset();
         playerActions.Reset();
         checkpoints.Reset();
         nextRoomCheck = 0;

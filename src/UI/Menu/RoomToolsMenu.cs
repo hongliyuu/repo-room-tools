@@ -150,7 +150,7 @@ internal sealed class RoomToolsMenu : IDisposable
         return page;
     });
 
-    internal void AddVehicles(VehicleRules vehicleRules, VehicleCargoRules cargoRules, BatteryRules battery, CartCargoScaling scaling) =>
+    internal void AddVehicles(VehicleRules vehicleRules, VehicleCargoRules cargoRules, BatteryRules battery) =>
         AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
         {
             var vehicles = new SceneObjectsList(text, logger, Notify);
@@ -159,8 +159,7 @@ internal sealed class RoomToolsMenu : IDisposable
             Watch(spawn, () => spawn.Refresh());
             return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
                 (text["spawnVehicles"], spawn),
-                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)),
-                (text["itemCartSettings"], VehicleSettingsPages.Cart(text, scaling)));
+                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)));
         });
 
     internal void AddAppearance(ThirdPersonCamera camera, OutOfBodyCamera outOfBody) =>
@@ -182,8 +181,6 @@ internal sealed class RoomToolsMenu : IDisposable
             Watch(page, page.Refresh);
             return page;
         });
-
-    internal void AddCarry() => AddPage<TeammateCarryPage>("carryTitle", "bag", (text, _) => new TeammateCarryPage(text));
 
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {

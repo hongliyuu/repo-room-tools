@@ -7,8 +7,6 @@ using UnityEngine.SceneManagement;
 namespace RoomTools;
 
 [BepInPlugin(PluginId, "RoomTools", "0.0.1")]
-[BepInDependency(CartCargoScaling.ScalerCoreId, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(CarryFriendSettings.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class RoomToolsPlugin : BaseUnityPlugin
 {
     private const string PluginId = "hongliyuu.roomtools";
