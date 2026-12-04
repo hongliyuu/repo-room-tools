@@ -116,6 +116,7 @@ internal sealed class ModsPage : VisualElement
         if (entry.SettingType == typeof(bool) && entry is ConfigEntry<bool> boolean)
         {
             AddCompactSwitch(parent, entry.Definition.Key, boolean.Value, value => Save(entry, value));
+            parent.Add(MakeButton(text["modsReset"], () => Reset(entry)));
             AddHint(parent, entry);
             return;
         }
@@ -131,6 +132,7 @@ internal sealed class ModsPage : VisualElement
                 catch { dropdown.SetValueWithoutNotify(entry.BoxedValue.ToString()); }
             });
             row.Add(dropdown);
+            row.Add(MakeButton(text["modsReset"], () => Reset(entry)));
             AddHint(parent, entry);
             return;
         }
@@ -147,6 +149,7 @@ internal sealed class ModsPage : VisualElement
                     TrySaveText(entry, field);
             });
             row.Add(field);
+            row.Add(MakeButton(text["modsReset"], () => Reset(entry)));
             AddHint(parent, entry);
             return;
         }
@@ -158,6 +161,11 @@ internal sealed class ModsPage : VisualElement
     private void AddHint(VisualElement parent, ConfigEntryBase entry)
     {
         string description = entry.Description.Description;
+        string defaultValue = Convert.ToString(entry.DefaultValue, CultureInfo.InvariantCulture) ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(defaultValue))
+            description = $"{description} {text.Format("modsDefault", defaultValue)}";
+        if (entry.Description.AcceptableValues is { } acceptable)
+            description += $" {text["modsAllowed"]} {acceptable}";
         if (string.IsNullOrWhiteSpace(description))
             return;
         var hint = MakeLabel(description, SmallText, Muted);
@@ -165,6 +173,8 @@ internal sealed class ModsPage : VisualElement
         hint.style.marginBottom = 4;
         parent.Add(hint);
     }
+
+    private void Reset(ConfigEntryBase entry) => Save(entry, entry.DefaultValue);
 
     private void TrySaveText(ConfigEntryBase entry, TextField field)
     {
