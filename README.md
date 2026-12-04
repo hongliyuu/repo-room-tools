@@ -3,6 +3,8 @@
 R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。  
 Host tools and room management for R.E.P.O. Press `Insert` to open.
 
+**QQ 游戏交流群 235823110** · QQ community for game discussion and mod feedback.
+
 ## 中文
 
 ### 功能
@@ -25,6 +27,8 @@ Host tools and room management for R.E.P.O. Press `Insert` to open.
 ScalerCore 用于购物车货物缩小和队友缩放，CarryFriend 用于背起队友。
 
 ### 安装
+
+在模组管理器中搜索 `RoomTools` 并安装，管理器会同时安装依赖。手动安装步骤如下。
 
 1. 安装以上依赖。
 2. 将 `RoomTools.dll` 放入 `BepInEx/plugins/`。
@@ -66,6 +70,8 @@ BepInEx/config/hongliyuu.roomtools.cfg
 ScalerCore provides cart cargo shrinking and teammate scaling. CarryFriend provides teammate carrying.
 
 ### Installation
+
+Search for `RoomTools` in your mod manager and install it with its dependencies. For manual installation, follow the steps below.
 
 1. Install the dependencies above.
 2. Place `RoomTools.dll` in `BepInEx/plugins/`.

@@ -31,8 +31,6 @@ internal sealed class LoadingStatus
         internal Stage Phase;
         internal string StageKey => StageKeys[(int)Phase];
         internal int Seconds;
-        internal bool AvatarFound;
-        internal bool AnimationDone;
         internal bool Ready => Phase is Stage.Ready or Stage.LocalReady;
         internal bool ReportedDelay;
         internal string KickStatus = "";
@@ -131,9 +129,6 @@ internal sealed class LoadingStatus
                 continue;
             if (!players.TryGetValue(player.ActorNumber, out var entry) || !ReferenceEquals(entry.Player, player))
                 players[player.ActorNumber] = entry = new Entry(player, now);
-            var avatar = SemiFunc.PlayerAvatarGetFromPhotonPlayer(player);
-            entry.AvatarFound = avatar;
-            entry.AnimationDone = avatar && LateJoinIntro.OwnAnimationCompleted(avatar);
             var phase = introReady != null ? (introReady.Contains(player.ActorNumber) ? Stage.Ready : Stage.Intro)
                 : spawn?.Contains(player) == true ? Stage.Ready
                 : player.IsLocal && localSpawned ? Stage.LocalReady
