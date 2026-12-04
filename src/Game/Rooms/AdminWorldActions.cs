@@ -1,6 +1,5 @@
 using Photon.Pun;
 using Photon.Realtime;
-using RoomTools.Features.Items;
 
 namespace RoomTools.Game;
 

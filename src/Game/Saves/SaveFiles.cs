@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace RoomTools.Features.Saves;
+namespace RoomTools.Game;
 
 internal static class SaveFiles
 {

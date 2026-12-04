@@ -1,9 +1,8 @@
 using HarmonyLib;
 using Photon.Pun;
-using RoomTools.Game;
 using UnityEngine;
 
-namespace RoomTools.Features.Items;
+namespace RoomTools.Game;
 
 internal static class SceneItemActions
 {
