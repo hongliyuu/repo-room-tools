@@ -69,10 +69,12 @@ internal sealed class VehicleRules
         harmony.PatchAll(typeof(PitForce));
         LiftInput.Install();
         Instance = this;
+        SceneItems.VehicleMoved += OnVehicleMoved;
     }
 
     internal void Uninstall()
     {
+        SceneItems.VehicleMoved -= OnVehicleMoved;
         Reset();
         LiftInput.Dispose();
         Instance = null;
@@ -443,6 +445,8 @@ internal sealed class VehicleRules
         if (body)
             Instance?.ReleaseBody(body);
     }
+
+    private static void OnVehicleMoved(PhysGrabObject obj) => ForgetHover(obj.rb);
 
     // 传送、切关和卸载时撤回本插件加上的约束，保留原版的其他轴约束。
     internal void Reset()

@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Photon.Pun;
-using RoomTools.Features.Vehicles;
 using UnityEngine;
 
 namespace RoomTools.Game;
@@ -145,10 +144,7 @@ internal static partial class SceneItems
                 item.Teleport(position, facing);
             }
             if (movingVehicle)
-            {
-                VehicleRules.ForgetHover(obj.rb);
-                VehicleCargoRules.ForgetScan(obj);
-            }
+                VehicleMoved?.Invoke(obj);
             return true;
         }
 

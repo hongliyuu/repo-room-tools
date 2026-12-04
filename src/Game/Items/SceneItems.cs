@@ -4,7 +4,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Photon.Pun;
-using RoomTools.Features.Vehicles;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -20,6 +19,9 @@ internal static partial class SceneItems
     private static readonly ConditionalWeakTable<GameObject, MoveProtection> MovedItems = new();
     private static readonly System.Reflection.FieldInfo? NativeProtectionTime =
         AccessTools.Field(typeof(PhysGrabObject), "timerAlterIndestructible");
+
+    // 车辆功能在物品传送后清理自己的缓存，物品层不直接依赖车辆实现。
+    internal static event Action<PhysGrabObject>? VehicleMoved;
 
     internal enum Kind { Equipment, Valuable, Orb, CosmeticBox, Vehicle }
 

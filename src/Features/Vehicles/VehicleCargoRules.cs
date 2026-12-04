@@ -54,9 +54,14 @@ internal sealed class VehicleCargoRules
         harmony.PatchAll(typeof(CargoCompletion));
         harmony.PatchAll(typeof(CargoFull));
         instance = this;
+        SceneItems.VehicleMoved += ForgetScan;
     }
 
-    internal void Uninstall() => instance = null;
+    internal void Uninstall()
+    {
+        SceneItems.VehicleMoved -= ForgetScan;
+        instance = null;
+    }
 
     // 传送后从新位置开始扫描，避免把两个位置之间当成开车经过的路线。
     internal static void ForgetScan(PhysGrabObject obj)
