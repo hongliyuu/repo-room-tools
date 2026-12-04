@@ -99,7 +99,7 @@ internal sealed class ModsPage : VisualElement
             return;
         }
 
-        var entries = ModCatalog.ReadConfig(mod).ToArray();
+        var entries = ModConfigReader.Read(mod).ToArray();
         foreach (var group in entries.GroupBy(entry => entry.Key.Section, StringComparer.OrdinalIgnoreCase))
         {
             card.Add(MakeHeading(group.Key, SectionTitle));
@@ -195,20 +195,6 @@ internal sealed class ModsPage : VisualElement
 
     private void Save(ConfigEntryBase entry, object value)
     {
-        if (entry.Description.AcceptableValues?.IsValid(value) == false)
-        {
-            status.text = text["modsInvalidValue"];
-            return;
-        }
-        try
-        {
-            entry.BoxedValue = value;
-            entry.ConfigFile.Save();
-            status.text = text["modsSaved"];
-        }
-        catch
-        {
-            status.text = text["modsSaveFailed"];
-        }
+        status.text = ModConfigReader.TrySave(entry, value) ? text["modsSaved"] : text["modsSaveFailed"];
     }
 }

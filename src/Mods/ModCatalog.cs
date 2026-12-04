@@ -61,6 +61,4 @@ internal static class ModCatalog
     internal static bool IsInstalled(string pluginId) =>
         !string.IsNullOrWhiteSpace(pluginId) && Chainloader.PluginInfos.ContainsKey(pluginId);
 
-    internal static IEnumerable<KeyValuePair<ConfigDefinition, ConfigEntryBase>> ReadConfig(LoadedMod mod) =>
-        mod.Config ?? Enumerable.Empty<KeyValuePair<ConfigDefinition, ConfigEntryBase>>();
 }
