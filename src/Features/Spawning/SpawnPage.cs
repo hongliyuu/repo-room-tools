@@ -57,23 +57,21 @@ internal sealed partial class SpawnPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
 
-        var directory = MakeCard();
+        var directory = new SectionCard();
         directory.style.flexGrow = 1;
         directory.style.flexBasis = 0;
         directory.style.minHeight = 0;
         Add(directory);
 
-        var toolbar = MakeActionRow();
-        toolbar.style.flexShrink = 0;
-        toolbar.style.marginBottom = 6;
-        directory.Add(toolbar);
+        var toolbar = new ActionToolbar();
+        directory.AddContent(toolbar);
 
         (search, category) = AddSearchAndCategory(toolbar, text["spawnSearch"], text["spawnCategory"],
             new List<string> { text["spawnAll"] }, 0);
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.marginBottom = 5;
         Truncate(count);
-        directory.Add(count);
+        directory.AddContent(count);
 
         list = new ListView
         {
@@ -86,7 +84,7 @@ internal sealed partial class SpawnPage : VisualElement
         list.style.flexGrow = 1;
         list.style.minHeight = 0;
         StyleListView(list);
-        directory.Add(list);
+        directory.AddContent(list);
 
         if (kind is SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Valuables)
         {
@@ -110,17 +108,17 @@ internal sealed partial class SpawnPage : VisualElement
             }
         }
 
-        var footer = MakeCard();
+        var footer = new SectionCard();
         footer.style.flexShrink = 0;
         footer.style.marginBottom = 0;
         Add(footer);
         chosen = MakeHeading(text["spawnChoose"]);
         Truncate(chosen);
-        footer.Add(chosen);
+        footer.AddContent(chosen);
 
         var controls = MakeActionRow();
         controls.style.alignItems = Align.Center;
-        footer.Add(controls);
+        footer.AddContent(controls);
         enemyVariant = MakeDropdown(new List<string> { text["spawnCategory"] }, 0, 160);
         enemyVariant.style.marginRight = 8;
         enemyVariant.style.marginBottom = 4;
@@ -163,7 +161,7 @@ internal sealed partial class SpawnPage : VisualElement
         controls.Add(spawn);
         status = MakeLabel(string.Empty, SmallText, Muted);
         Truncate(status);
-        footer.Add(status);
+        footer.AddContent(status);
 
         search.RegisterValueChangedCallback(_ => Filter());
         category.RegisterValueChangedCallback(_ => Filter());
