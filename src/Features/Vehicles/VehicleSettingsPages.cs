@@ -3,6 +3,7 @@ using BepInEx.Configuration;
 using RoomTools.Features.Items;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.SliderFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
@@ -17,18 +18,17 @@ internal static class VehicleSettingsPages
     internal static ScrollView Vehicles(UiText text, VehicleRules rules, VehicleCargoRules cargoRules, BatteryRules battery)
     {
         var page = MakeScrollView(page: true);
-        var driving = MakeCard();
+        var driving = new SectionCard();
         driving.style.flexShrink = 0;
         page.Add(driving);
-        AddOption(driving, text["itemVehicleUnlimitedBattery"], battery.Vehicles, () => battery.CanConfigure);
-        AddOption(driving, text["vehicleLift"], rules.DrivingLift, () => rules.CanConfigure);
-        AddHint(driving, text["vehicleLiftHint"]);
+        AddOption(driving.Body, text["itemVehicleUnlimitedBattery"], battery.Vehicles, () => battery.CanConfigure);
+        AddOption(driving.Body, text["vehicleLift"], rules.DrivingLift, () => rules.CanConfigure);
+        AddHint(driving.Body, text["vehicleLiftHint"]);
 
-        var cargo = MakeCard();
+        var cargo = new SectionCard(text["itemCargo"]);
         cargo.style.flexShrink = 0;
         page.Add(cargo);
-        cargo.Add(MakeHeading(text["itemCargo"]));
-        var (range, rangeValue) = AddSliderRow(cargo, text["itemCargoRange"], cargoRules.CargoRangeMultiplier.Value, 1,
+        var (range, rangeValue) = AddSliderRow(cargo.Body, text["itemCargoRange"], cargoRules.CargoRangeMultiplier.Value, 1,
             VehicleCargoRules.MaximumCargoRangeMultiplier, FormatMultiplier, multiplier =>
             {
                 if (cargoRules.CanConfigure)
@@ -39,26 +39,25 @@ internal static class VehicleSettingsPages
             SetSliderReadout(range, rangeValue, RoomStateSync.Read(cargoRules.CargoRangeMultiplier), FormatMultiplier);
             SetControlEnabled(range, cargoRules.CanConfigure);
         });
-        AddHint(cargo, text["itemCargoRangeHint"]);
-        AddOption(cargo, text["itemCargoValueUnlimited"], cargoRules.UseOriginalCargoValueLimit, () => cargoRules.CanConfigure, inverted: true);
-        AddHint(cargo, text["itemCargoValueHint"]);
-        AddOption(cargo, text["itemCargoOversize"], cargoRules.LimitSize, () => cargoRules.CanConfigure, inverted: true);
-        AddHint(cargo, text["itemCargoSizeHint"]);
-        AddOption(cargo, text["itemCargoAbsorbHeld"], cargoRules.AbsorbHeldItems, () => cargoRules.CanConfigure);
-        AddHint(cargo, text["itemCargoAbsorbHeldHint"]);
-        AddOption(cargo, text["itemCargoAbsorbCart"], cargoRules.AbsorbCartItems, () => cargoRules.CanConfigure);
-        AddHint(cargo, text["itemCargoAbsorbCartHint"]);
+        AddHint(cargo.Body, text["itemCargoRangeHint"]);
+        AddOption(cargo.Body, text["itemCargoValueUnlimited"], cargoRules.UseOriginalCargoValueLimit, () => cargoRules.CanConfigure, inverted: true);
+        AddHint(cargo.Body, text["itemCargoValueHint"]);
+        AddOption(cargo.Body, text["itemCargoOversize"], cargoRules.LimitSize, () => cargoRules.CanConfigure, inverted: true);
+        AddHint(cargo.Body, text["itemCargoSizeHint"]);
+        AddOption(cargo.Body, text["itemCargoAbsorbHeld"], cargoRules.AbsorbHeldItems, () => cargoRules.CanConfigure);
+        AddHint(cargo.Body, text["itemCargoAbsorbHeldHint"]);
+        AddOption(cargo.Body, text["itemCargoAbsorbCart"], cargoRules.AbsorbCartItems, () => cargoRules.CanConfigure);
+        AddHint(cargo.Body, text["itemCargoAbsorbCartHint"]);
 
-        var hover = MakeCard();
+        var hover = new SectionCard(text["itemVehicleHover"]);
         hover.style.flexShrink = 0;
         page.Add(hover);
-        hover.Add(MakeHeading(text["itemVehicleHover"]));
         var categories = MakeActionRow();
         categories.style.flexShrink = 0;
-        hover.Add(categories);
+        hover.AddContent(categories);
         AddOption(categories, text["itemHandCarts"], rules.HoverCarts, () => rules.CanConfigure);
         AddOption(categories, text["itemDriveableVehicles"], rules.HoverVehicles, () => rules.CanConfigure);
-        AddHint(hover, text["itemVehicleHoverHint"]);
+        AddHint(hover.Body, text["itemVehicleHoverHint"]);
         return page;
 
         static string FormatMultiplier(int amount) => $"×{amount}";

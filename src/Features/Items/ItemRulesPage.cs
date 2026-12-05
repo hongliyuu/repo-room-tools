@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BepInEx.Configuration;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.SliderFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
@@ -83,11 +84,10 @@ internal sealed class ItemRulesPage : VisualElement
 
     private VisualElement AddGroup(string key)
     {
-        var card = MakeCard();
+        var card = new SectionCard(text[key]);
         card.style.flexShrink = 0;
-        card.Add(MakeHeading(text[key]));
         var options = MakeActionRow();
-        card.Add(options);
+        card.AddContent(options);
         scroll.Add(card);
         return options;
     }
