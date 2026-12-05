@@ -15,10 +15,13 @@ internal sealed class VehicleLiftInput : IDisposable
     private const byte EventCode = 174;
     private const string Protocol = "hongliyuu.roomtools.vehicleLift.1";
     private const float SendInterval = 0.12f;
+    private const float ReceiveInterval = 0.08f;
     private const float InputTimeout = 0.6f;
     private readonly VehicleRules rules;
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
     private readonly Dictionary<int, (Room Room, ItemVehicle Vehicle, int Direction, float Expires)> remote = new();
+    private readonly Dictionary<int, float> nextReceive = new();
+    private Room? observedRoom;
     private ItemVehicle? localVehicle;
     private int localDirection;
     private int sentVehicle;
@@ -34,6 +37,7 @@ internal sealed class VehicleLiftInput : IDisposable
 
     internal void Read(bool canRead)
     {
+        TrackRoom();
         localVehicle = null;
         localDirection = 0;
         var room = RoomControls.CurrentRoom;
@@ -95,12 +99,19 @@ internal sealed class VehicleLiftInput : IDisposable
 
     private void Receive(EventData data)
     {
-        if (data.Code != EventCode || data.CustomData is not object[] { Length: 3 } message
+        if (data.Code != EventCode)
+            return;
+        TrackRoom();
+        if (data.CustomData is not object[] { Length: 3 } message
             || message[0] is not string protocol || protocol != Protocol
             || message[1] is not int vehicleId || vehicleId <= 0 || message[2] is not int direction || direction is < -1 or > 1
             || RoomControls.HostRoom is not { } room || !rules.CanLift
             || room.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false })
             return;
+        float now = Time.unscaledTime;
+        if (nextReceive.GetValueOrDefault(data.Sender) > now)
+            return;
+        nextReceive[data.Sender] = now + ReceiveInterval;
         var view = PhotonView.Find(vehicleId);
         if (!view || !view.TryGetComponent<ItemVehicle>(out var vehicle))
             return;
@@ -110,7 +121,17 @@ internal sealed class VehicleLiftInput : IDisposable
         if (direction == 0)
             remote.Remove(data.Sender);
         else
-            remote[data.Sender] = (room, vehicle, direction, Time.unscaledTime + InputTimeout);
+            remote[data.Sender] = (room, vehicle, direction, now + InputTimeout);
+    }
+
+    private void TrackRoom()
+    {
+        var current = RoomControls.CurrentRoom;
+        if (ReferenceEquals(observedRoom, current))
+            return;
+        observedRoom = current;
+        remote.Clear();
+        nextReceive.Clear();
     }
 
     internal void Reset()
@@ -118,6 +139,8 @@ internal sealed class VehicleLiftInput : IDisposable
         localVehicle = null;
         localDirection = sentVehicle = sentDirection = sentHost = 0;
         remote.Clear();
+        nextReceive.Clear();
+        observedRoom = RoomControls.CurrentRoom;
     }
 
     // 客机输入与房主物理步共用驾驶席和存活判定。
