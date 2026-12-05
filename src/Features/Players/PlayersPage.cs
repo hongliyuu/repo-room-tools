@@ -23,6 +23,8 @@ internal sealed partial class PlayersPage : VisualElement
     private readonly ScrollView detailScroll;
     private readonly Label selectedName;
     private readonly Label selectedStatus;
+    private readonly CapabilityBadge scopeBadge;
+    private readonly PermissionHint actionHint;
     private readonly PlayerAbilities abilities;
     private readonly Button healTeam;
     private readonly Button reviveTeam;
@@ -110,6 +112,8 @@ internal sealed partial class PlayersPage : VisualElement
         rows.style.paddingLeft = rows.style.paddingRight = 3;
         rows.style.paddingBottom = 3;
 
+        var detail = new DetailPanel();
+        workspace.DetailPane.Add(detail);
         detailScroll = MakeScrollView();
         detailScroll.style.flexGrow = 1;
         detailScroll.style.flexBasis = 0;
@@ -119,15 +123,22 @@ internal sealed partial class PlayersPage : VisualElement
         detailScroll.contentContainer.style.paddingLeft = detailScroll.contentContainer.style.paddingRight = 16;
         detailScroll.contentContainer.style.paddingTop = 12;
         detailScroll.contentContainer.style.paddingBottom = 10;
-        workspace.DetailPane.Add(detailScroll);
+        detail.AddContent(detailScroll);
 
+        var detailHeader = MakeActionRow();
+        detailHeader.style.justifyContent = Justify.SpaceBetween;
+        detailScroll.Add(detailHeader);
         selectedName = MakeHeading(text["playerActions"]);
         selectedName.style.minWidth = 0;
         selectedName.style.marginBottom = 4;
-        detailScroll.Add(selectedName);
+        detailHeader.Add(selectedName);
+        scopeBadge = new CapabilityBadge(text["playerScopeNone"], SidebarBackground, Muted);
+        detailHeader.Add(scopeBadge);
         selectedStatus = MakeLabel(string.Empty, BodyText, Muted);
         selectedStatus.style.whiteSpace = WhiteSpace.Normal;
         detailScroll.Add(selectedStatus);
+        actionHint = new PermissionHint(string.Empty);
+        detailScroll.Add(actionHint);
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
