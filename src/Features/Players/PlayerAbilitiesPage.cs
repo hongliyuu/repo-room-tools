@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using BepInEx.Configuration;
-using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -18,43 +15,15 @@ namespace RoomTools.Features.Players;
 internal sealed class PlayerAbilitiesPage : VisualElement
 {
     private readonly UiText text;
-    private readonly PlayerActions playerActions;
-    private readonly RoomAdmins admins;
-    private readonly Action<string, bool> notify;
-    private readonly List<PlayerSummary> roster = new();
-    private readonly Button healTeam;
-    private readonly Button reviveTeam;
-    private readonly Button returnToTruck;
-
-    internal PlayerAbilitiesPage(UiText text, ReviveRules reviveRules, PlayerActions playerActions, RoomAdmins admins,
-        Action<string, bool> notify)
+    internal PlayerAbilitiesPage(UiText text, ReviveRules reviveRules)
     {
         this.text = text;
-        this.playerActions = playerActions;
-        this.admins = admins;
-        this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
         var scroll = MakeScrollView(page: true);
         Add(scroll);
 
-        var rescue = MakeCard();
-        rescue.style.flexShrink = 0;
-        rescue.Add(MakeHeading(text["playerTeamRescue"]));
-        scroll.Add(rescue);
-        var actions = MakeActionRow();
-        rescue.Add(actions);
-        healTeam = MakeButton(text["healTeam"], () => RescueTeam(false));
-        reviveTeam = MakeButton(text["reviveTeam"], () => RescueTeam(true));
-        returnToTruck = MakeButton(text["teamReturnTruck"], AskReturnToTruck);
-        healTeam.style.marginRight = reviveTeam.style.marginRight = 6;
-        healTeam.style.marginBottom = reviveTeam.style.marginBottom = returnToTruck.style.marginBottom = 4;
-        actions.Add(healTeam);
-        actions.Add(reviveTeam);
-        actions.Add(returnToTruck);
         scroll.Add(MakeReviveControls(text, reviveRules));
-
-        RegisterCallback<AttachToPanelEvent>(_ => Refresh());
     }
 
     // 界面显示房主同步值，修改设置时使用复活规则的权限判断。
@@ -171,71 +140,4 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         }
     }
 
-    internal void Refresh()
-    {
-        PlayerRoster.ReadInto(roster);
-        bool host = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
-        bool canAct = host || admins.CanRequest;
-        bool canHealTeam = PlayerRoster.IsActiveRound() || SemiFunc.RunIsShop();
-        SetControlEnabled(healTeam, canAct && canHealTeam && roster.Any(player => player.NeedsHealing));
-        SetControlEnabled(reviveTeam, canAct && RoundControls.CanReviveInLevel && roster.Any(player => player.CanRevive));
-        bool canReturn = canAct && roster.Any(PlayerRoster.CanReturnToTruck);
-        SetControlEnabled(returnToTruck, canReturn);
-        if (!canReturn)
-            ResetConfirmation();
-    }
-
-    internal void ResetConfirmation() => ConfirmationOverlay.Dismiss(returnToTruck);
-
-    private void AskReturnToTruck()
-    {
-        ConfirmationOverlay.Show(returnToTruck, text["teamReturnTruckConfirm"], () =>
-        {
-            if (admins.CanRequest)
-            {
-                SendTeam(RoomAdmins.Action.TeamToTruck);
-                return;
-            }
-            var (sent, eligible) = playerActions.ReturnTeamToTruck();
-            notify(eligible == 0 ? text["playerActionUnavailable"] : text.Format("teamReturnTruckResult", sent, eligible),
-                sent == eligible && eligible > 0);
-            Refresh();
-        });
-    }
-
-    private void RescueTeam(bool reviveDead)
-    {
-        ResetConfirmation();
-        if (admins.CanRequest)
-        {
-            SendTeam(reviveDead ? RoomAdmins.Action.TeamRevive : RoomAdmins.Action.TeamHeal);
-            return;
-        }
-        PlayerRoster.ReadInto(roster);
-        int attempted = 0;
-        int accepted = 0;
-        foreach (var player in roster)
-        {
-            if (reviveDead ? !player.CanRevive : !player.NeedsHealing)
-                continue;
-            attempted++;
-            if (reviveDead ? playerActions.RevivePlayer(player) == ReviveResult.Revived : playerActions.Heal(player))
-                accepted++;
-        }
-        notify(text.Format(reviveDead ? "teamReviveResult" : "teamHealResult", accepted, attempted), accepted > 0);
-        Refresh();
-    }
-
-    private void SendTeam(RoomAdmins.Action action)
-    {
-        PlayerRoster.ReadInto(roster);
-        var self = roster.FirstOrDefault(player => player.ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber);
-        if (self.ActorNumber == 0)
-        {
-            notify(text["playerActionUnavailable"], false);
-            return;
-        }
-        notify(text[admins.Send(self, action)], true);
-        Refresh();
-    }
 }

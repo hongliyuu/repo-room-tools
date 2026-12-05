@@ -120,25 +120,24 @@ internal sealed class RoomToolsMenu : IDisposable
     {
         playersPage = new PlayersPage(text, actions, bans, activity, admins, abilities, shortcutCapture, Notify);
         playersPage.RegisterCallback<AttachToPanelEvent>(_ => InvalidatePlayers());
-        var rescue = new PlayerAbilitiesPage(text, rules, actions, admins, Notify);
         var bansPage = new BansPage(text, bans, admins, Notify);
         Watch(playersPage, reset: playersPage.ClearSelection);
-        Watch(rescue, rescue.Refresh, rescue.ResetConfirmation);
         Watch(bansPage, bansPage.Refresh);
         return Tabs(text, "players", previous,
-            (text["playersOnline"], playersPage), (text["playerAbilities"], rescue), (text["playersBans"], bansPage));
+            (text["playersOnline"], playersPage), (text["playersBans"], bansPage));
     });
 
     internal void AddGameplay(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction,
-        TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
+        TeamUpgrades upgrades, RoomStateSync roomSync, ReviveRules reviveRules, RoomActivity activity) =>
         AddPage<PageTabs>("gameplay", "store", (text, previous) =>
         {
             var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
             var upgradePage = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
+            var revivePage = new PlayerAbilitiesPage(text, reviveRules);
             Watch(round, round.Refresh, round.Reset);
             Watch(upgradePage, upgradePage.Refresh);
             return Tabs(text, "gameplay", previous,
-                (text["round"], round), (text["upgrades"], upgradePage));
+                (text["round"], round), (text["upgrades"], upgradePage), (text["reviveRules"], revivePage));
         });
 
     internal void AddScene(ConfigEntry<int> multiplier, SceneItemProtection protection, EnemyOrbRules orbs,
@@ -170,16 +169,17 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["spawnEnemies"], enemies), (text["items"], items), (text["vehicles"], vehiclePage));
     });
 
-    internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody) =>
+    internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody, PlayerAbilities abilities) =>
         AddPage<PageTabs>("local", "shirt", (text, previous) =>
     {
+        var localAbilities = new LocalAbilitiesPage(text, abilities, shortcutCapture, Notify);
         var appearance = new AppearancePage(text, camera, outOfBody, shortcutCapture);
         var always = new LabelPage(text, labelSettings, shortcutCapture, scanning: false);
         var scan = new LabelPage(text, labelSettings, shortcutCapture, scanning: true);
         Watch(always, close: always.CloseColorPickers);
         Watch(scan, close: scan.CloseColorPickers);
         return Tabs(text, "local", previous,
-            (text["appearancePage"], appearance), (text["labelsPage"], Tabs(text, "labelsPage", null,
+            (text["localAbilities"], localAbilities), (text["appearancePage"], appearance), (text["labelsPage"], Tabs(text, "labelsPage", null,
                 (text["labelsAlways"], always), (text["labelsScan"], scan))));
     });
 

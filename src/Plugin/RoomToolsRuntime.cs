@@ -85,10 +85,10 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddOverview();
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
-        menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, teamUpgrades, roomStateSync, activity);
+        menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, teamUpgrades, roomStateSync, reviveRules, activity);
         menu.AddScene(enemySpawnMultiplier, itemProtection, orbRules, battery, station,
             vehicleRules, vehicleCargoRules);
-        menu.AddLocal(thirdPerson, outOfBody);
+        menu.AddLocal(thirdPerson, outOfBody, playerAbilities);
         menu.AddMods();
         menu.AddSettings(voiceSetting, activity);
         menu.Initialize();

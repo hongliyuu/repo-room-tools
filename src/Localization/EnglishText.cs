@@ -18,6 +18,8 @@ internal static class EnglishText
         ["scene"] = "Scene",
         ["local"] = "Local",
         ["gameplay"] = "Run",
+        ["localAbilities"] = "Personal abilities",
+        ["reviveRules"] = "Revival rules",
         ["roomInGameDisplay"] = "In-Game Display",
         ["labelsAlways"] = "Always On",
         ["labelsScan"] = "Scan",

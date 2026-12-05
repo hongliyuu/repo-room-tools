@@ -18,6 +18,8 @@ internal static class ChineseText
         ["scene"] = "场景",
         ["local"] = "本机",
         ["gameplay"] = "对局",
+        ["localAbilities"] = "个人能力",
+        ["reviveRules"] = "复活规则",
         ["roomInGameDisplay"] = "局内显示",
         ["labelsAlways"] = "常显",
         ["labelsScan"] = "扫描",

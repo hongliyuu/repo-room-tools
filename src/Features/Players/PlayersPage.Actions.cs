@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -18,7 +19,7 @@ internal sealed partial class PlayersPage : VisualElement
 {
     private void RefreshActions()
     {
-        RefreshPersonalAbilities();
+        RefreshTeamActions();
         bool canManage = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
         bool canRescue = RoundControls.CanEdit;
         bool canKick = selection is { } player && (PlayerRoster.CanKick(player) || admins.CanAct(player, RoomAdmins.Action.Kick));
@@ -75,36 +76,72 @@ internal sealed partial class PlayersPage : VisualElement
         }
     }
 
-    // 玩家切换时回填当前目标的能力。房主覆盖的本机设置只读显示。
-    private void RefreshPersonalAbilities()
+    // 顶部队伍操作始终可见，按钮状态按当前名单和房主/管理员权限实时回填。
+    private void RefreshTeamActions()
     {
-        bool local = selection is { } player && PlayerAbilities.IsLocal(player);
-        var values = selection is { } target ? abilities.Read(target) : null;
-        bool showGroup = selection.HasValue && (local || RoomControls.HostRoom != null);
-        personalSection.style.display = showGroup ? DisplayStyle.Flex : DisplayStyle.None;
-        flightRow.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
-        SetSwitchValue(stamina, values?.Stamina);
-        SetSwitchValue(invincible, values?.Invincible);
-        bool canEdit = abilities.CanConfigure && values.HasValue;
-        SetControlEnabled(stamina, canEdit && (!local || !abilities.StaminaAssigned));
-        SetControlEnabled(invincible, canEdit && (!local || !abilities.InvincibleAssigned));
-        stamina.tooltip = AbilityHint("playerUnlimitedStamina", abilities.StaminaAssigned);
-        invincible.tooltip = AbilityHint("playerInvincible", abilities.InvincibleAssigned);
-        SetSwitchValue(flight, abilities.IsFlying);
-        SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
-        noStagger.style.display = local ? DisplayStyle.Flex : DisplayStyle.None;
-        SetSwitchValue(noStagger, abilities.NoStaggerValue);
-        SetControlEnabled(noStagger, local && abilities.CanConfigure);
-
-        string AbilityHint(string key, bool assigned) =>
-            text[local && assigned ? "playerAbilityHostAssigned" : values.HasValue ? key : "playerAbilityUnavailable"];
+        bool host = GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer();
+        bool canAct = host || admins.CanRequest;
+        bool canHeal = canAct && (PlayerRoster.IsActiveRound() || SemiFunc.RunIsShop())
+            && roster.Any(player => player.NeedsHealing);
+        bool canRevive = canAct && RoundControls.CanReviveInLevel
+            && roster.Any(player => player.CanRevive);
+        bool canReturn = canAct && roster.Any(PlayerRoster.CanReturnToTruck);
+        SetControlEnabled(healTeam, canHeal);
+        SetControlEnabled(reviveTeam, canRevive);
+        SetControlEnabled(returnToTruck, canReturn);
+        if (!canReturn)
+            ConfirmationOverlay.Dismiss(returnToTruck);
     }
 
-    private void SetAbility(bool isStamina, bool value)
+    private void AskReturnToTruck()
     {
-        if (selection is not { } player || !abilities.Set(player, isStamina, value))
+        ConfirmationOverlay.Show(returnToTruck, text["teamReturnTruckConfirm"], () =>
+        {
+            if (admins.CanRequest)
+            {
+                SendTeam(RoomAdmins.Action.TeamToTruck);
+                return;
+            }
+            var (sent, eligible) = playerActions.ReturnTeamToTruck();
+            notify(eligible == 0 ? text["playerActionUnavailable"]
+                : text.Format("teamReturnTruckResult", sent, eligible), sent == eligible && eligible > 0);
+            RefreshActions();
+        });
+    }
+
+    private void RescueTeam(bool reviveDead)
+    {
+        ConfirmationOverlay.Dismiss(returnToTruck);
+        if (admins.CanRequest)
+        {
+            SendTeam(reviveDead ? RoomAdmins.Action.TeamRevive : RoomAdmins.Action.TeamHeal);
+            return;
+        }
+
+        int attempted = 0;
+        int accepted = 0;
+        foreach (var player in roster)
+        {
+            if (reviveDead ? !player.CanRevive : !player.NeedsHealing)
+                continue;
+            attempted++;
+            if (reviveDead ? playerActions.RevivePlayer(player) == ReviveResult.Revived : playerActions.Heal(player))
+                accepted++;
+        }
+        notify(text.Format(reviveDead ? "teamReviveResult" : "teamHealResult", accepted, attempted), accepted > 0);
+        RefreshActions();
+    }
+
+    private void SendTeam(RoomAdmins.Action action)
+    {
+        var self = roster.FirstOrDefault(player => player.ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber);
+        if (self.ActorNumber == 0)
+        {
             notify(text["playerActionUnavailable"], false);
-        RefreshPersonalAbilities();
+            return;
+        }
+        notify(text[admins.Send(self, action)], true);
+        RefreshActions();
     }
 
     private void AskKill()

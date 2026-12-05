@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Photon.Pun;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
@@ -16,9 +17,6 @@ namespace RoomTools.Features.Players;
 
 internal sealed partial class PlayersPage : VisualElement
 {
-    private const int RosterWidth = 220;
-    private const int TwoColumnMinimum = 560;
-
     private readonly UiText text;
     private readonly Label count;
     private readonly VisualElement rows;
@@ -26,12 +24,9 @@ internal sealed partial class PlayersPage : VisualElement
     private readonly Label selectedName;
     private readonly Label selectedStatus;
     private readonly PlayerAbilities abilities;
-    private readonly VisualElement personalSection;
-    private readonly VisualElement flightRow;
-    private readonly Toggle stamina;
-    private readonly Toggle invincible;
-    private readonly Toggle flight;
-    private readonly Toggle noStagger;
+    private readonly Button healTeam;
+    private readonly Button reviveTeam;
+    private readonly Button returnToTruck;
     private readonly Button rescue;
     private readonly Button kill;
     private readonly Button knockdown;
@@ -69,7 +64,16 @@ internal sealed partial class PlayersPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
 
-        var columns = MakeCard();
+        var toolbar = new ActionToolbar();
+        healTeam = MakeButton(text["healTeam"], () => RescueTeam(false));
+        reviveTeam = MakeButton(text["reviveTeam"], () => RescueTeam(true));
+        returnToTruck = MakeButton(text["teamReturnTruck"], AskReturnToTruck);
+        toolbar.AddControl(healTeam);
+        toolbar.AddControl(reviveTeam);
+        toolbar.AddControl(returnToTruck);
+        Add(toolbar);
+
+        var columns = new SectionCard();
         columns.style.flexGrow = 1;
         columns.style.flexBasis = 0;
         columns.style.minHeight = 0;
@@ -79,13 +83,16 @@ internal sealed partial class PlayersPage : VisualElement
         Add(columns);
 
         var list = new VisualElement();
+        list.style.flexGrow = 1;
         list.style.minWidth = 0;
         list.style.minHeight = 72;
         list.style.paddingLeft = list.style.paddingRight = 10;
         list.style.paddingTop = 6;
         list.style.paddingBottom = 10;
         list.style.borderRightColor = list.style.borderBottomColor = Divider;
-        columns.Add(list);
+        var workspace = new SplitWorkspace();
+        columns.AddContent(workspace);
+        workspace.ListPane.Add(list);
         var rosterHeader = MakeControlRow(list, text["playerRoster"], first: true);
         rosterHeader.style.minHeight = 33;
         rosterHeader.style.flexShrink = 0;
@@ -110,7 +117,7 @@ internal sealed partial class PlayersPage : VisualElement
         detailScroll.contentContainer.style.paddingLeft = detailScroll.contentContainer.style.paddingRight = 16;
         detailScroll.contentContainer.style.paddingTop = 12;
         detailScroll.contentContainer.style.paddingBottom = 10;
-        columns.Add(detailScroll);
+        workspace.DetailPane.Add(detailScroll);
 
         selectedName = MakeHeading(text["playerActions"]);
         selectedName.style.minWidth = 0;
@@ -119,41 +126,6 @@ internal sealed partial class PlayersPage : VisualElement
         selectedStatus = MakeLabel(string.Empty, BodyText, Muted);
         selectedStatus.style.whiteSpace = WhiteSpace.Normal;
         detailScroll.Add(selectedStatus);
-
-        var personal = AddGroup("playerPersonalAbilities", out personalSection);
-        personal.style.minHeight = ControlHeight + 4;
-        stamina = AddCompactSwitch(personal, text["playerUnlimitedStamina"], false,
-            value => SetAbility(isStamina: true, value));
-        invincible = AddCompactSwitch(personal, text["playerInvincible"], false,
-            value => SetAbility(isStamina: false, value));
-        noStagger = AddCompactSwitch(personal, text["playerNoStagger"], abilities.NoStaggerValue,
-            enabled =>
-            {
-                if (abilities.CanConfigure)
-                    abilities.SetNoStagger(enabled);
-                RefreshPersonalAbilities();
-            });
-        noStagger.tooltip = text["playerNoStaggerHint"];
-        flightRow = MakeActionRow();
-        flightRow.style.flexWrap = Wrap.Wrap;
-        flightRow.style.marginTop = 4;
-        personal.Add(flightRow);
-        flight = AddCompactSwitch(flightRow, text["playerFlightToggle"], abilities.IsFlying, enabled =>
-        {
-            if (selection is not { } player || !PlayerAbilities.IsLocal(player) || enabled == abilities.IsFlying)
-                return;
-            bool changed = abilities.ToggleFlight();
-            notify(text[changed
-                ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
-                : "playerActionUnavailable"], changed);
-            RefreshPersonalAbilities();
-        });
-        flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
-        var shortcutLabel = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
-        shortcutLabel.style.marginLeft = 8;
-        shortcutLabel.style.marginRight = 8;
-        flightRow.Add(shortcutLabel);
-        flightRow.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);
@@ -201,13 +173,6 @@ internal sealed partial class PlayersPage : VisualElement
         kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
         banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
         banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);
-        ApplyLayout(false);
-        columns.RegisterCallback<GeometryChangedEvent>(evt =>
-        {
-            bool wide = evt.newRect.width >= TwoColumnMinimum;
-            if (wide != (evt.oldRect.width >= TwoColumnMinimum))
-                ApplyLayout(wide);
-        });
         RenderRows();
         RefreshActions();
 
@@ -227,15 +192,6 @@ internal sealed partial class PlayersPage : VisualElement
             });
             button.tooltip = text[action == PlayerRoster.Move.ToTruck ? "playerMoveTruckHint" : "playerMoveRequiresHost"];
             return (action, button);
-        }
-
-        void ApplyLayout(bool wide)
-        {
-            columns.style.flexDirection = wide ? FlexDirection.Row : FlexDirection.Column;
-            list.style.flexBasis = wide ? new Length(RosterWidth) : Length.Percent(36);
-            list.style.flexShrink = 0;
-            list.style.borderRightWidth = wide ? 1 : 0;
-            list.style.borderBottomWidth = wide ? 0 : 1;
         }
 
         VisualElement AddGroup(string key, out VisualElement section)
