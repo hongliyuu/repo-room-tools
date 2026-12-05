@@ -88,7 +88,6 @@ internal sealed partial class UpgradesPage : VisualElement
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(MakePageTitle(text["upgrades"]));
         var sharingView = new VisualElement();
         sharingView.style.flexGrow = 1;
         sharingView.style.minHeight = 0;
@@ -123,7 +122,7 @@ internal sealed partial class UpgradesPage : VisualElement
         var scroll = MakeScrollView(page: true);
         scroll.style.flexBasis = 0;
         sharingView.Add(scroll);
-        var table = MakeCard();
+        var table = new SectionCard();
         table.style.flexShrink = 0;
         scroll.Add(table);
         var header = MakeActionRow();
@@ -139,7 +138,7 @@ internal sealed partial class UpgradesPage : VisualElement
         header.Add(headerColumns);
         headerColumns.Add(StyleColumn(MakeTableHeaderLabel(text["upgradeLevel"])));
         headerColumns.Add(StyleColumn(MakeTableHeaderLabel(text["upgradeLimit"])));
-        table.Add(header);
+        table.AddContent(header);
 
         rows = new Row[TeamUpgrades.Attributes.Length];
         for (int i = 0; i < rows.Length; i++)
@@ -150,7 +149,7 @@ internal sealed partial class UpgradesPage : VisualElement
             var line = item.Line = MakeActionRow();
             line.style.flexWrap = Wrap.NoWrap;
             StyleObjectListRow(line);
-            table.Add(line);
+            table.AddContent(line);
 
             var name = StyleAttribute(MakeLabel(text["upgrade" + attribute.Name], BodyText, Ink));
             Truncate(name);
@@ -189,15 +188,12 @@ internal sealed partial class UpgradesPage : VisualElement
         var temporaryScroll = MakeScrollView(page: true);
         temporaryScroll.style.flexGrow = 1;
         temporaryView.Add(temporaryScroll);
-        var temporaryCard = MakeCard();
+        var temporaryCard = new SectionCard(text["upgradeTemporary"]);
         temporaryCard.style.marginBottom = 8;
         temporaryScroll.Add(temporaryCard);
-        var temporaryTitle = MakeLabel(text["upgradeTemporary"], BodyText, Ink);
-        temporaryTitle.style.marginBottom = 6;
-        temporaryCard.Add(temporaryTitle);
         var temporaryRow = MakeActionRow();
         temporaryRow.style.flexWrap = Wrap.Wrap;
-        temporaryCard.Add(temporaryRow);
+        temporaryCard.AddContent(temporaryRow);
         var playerCaption = MakeLabel(text["upgradeTemporaryPlayer"], SmallText, Muted);
         playerCaption.style.marginRight = 6;
         temporaryRow.Add(playerCaption);
@@ -238,16 +234,12 @@ internal sealed partial class UpgradesPage : VisualElement
         temporaryApply = MakeButton(text["upgradeTemporaryApply"], ApplyTemporary);
         temporaryApply.style.marginLeft = 8;
         temporaryRow.Add(temporaryApply);
-        var temporaryListCard = MakeCard();
+        var temporaryListCard = new SectionCard(text["upgradeTemporaryList"]);
         temporaryScroll.Add(temporaryListCard);
-        var listHeader = MakeActionRow();
-        listHeader.style.justifyContent = Justify.SpaceBetween;
-        listHeader.Add(MakeLabel(text["upgradeTemporaryList"], BodyText, Ink));
         temporaryClearAll = MakeButton(text["upgradeTemporaryClearAll"], ClearAllTemporary);
-        listHeader.Add(temporaryClearAll);
-        temporaryListCard.Add(listHeader);
+        temporaryListCard.Actions.Add(temporaryClearAll);
         temporaryList = new VisualElement();
-        temporaryListCard.Add(temporaryList);
+        temporaryListCard.AddContent(temporaryList);
         temporaryPlayer.RegisterValueChangedCallback(_ =>
         {
             if (refreshingTemporary)

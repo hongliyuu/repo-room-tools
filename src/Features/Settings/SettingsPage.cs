@@ -98,13 +98,13 @@ internal sealed class SettingsPage : VisualElement
         AddSetting(input, "toggleShortcut").Add(shortcutField);
 
         var voice = AddSection("playerVoiceGroup");
-        var musicModeToggle = AddCompactSwitch(voice, text["microphoneMusicMode"], microphoneMusicMode.Value,
+        var musicModeToggle = AddCompactSwitch(voice.Body, text["microphoneMusicMode"], microphoneMusicMode.Value,
             enabled => microphoneMusicMode.Value = enabled);
         musicModeToggle.tooltip = text["microphoneMusicModeScope"];
         var musicModeNote = MakeLabel(text["microphoneMusicModeScope"], SmallText, Muted);
         musicModeNote.style.whiteSpace = WhiteSpace.Normal;
         musicModeNote.style.marginTop = 6;
-        voice.Add(musicModeNote);
+        voice.AddContent(musicModeNote);
 
         SectionCard AddSection(string caption)
         {

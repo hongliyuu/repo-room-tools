@@ -14,7 +14,7 @@ internal sealed class SaveSettingsPage : ScrollView
     internal SaveSettingsPage(UiText text, ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe)
     {
         StyleScrollView(this, page: true);
-        var card = new SectionCard(text["saves"]);
+        var card = new SectionCard();
         card.style.flexShrink = 0;
         Add(card);
         AddSetting(text["savePreventAutomaticDeletion"], preventDeletion, SaveProtectionPatch.Available);
