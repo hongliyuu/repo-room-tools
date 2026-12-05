@@ -28,7 +28,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private readonly SidebarNavigation navigation;
     private readonly VisualElement body;
     private readonly VisualElement[] routes;
-    private readonly Label roomStatus;
+    private readonly StatusBar statusBar;
     private readonly Label notification;
     private readonly ConfirmationOverlay confirmation;
     private IVisualElementScheduledItem? hideNotification;
@@ -135,17 +135,8 @@ internal sealed class RoomToolsWindow : IDisposable
         workspace.Add(body);
         ShowPage(layout?.Page ?? 0);
 
-        roomStatus = MakeLabel(string.Empty, SmallText, Muted);
-        Truncate(roomStatus);
-        roomStatus.style.height = 30;
-        roomStatus.style.paddingLeft = 16;
-        roomStatus.style.paddingRight = 28;
-        roomStatus.style.unityTextAlign = TextAnchor.MiddleLeft;
-        roomStatus.style.flexShrink = 0;
-        roomStatus.style.backgroundColor = Surface;
-        roomStatus.style.borderTopWidth = 1;
-        roomStatus.style.borderTopColor = Divider;
-        panel.Add(roomStatus);
+        statusBar = new StatusBar();
+        panel.Add(statusBar);
 
         var resizeGrip = MakeLabel("◢", SectionTitle, Muted);
         resizeGrip.name = "resize-window";
@@ -202,7 +193,8 @@ internal sealed class RoomToolsWindow : IDisposable
     internal bool IsEditingText => root.focusController?.focusedElement is VisualElement focus
         && (focus is TextField || focus.GetFirstAncestorOfType<TextField>() != null);
 
-    internal void SetRoomStatus(string status) => roomStatus.text = status;
+    internal void SetStatusBar(string? identity, string? room, string? scene, string? sync) =>
+        statusBar.SetValues(identity, room, scene, sync);
 
     internal bool DismissConfirmation() => confirmation.Dismiss();
 

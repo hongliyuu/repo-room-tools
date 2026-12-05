@@ -48,8 +48,6 @@ internal sealed partial class RoomPage : VisualElement
     private int recentRevision = -1;
     internal PageTabs Tabs { get; }
 
-    internal string StatusText { get; private set; } = string.Empty;
-
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
         RoomActivity activity, bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
         ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)

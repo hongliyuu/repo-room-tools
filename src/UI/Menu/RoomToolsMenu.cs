@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using Photon.Pun;
 using Photon.Realtime;
 using RoomTools.Features.Display;
 using RoomTools.Features.Enemies;
@@ -291,7 +292,26 @@ internal sealed class RoomToolsMenu : IDisposable
         foreach (var page in watchedPages)
             if (page.Element.panel != null)
                 page.Refresh?.Invoke();
-        window!.SetRoomStatus(roomPage.StatusText);
+        UpdateStatusBar(room);
+    }
+
+    // 底部状态栏只展示上下文，不把状态文案当作权限判断来源。
+    private void UpdateStatusBar(Room? room)
+    {
+        if (room == null)
+        {
+            window!.SetStatusBar(Text["statusNoRoom"], "—", Text["roomLobby"], "—");
+            return;
+        }
+
+        string identity = RoomControls.HostRoom != null ? Text["statusHost"]
+            : RoomAdmins.CanAdminRequest ? Text["statusAdmin"] : Text["statusPlayer"];
+        string roomName = RoomControls.PublicRoomName(room) ?? Text["roomUnnamed"];
+        string roomState = $"{roomName} · {RoomStatusOverlay.DescribeOccupancy(Text, room)}";
+        string scene = Text[RoomControls.PhaseKey()];
+        string sync = RoomControls.HostRoom != null ? Text["statusHostState"]
+            : RoomStateSync.HasHostSettings ? Text["statusSynced"] : Text["statusWaitingSync"];
+        window!.SetStatusBar(identity, roomState, scene, sync);
     }
 
     // 处理菜单与加载看板的输入，分别返回对局显示状态和是否可接收对局快捷键。

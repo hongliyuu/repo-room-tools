@@ -36,7 +36,6 @@ internal sealed partial class RoomPage
         RefreshJoiningRules(room);
         if (room == null)
         {
-            StatusText = string.Empty;
             capacity.lowValue = 1;
             capacity.highValue = Math.Max(DefaultCapacity, RoomControls.CapacityLimit);
             capacity.SetValueWithoutNotify(DefaultCapacity);
@@ -56,7 +55,6 @@ internal sealed partial class RoomPage
         region.text = RegionName(PhotonNetwork.CloudRegion);
         midRunSummary.text = MidRunText();
         string status = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
-        StatusText = RoomStatusOverlay.DescribeRoomName(room, status);
         accessStatus.text = text[joinStatus];
         var (foreground, background) = joinStatus switch
         {
