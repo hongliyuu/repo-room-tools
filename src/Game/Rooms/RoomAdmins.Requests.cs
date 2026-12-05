@@ -42,7 +42,7 @@ internal sealed partial class RoomAdmins
 
     internal string SendWorldBatch(int[] viewIds, WorldAction action)
     {
-        if (!CanRequest || viewIds.Length == 0)
+        if (!CanRequest || !ValidWorldBatch(viewIds))
             return "playerActionUnavailable";
         if (pending != 0)
             return "adminRequestPending";

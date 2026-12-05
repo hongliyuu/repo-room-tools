@@ -176,10 +176,26 @@ internal sealed partial class RoomAdmins
                 spawnQuantity, spawnDestination, spawnTeammate, logger));
             return;
         }
-        if (kind == WorldBatchRequest && message.Length == 5 && message[2] is int batchRequest
-            && message[3] is int[] batchViews && message[4] is int batchAction
-            && batchAction >= 0 && batchAction <= (int)WorldAction.EnemyFreezeOff)
+        if (kind == WorldBatchRequest && message.Length == 5 && message[2] is int batchRequest)
         {
+            if (message[3] is not int[] batchViews || message[4] is not int batchAction
+                || batchAction < 0 || batchAction > (int)WorldAction.EnemyFreezeOff
+                || batchViews.Length is 0 or > MaximumWorldBatchTargets)
+            {
+                SendTo(data.Sender, Reply, batchRequest, false);
+                return;
+            }
+            if (nextRequest.GetValueOrDefault(data.Sender) > now)
+            {
+                SendTo(data.Sender, Reply, batchRequest, false);
+                return;
+            }
+            nextRequest[data.Sender] = now + 0.3f;
+            if (!ValidWorldBatch(batchViews))
+            {
+                SendTo(data.Sender, Reply, batchRequest, false);
+                return;
+            }
             if (!IsGrantedPlayer(sender))
             {
                 SendTo(data.Sender, Reply, batchRequest, false);
@@ -222,4 +238,7 @@ internal sealed partial class RoomAdmins
         }
         SendTo(data.Sender, Reply, request, execute(sender, target, (Action)action));
     }
+
+    private static bool ValidWorldBatch(int[] viewIds) => viewIds.Length is > 0 and <= MaximumWorldBatchTargets
+        && viewIds.All(viewId => viewId > 0) && viewIds.Distinct().Count() == viewIds.Length;
 }

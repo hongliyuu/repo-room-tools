@@ -18,6 +18,7 @@ internal sealed partial class RoomAdmins : IDisposable
 
     private const byte EventCode = 171;
     private const string Protocol = "hongliyuu.roomtools.admin.1";
+    private const int MaximumWorldBatchTargets = 256;
     private const byte Query = 0, Roles = 1, Request = 2, Reply = 3, WorldRequest = 4, ConfigRequest = 5, SpawnRequest = 6,
         CapacityRequest = 7, TemporaryRequest = 8, WorldBatchRequest = 9, RoundRequest = 10, TransitionRequest = 11,
         BanListRequest = 12, BanListReply = 13, UnbanRequest = 14;
