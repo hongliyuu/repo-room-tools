@@ -32,6 +32,7 @@ internal sealed partial class ShopDrawRules
     private const byte Approval = 3;
     private const float PolicyInterval = 2f;
     private const float RequestTimeout = 4f;
+    private const float ApprovalInterval = 0.5f;
     private static readonly AccessTools.FieldRef<MetaManager, List<int>> Tokens =
         AccessTools.FieldRefAccess<MetaManager, List<int>>("cosmeticTokens");
     private static readonly AccessTools.FieldRef<MetaManager, List<int>> Unlocks =
@@ -51,8 +52,10 @@ internal sealed partial class ShopDrawRules
     private readonly Action<string, bool> notify;
     private readonly Func<bool> acceptsInput;
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
+    private readonly Dictionary<int, float> nextApproval = new();
     private (Room Room, int Host, int Quantity, float Expires)? remotePolicy;
     private (Room Room, int Host, CosmeticShopMachine Machine, int Id, float Expires)? request;
+    private Room? observedRoom;
     private Room? publishedRoom;
     private int publishedQuantity;
     private float nextPublish;
@@ -85,6 +88,8 @@ internal sealed partial class ShopDrawRules
     internal void Uninstall()
     {
         client.EventReceived -= Receive;
+        nextApproval.Clear();
+        observedRoom = null;
         instance = null;
     }
 
@@ -156,6 +161,12 @@ internal sealed partial class ShopDrawRules
             || room.GetPlayer(data.Sender, false) is not { IsInactive: false, IsLocal: false })
             return;
 
+        if (!ReferenceEquals(observedRoom, room))
+        {
+            observedRoom = room;
+            nextApproval.Clear();
+        }
+
         if (kind == Policy && message.Length == 3 && data.Sender == room.MasterClientId
             && message[2] is int quantity && quantity is >= 0 and <= MaximumQuantity)
         {
@@ -170,7 +181,13 @@ internal sealed partial class ShopDrawRules
             return;
 
         if (kind == Request && message.Length == 4 && room == RoomControls.HostRoom)
+        {
+            float now = Time.unscaledTime;
+            if (nextApproval.GetValueOrDefault(data.Sender) > now)
+                return;
+            nextApproval[data.Sender] = now + ApprovalInterval;
             AcceptFreeDraw(machine, data.Sender, viewId, id);
+        }
         else if (kind == Approval && message.Length == 5 && data.Sender == room.MasterClientId
             && message[4] is int approved && approved is >= 1 and <= MaximumQuantity
             && request is { } waiting && waiting.Room == room && waiting.Host == data.Sender
