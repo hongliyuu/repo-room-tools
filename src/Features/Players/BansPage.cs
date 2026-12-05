@@ -12,6 +12,7 @@ using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Players;
 
+// 封禁和管理员名单使用同一搜索栏、两块并排名单，减少纵向滚动和混淆。
 internal sealed class BansPage : VisualElement
 {
     private readonly UiText text;
@@ -19,7 +20,8 @@ internal sealed class BansPage : VisualElement
     private readonly RoomAdmins admins;
     private readonly TextField search;
     private readonly Action<string, bool> notify;
-    private readonly ScrollView rows;
+    private readonly ScrollView banRows;
+    private readonly ScrollView adminRows;
     private int revision = -1;
     private int adminRevision = -1;
     private bool canManage;
@@ -33,17 +35,27 @@ internal sealed class BansPage : VisualElement
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
-        var card = MakeCard();
-        card.style.flexGrow = 1;
-        card.style.minHeight = 0;
-        Add(card);
-        search = MakeTextField(250, TextAnchor.MiddleLeft);
+        Add(new WorkspaceHeader(text["playersBans"]));
+
+        var toolbar = new ActionToolbar();
+        search = MakeTextField(280, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["playerSearch"];
-        card.Add(search);
-        search.style.marginBottom = 8;
-        rows = MakeScrollView();
-        card.Add(rows);
+        toolbar.AddControl(search);
+        Add(toolbar);
+
+        var workspace = new SplitWorkspace();
+        Add(workspace);
+        var bansCard = new SectionCard(text["banList"]);
+        var adminsCard = new SectionCard(text["adminSaved"]);
+        bansCard.style.marginBottom = adminsCard.style.marginBottom = 0;
+        workspace.ListPane.Add(bansCard);
+        workspace.DetailPane.Add(adminsCard);
+        banRows = MakeScrollView();
+        adminRows = MakeScrollView();
+        bansCard.AddContent(banRows);
+        adminsCard.AddContent(adminRows);
+
         search.RegisterValueChangedCallback(_ => Render());
         RegisterCallback<AttachToPanelEvent>(_ => Render());
     }
@@ -61,67 +73,71 @@ internal sealed class BansPage : VisualElement
 
     private void Render()
     {
-        rows.Clear();
+        banRows.Clear();
+        adminRows.Clear();
         string query = search.value?.Trim() ?? string.Empty;
-        rows.Add(MakeHeading(text["banList"]));
-        int beforeBans = rows.childCount;
+        int visibleBans = 0;
         foreach (var ban in bans.ReadBans().OrderBy(entry => entry.Permanent).ThenBy(entry => entry.Name).ToArray())
-        {
-            AddEntry(ban.Name, ban.Account, text[ban.Permanent ? "banPermanent" : "banRoom"], text["banRemove"],
-                text["banConfirmRemove"], bans.CanUnban(ban.Permanent), () => bans.Unban(ban.Account, ban.Permanent));
-        }
-        if (rows.childCount == beforeBans)
-            rows.Add(MakeLabel(text["banEmpty"], BodyText, Muted));
+            if (AddEntry(banRows, ban.Name, ban.Account, text[ban.Permanent ? "banPermanent" : "banRoom"],
+                    text["banRemove"], text["banConfirmRemove"], bans.CanUnban(ban.Permanent),
+                    () => bans.Unban(ban.Account, ban.Permanent), ban.Permanent, query))
+                visibleBans++;
+        if (visibleBans == 0)
+            banRows.Add(MakeLabel(text["banEmpty"], BodyText, Muted));
+
+        int visibleAdmins = 0;
         if (admins.CanEditSaved)
-        {
-            var heading = MakeHeading(text["adminSaved"]);
-            heading.style.marginTop = 12;
-            rows.Add(heading);
-            int before = rows.childCount;
             foreach (var entry in admins.Saved.OrderBy(entry => entry.Value).ToArray())
-                AddEntry(entry.Value, entry.Key, text["adminRole"], text["adminRevoke"],
-                    text["adminConfirmRevoke"], true, () => admins.Revoke(entry.Key));
-            if (rows.childCount == before)
-                rows.Add(MakeLabel(text["adminEmpty"], BodyText, Muted));
-        }
+                if (AddEntry(adminRows, entry.Value, entry.Key, text["adminRole"], text["adminRevoke"],
+                        text["adminConfirmRevoke"], true, () => admins.Revoke(entry.Key), false, query))
+                    visibleAdmins++;
+        if (visibleAdmins == 0)
+            adminRows.Add(MakeLabel(text["adminEmpty"], BodyText, Muted));
+
         revision = bans.Revision;
         adminRevision = admins.Revision;
         canManage = bans.CanUnban(true);
+    }
 
-        void AddEntry(string player, string account, string scope, string caption, string confirm, bool enabled, Func<string> action)
+    private bool AddEntry(VisualElement parent, string player, string account, string scope, string caption,
+        string confirm, bool enabled, Func<string> action, bool permanent, string query)
+    {
+        string name = string.IsNullOrWhiteSpace(player) ? text["unnamed"] : player;
+        if (!name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            && !account.Contains(query, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var row = MakeActionRow();
+        row.style.flexWrap = Wrap.NoWrap;
+        row.style.minHeight = 48;
+        row.style.flexShrink = 0;
+        row.style.paddingTop = row.style.paddingBottom = 5;
+        row.style.borderBottomWidth = 1;
+        row.style.borderBottomColor = Divider;
+        var identity = new VisualElement();
+        identity.style.flexGrow = 1;
+        identity.style.minWidth = 0;
+        var title = MakeLabel(name, BodyText, Ink);
+        Truncate(title);
+        title.tooltip = name;
+        identity.Add(title);
+        var detail = MakeLabel(scope + " · " + account, SmallText, Muted);
+        Truncate(detail);
+        detail.tooltip = detail.text;
+        identity.Add(detail);
+        row.Add(identity);
+        var remove = MakeButton(caption, null, Surface, Accent);
+        remove.style.flexShrink = 0;
+        row.Add(remove);
+        parent.Add(row);
+        SetControlEnabled(remove, enabled);
+        remove.clicked += () => ConfirmationOverlay.Show(remove, confirm, () =>
         {
-            string name = string.IsNullOrWhiteSpace(player) ? text["unnamed"] : player;
-            if (!name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                && !account.Contains(query, StringComparison.OrdinalIgnoreCase))
-                return;
-            var row = MakeControlRow(rows, string.Empty, first: rows.childCount == 0);
-            row[0].RemoveFromHierarchy();
-            var identity = new VisualElement();
-            identity.style.flexGrow = 1;
-            identity.style.minWidth = 100;
-            identity.style.flexShrink = 1;
-            var title = MakeLabel(name, BodyText, Ink);
-            Truncate(title);
-            title.tooltip = name;
-            identity.Add(title);
-            var detail = MakeLabel(scope + " · " + account, SmallText, Muted);
-            Truncate(detail);
-            detail.tooltip = detail.text;
-            identity.Add(detail);
-            row.Add(identity);
-            var actions = MakeActionRow();
-            row.Add(actions);
-            var unban = MakeButton(caption, null, Surface, Accent);
-            actions.Add(unban);
-            SetControlEnabled(unban, enabled);
-            unban.clicked += () => ConfirmationOverlay.Show(unban, confirm, () =>
-            {
-                string result = RoomAdmins.Instance is { } admin && admin.CanRequest
-                    ? admin.SendUnban(account, scope == text["banPermanent"])
-                    : action();
-                notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRequestSent");
-                Render();
-            }, name, caution: true);
-        }
+            string result = RoomAdmins.Instance is { } admin && admin.CanRequest
+                ? admin.SendUnban(account, permanent) : action();
+            notify(text[result], result is "banRemoved" or "banOtherScopeRemains" or "adminRequestSent");
+            Render();
+        }, name, caution: true);
+        return true;
     }
 }

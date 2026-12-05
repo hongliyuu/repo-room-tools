@@ -151,24 +151,17 @@ internal sealed partial class PlayersPage : VisualElement
             secondary.Add(readout);
             row.Add(identity);
             rowReadouts[(player.ActorNumber, player.AvatarId)] = (readout, ping);
-            var life = MakeLabel(status, SmallText, player.Life switch
+            var lineStatus = MakeLabel(PlayerLineMeta(player), SmallText, player.Life switch
             {
                 PlayerLife.Dead or PlayerLife.Dying => Danger,
                 _ => Muted,
             });
-            life.style.marginLeft = 4;
-            Truncate(life);
-            life.style.flexGrow = 1;
-            life.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
-            secondary.Add(life);
-            var metaRow = MakeActionRow();
-            metaRow.style.flexWrap = Wrap.NoWrap;
-            identity.Add(metaRow);
-            var metaLabel = MakeLabel(meta, SmallText, Muted);
-            Truncate(metaLabel);
-            metaLabel.style.flexShrink = 1;
-            metaLabel.style.unityTextAlign = UnityEngine.TextAnchor.MiddleLeft;
-            metaRow.Add(metaLabel);
+            lineStatus.style.marginLeft = 8;
+            lineStatus.style.flexGrow = 1;
+            lineStatus.style.minWidth = 0;
+            lineStatus.style.unityTextAlign = UnityEngine.TextAnchor.MiddleRight;
+            Truncate(lineStatus);
+            secondary.Add(lineStatus);
             rows.Add(row);
         }
     }
@@ -183,6 +176,12 @@ internal sealed partial class PlayersPage : VisualElement
         string role = player.IsHost ? text["playerRoleHost"]
             : admins.IsAdmin(player.ActorNumber) ? text["playerRoleAdmin"] : text["playerRolePlayer"];
         return abilities.HasRoomTools(player) == true ? $"{role} · {text["playerModInstalled"]}" : role;
+    }
+
+    private string PlayerLineMeta(PlayerSummary player)
+    {
+        string status = Status(player);
+        return abilities.HasRoomTools(player) == true ? $"{status} · {text["playerModInstalled"]}" : status;
     }
 
     private string Status(PlayerSummary player)
