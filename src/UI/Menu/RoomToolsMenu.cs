@@ -141,33 +141,40 @@ internal sealed class RoomToolsMenu : IDisposable
                 (text["round"], round), (text["upgrades"], upgradePage), (text["reviveRules"], revivePage));
         });
 
-    internal void AddScene(ConfigEntry<int> multiplier, SceneItemProtection protection, EnemyOrbRules orbs,
-        BatteryRules battery, ChargingStationRules station, VehicleRules vehicleRules, VehicleCargoRules cargoRules) =>
-        AddPage<PageTabs>("scene", "treasure", (text, previous) =>
+    internal void AddEnemies(ConfigEntry<int> multiplier) =>
+        AddPage<PageTabs>("spawnEnemies", "skull", (text, previous) =>
     {
         enemiesPage = new EnemiesPage(text, multiplier, enemyHealthSync, logger, Notify);
         var enemySpawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
         Watch(enemiesPage, enemiesPage.Refresh);
         Watch(enemySpawn, () => enemySpawn.Refresh());
+        return Tabs(text, "spawnEnemies", previous,
+            (text["enemyList"], enemiesPage), (text["spawnMonsters"], enemySpawn));
+    });
 
+    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, BatteryRules battery,
+        ChargingStationRules station) =>
+        AddPage<ItemsPage>("items", "treasure", (text, previous) =>
+    {
         var items = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, null);
         Watch(items.SceneList, items.SceneList.Refresh, items.SceneList.Reset);
         Watch(items.Protection, items.Protection.Refresh);
         Watch(items.Power, items.Power.Refresh);
         Watch(items.Spawn, () => items.Spawn.Refresh());
+        return items;
+    });
 
+    internal void AddVehicles(VehicleRules vehicleRules, VehicleCargoRules cargoRules, BatteryRules battery) =>
+        AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
+    {
         var vehicles = new SceneObjectsList(text, logger, Notify);
         Watch(vehicles, vehicles.Refresh, vehicles.Reset);
         var vehicleSpawn = new SpawnPage(text, SpawnCatalog.Kind.Vehicles, logger, Notify);
         Watch(vehicleSpawn, () => vehicleSpawn.Refresh());
         var vehicleSettings = VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery);
 
-        var enemies = Tabs(text, "spawnEnemies", null, (text["enemyList"], enemiesPage),
-            (text["spawnMonsters"], enemySpawn));
-        var vehiclePage = Tabs(text, "vehicles", null, (text["sceneVehicles"], vehicles),
+        return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
             (text["spawnVehicles"], vehicleSpawn), (text["vehicleSettings"], vehicleSettings));
-        return Tabs(text, "scene", previous,
-            (text["spawnEnemies"], enemies), (text["items"], items), (text["vehicles"], vehiclePage));
     });
 
     internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody, PlayerAbilities abilities) =>

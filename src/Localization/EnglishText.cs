@@ -15,7 +15,6 @@ internal static class EnglishText
         ["overviewSyncPending"] = "Waiting for room state",
         ["roomName"] = "Room",
         ["roomUnnamed"] = "Unnamed room",
-        ["scene"] = "Scene",
         ["local"] = "Local",
         ["gameplay"] = "Run",
         ["localAbilities"] = "Personal abilities",

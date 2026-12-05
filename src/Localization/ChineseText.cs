@@ -15,7 +15,6 @@ internal static class ChineseText
         ["overviewSyncPending"] = "等待房间状态",
         ["roomName"] = "房间",
         ["roomUnnamed"] = "未命名房间",
-        ["scene"] = "场景",
         ["local"] = "本机",
         ["gameplay"] = "对局",
         ["localAbilities"] = "个人能力",
