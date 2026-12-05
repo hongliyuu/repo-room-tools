@@ -28,16 +28,13 @@ internal sealed class ItemRulesPage : VisualElement
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
     }
 
-    internal static ItemRulesPage Protection(UiText text, SceneItemProtection protection, EnemyOrbRules orbs)
+    internal static ItemRulesPage Protection(UiText text, SceneItemProtection protection)
     {
         var page = new ItemRulesPage(text);
         var damage = page.AddGroup("sceneItemProtection");
         page.AddOption(damage, "sceneItemsValuables", protection.Valuables, ProtectionReason);
         page.AddOption(damage, "sceneItemsOrbs", protection.Orbs, ProtectionReason);
         page.AddOption(damage, "sceneItemsCosmetics", protection.CosmeticBoxes, ProtectionReason);
-        var orbGroup = page.AddGroup("sceneItemsOrbs");
-        page.AddOption(orbGroup, "orbMerge", orbs.Merge, () => orbs.BlockReason(orbs.Merge));
-        page.AddOption(orbGroup, "orbDropCap", orbs.RemoveDropCap, () => orbs.BlockReason(orbs.RemoveDropCap));
         return page;
 
         string? ProtectionReason() => protection.ConfigurationBlockReason;

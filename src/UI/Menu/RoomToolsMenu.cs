@@ -141,12 +141,12 @@ internal sealed class RoomToolsMenu : IDisposable
                 (text["round"], round), (text["upgrades"], upgradePage), (text["reviveRules"], revivePage));
         });
 
-    internal void AddEnemies(ConfigEntry<int> multiplier) =>
+    internal void AddEnemies(ConfigEntry<int> multiplier, EnemyOrbRules orbs) =>
         AddPage<PageTabs>("spawnEnemies", "skull", (text, previous) =>
     {
         enemiesPage = new EnemiesPage(text, enemyHealthSync, logger, Notify);
         var enemySpawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
-        var enemySettings = new EnemySettingsPage(text, multiplier);
+        var enemySettings = new EnemySettingsPage(text, multiplier, orbs);
         Watch(enemiesPage, enemiesPage.Refresh);
         Watch(enemySpawn, () => enemySpawn.Refresh());
         Watch(enemySettings, enemySettings.Refresh);
@@ -155,11 +155,11 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["enemySettings"], enemySettings));
     });
 
-    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, BatteryRules battery,
+    internal void AddItems(SceneItemProtection protection, BatteryRules battery,
         ChargingStationRules station) =>
         AddPage<ItemsPage>("items", "treasure", (text, previous) =>
     {
-        var items = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, previous);
+        var items = new ItemsPage(text, config, protection, battery, station, logger, Notify, previous);
         Watch(items.SceneList, items.SceneList.Refresh, items.SceneList.Reset);
         Watch(items.Protection, items.Protection.Refresh);
         Watch(items.Power, items.Power.Refresh);
