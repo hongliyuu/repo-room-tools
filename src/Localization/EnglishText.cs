@@ -62,6 +62,7 @@ internal static class EnglishText
         ["enemySearchEmpty"] = "No enemies match your search.",
         ["enemySpawnMultiplier"] = "Spawn count multiplier",
         ["enemySpawnNextLevel"] = "Applies when the next level is generated.",
+        ["enemySpawnRules"] = "Next level generation",
         ["enemyListEmpty"] = "No active enemies.",
         ["enemyListCount"] = "Active enemies · {0}",
         ["enemyKill"] = "Kill",

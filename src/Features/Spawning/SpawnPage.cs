@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using RoomTools.Features.Players;
 using RoomTools.Game;
@@ -35,6 +36,9 @@ internal sealed partial class SpawnPage : VisualElement
     private readonly DropdownField teammate;
     private readonly DropdownField enemyVariant;
     private readonly Button spawn;
+    private readonly ConfigEntry<int>? enemySpawnMultiplier;
+    private readonly SliderInt? enemyMultiplier;
+    private readonly Label? enemyMultiplierValue;
     private readonly List<PlayerSummary> roster = new();
     private PlayerSummary[] teammates = Array.Empty<PlayerSummary>();
     private readonly List<(SpawnCatalog.Entry Entry, string Name, string[] SearchNames, string Type)> catalog = new();
@@ -48,14 +52,34 @@ internal sealed partial class SpawnPage : VisualElement
 
     internal SpawnCatalog.Kind Kind => kind;
 
-    internal SpawnPage(UiText text, SpawnCatalog.Kind kind, ManualLogSource logger, Action<string, bool> notify)
+    internal SpawnPage(UiText text, SpawnCatalog.Kind kind, ManualLogSource logger, Action<string, bool> notify,
+        ConfigEntry<int>? enemySpawnMultiplier = null)
     {
         this.text = text;
         this.kind = kind;
+        this.enemySpawnMultiplier = enemySpawnMultiplier;
         this.logger = logger;
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
+
+        if (kind == SpawnCatalog.Kind.Enemies && enemySpawnMultiplier != null)
+        {
+            var multiplierCard = new SectionCard(text["enemySpawnRules"]);
+            multiplierCard.style.flexShrink = 0;
+            Add(multiplierCard);
+            (enemyMultiplier, enemyMultiplierValue) = AddSliderRow(multiplierCard.Body,
+                text["enemySpawnMultiplier"], enemySpawnMultiplier.Value, 1,
+                EnemyControls.MaximumMultiplier, FormatMultiplier, value =>
+                {
+                    if (EnemyControls.SpawnMultiplier != null && EnemyControls.CanConfigure)
+                        enemySpawnMultiplier.Value = value;
+                }, first: true);
+            enemyMultiplier.tooltip = text["enemySpawnNextLevel"];
+            var hint = MakeLabel(text["enemySpawnNextLevel"], SmallText, Muted);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            multiplierCard.AddContent(hint);
+        }
 
         var directory = new SectionCard();
         directory.style.flexGrow = 1;
@@ -188,6 +212,12 @@ internal sealed partial class SpawnPage : VisualElement
 
     internal void Refresh(bool reloadCatalog = false)
     {
+        if (enemyMultiplier != null && enemyMultiplierValue != null && enemySpawnMultiplier != null)
+        {
+            SetControlEnabled(enemyMultiplier, EnemyControls.SpawnMultiplier != null
+                && (EnemyControls.CanConfigure || RoomAdmins.Instance?.CanRequest == true));
+            SetSliderReadout(enemyMultiplier, enemyMultiplierValue, RoomStateSync.Read(enemySpawnMultiplier), FormatMultiplier);
+        }
         object? currentSource = kind switch
         {
             SpawnCatalog.Kind.Equipment or SpawnCatalog.Kind.Vehicles =>
@@ -213,5 +243,7 @@ internal sealed partial class SpawnPage : VisualElement
             RefreshTeammates();
         RefreshControls();
     }
+
+    private static string FormatMultiplier(int amount) => $"×{amount}";
 
 }

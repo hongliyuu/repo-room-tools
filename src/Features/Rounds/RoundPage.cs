@@ -65,7 +65,6 @@ internal sealed partial class RoundPage : VisualElement
         overview.AddContent(metrics);
         currentMap = AddMetric("currentMap", 184);
         currentLevel = AddMetric("roundCompleted", 120);
-
         var mapCard = new SectionCard(text["roundMapSelection"]);
         mapCard.style.flexShrink = 0;
         scroll.Add(mapCard);
@@ -278,7 +277,6 @@ internal sealed partial class RoundPage : VisualElement
     }
 
     private string MapName(Level level) => text.MapName(level);
-
     private bool Apply(string operation, Func<bool> action, string success)
     {
         bool applied = false;

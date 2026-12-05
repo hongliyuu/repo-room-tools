@@ -62,6 +62,7 @@ internal static class ChineseText
         ["enemySearchEmpty"] = "没有找到匹配的怪物。",
         ["enemySpawnMultiplier"] = "刷怪倍率",
         ["enemySpawnNextLevel"] = "下次生成关卡时生效。",
+        ["enemySpawnRules"] = "下一关生成",
         ["enemyListEmpty"] = "场上没有存活的怪物。",
         ["enemyListCount"] = "场上怪物 · {0} 只",
         ["enemyKill"] = "击杀",

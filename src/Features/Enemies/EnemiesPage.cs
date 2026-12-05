@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Pun;
 using RoomTools.Game;
@@ -53,7 +52,6 @@ internal sealed partial class EnemiesPage : VisualElement
     private readonly EnemyHealthSync healthSync;
     private readonly ManualLogSource logger;
     private readonly Action<string, bool> notify;
-    private readonly SliderInt multiplier;
     private readonly TextField search;
     private readonly Button killAll;
     private readonly Button freezeAll;
@@ -65,7 +63,7 @@ internal sealed partial class EnemiesPage : VisualElement
     private readonly List<(EnemyParent Parent, Enemy Body, EnemyHealth? Health, string Name, string Hp, int? Distance,
         bool CanKill, bool CanProtect, bool Protected, bool CanFreeze, bool Frozen)> snapshot = new();
 
-    internal EnemiesPage(UiText text, ConfigEntry<int> spawnMultiplier, EnemyHealthSync healthSync,
+    internal EnemiesPage(UiText text, EnemyHealthSync healthSync,
         ManualLogSource logger, Action<string, bool> notify)
     {
         this.text = text;
@@ -74,24 +72,6 @@ internal sealed partial class EnemiesPage : VisualElement
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
-
-        var settings = new SectionCard(text["enemySpawnMultiplier"]);
-        settings.style.flexShrink = 0;
-        Add(settings);
-        var (slider, valueLabel) = AddSliderRow(settings.Body, text["enemySpawnMultiplier"], spawnMultiplier.Value, 1,
-            EnemyControls.MaximumMultiplier, FormatMultiplier,
-            value =>
-            {
-                if (EnemyControls.SpawnMultiplier != null && EnemyControls.CanConfigure)
-                    spawnMultiplier.Value = value;
-            }, first: true);
-        multiplier = slider;
-        multiplier.tooltip = text["enemySpawnNextLevel"];
-        multiplier.schedule.Execute(() =>
-            SetSliderReadout(multiplier, valueLabel, RoomStateSync.Read(spawnMultiplier), FormatMultiplier)).Every(500);
-        var hint = MakeLabel(text["enemySpawnNextLevel"], SmallText, Muted);
-        hint.style.whiteSpace = WhiteSpace.Normal;
-        settings.AddContent(hint);
 
         var card = new SectionCard(text["enemyList"]);
         card.style.flexGrow = 1;
@@ -149,7 +129,6 @@ internal sealed partial class EnemiesPage : VisualElement
         });
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
 
-        static string FormatMultiplier(int amount) => $"×{amount}";
     }
 
     private static ObjectListColumns MakeColumns(UiText text, bool heading) =>
@@ -158,8 +137,6 @@ internal sealed partial class EnemiesPage : VisualElement
 
     internal void Refresh()
     {
-        SetControlEnabled(multiplier, EnemyControls.SpawnMultiplier != null
-            && (EnemyControls.CanConfigure || RoomAdmins.Instance?.CanRequest == true));
         bool admin = RoomAdmins.Instance?.CanRequest == true;
         bool canKill = EnemyControls.CanKillInLevel || admin;
         var director = EnemyDirector.instance;
