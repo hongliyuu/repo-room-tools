@@ -73,7 +73,7 @@ internal sealed partial class TeamUpgrades
     internal TeamUpgrades(ConfigFile config, ManualLogSource logger)
     {
         this.logger = logger;
-        shareUpgrades = config.Bind("TeamUpgrades", "Shared", false, "Share player upgrades with the whole team.");
+        shareUpgrades = config.Bind("TeamUpgrades", "Shared", true, "Share player upgrades with the whole team.");
         savedLimits = Array.ConvertAll(Attributes, attribute => config.Bind("TeamUpgrades", attribute.Name + "Limit", 0,
             new ConfigDescription("Personal level cap. Zero is unlimited.",
                 new AcceptableValueRange<int>(0, attribute.Maximum))));

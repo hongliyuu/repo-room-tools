@@ -58,6 +58,7 @@ internal sealed class PlayerAbilitiesPage : VisualElement
             AddLocation(RevivalLocation.LevelSpawn, "reviveAtSpawn"),
             AddLocation(RevivalLocation.Teammate, "reviveAtTeammate"),
             AddLocation(RevivalLocation.ExtractionPoint, "reviveAtExtraction"),
+            AddLocation(RevivalLocation.Truck, "reviveAtTruck"),
         };
         var (healthControl, healthValue) = AddSlider("reviveHealth", rules.RevivalHealth, 1, 100, "%");
         var notice = MakeLabel(string.Empty, SmallText, Muted);

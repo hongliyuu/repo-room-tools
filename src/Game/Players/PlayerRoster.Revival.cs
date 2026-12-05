@@ -57,6 +57,9 @@ internal static partial class PlayerRoster
         if (location == RevivalLocation.DeathHead)
             return null;
 
+        if (location == RevivalLocation.Truck)
+            return FindArrivalTruckSpawn(avatar);
+
         if (location == RevivalLocation.ExtractionPoint
             && RoundControls.FindExtractionRevivalSpawn(avatar.transform.position, HasRevivalGround) is { } extractionSpawn && extractionSpawn)
             return (extractionSpawn.position, extractionSpawn.rotation);

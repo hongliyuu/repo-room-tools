@@ -542,6 +542,7 @@ internal static class ChineseText
         ["reviveAtSpawn"] = "关卡出生点",
         ["reviveAtTeammate"] = "存活队友附近",
         ["reviveAtExtraction"] = "提取点附近",
+        ["reviveAtTruck"] = "卡车内",
         ["reviveLocationHint"] = "手动复活也使用此位置。提取点优先用当前开启的点位，其次是最近的待开启或已完成点位。选定位置不可用时，改用安全出生点。",
         ["reviveDiscoveryHint"] = "需要存活队友看到死亡头部。仅选「被队友发现」时，团灭仍会重开本关。",
         ["reviveHealth"] = "复活血量",

@@ -73,7 +73,7 @@ internal sealed partial class LateJoining
     internal LateJoining(ConfigFile config, ManualLogSource logger)
     {
         this.logger = logger;
-        enabled = config.Bind("LateJoining", "Enabled", false, "Allow mid-run joining when hosting.");
+        enabled = config.Bind("LateJoining", "Enabled", true, "Allow mid-run joining when hosting.");
         PrefixPublicRoomName = config.Bind("LateJoining", "ShowRoomNamePrefix", false,
             "Add the late-join prefix when creating a named public room.");
         foreach (Stage stage in Enum.GetValues(typeof(Stage)))

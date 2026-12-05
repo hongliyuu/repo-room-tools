@@ -26,6 +26,7 @@ internal enum RevivalLocation
     LevelSpawn,
     Teammate,
     ExtractionPoint,
+    Truck,
 }
 
 internal readonly struct PlayerSummary

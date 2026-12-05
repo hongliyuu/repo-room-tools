@@ -542,6 +542,7 @@ internal static class EnglishText
         ["reviveAtSpawn"] = "Level spawn point",
         ["reviveAtTeammate"] = "Near a living teammate",
         ["reviveAtExtraction"] = "Near an extraction point",
+        ["reviveAtTruck"] = "Inside the truck",
         ["reviveLocationHint"] = "Also applies to manual revival. Extraction revival prefers the active point, then the nearest idle or completed point. If the selected location is unavailable, revival uses a safe spawn point.",
         ["reviveDiscoveryHint"] = "A living teammate must see the death head. With this trigger alone, a team wipe restarts the level.",
         ["reviveHealth"] = "Revival health",

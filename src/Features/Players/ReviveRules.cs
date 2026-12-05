@@ -29,8 +29,8 @@ internal sealed class ReviveRules
         TriggerMode = config.Bind("Revival", "Mode", Mode.Countdown, "Automatic revival trigger.");
         Delay = config.Bind("Revival", "Delay", 5, new ConfigDescription("Seconds after the death head is ready.",
             new AcceptableValueRange<int>(0, 60)));
-        RevivalPosition = config.Bind("Revival", "Location", RevivalLocation.DeathHead, "Revival location.");
-        RevivalHealth = config.Bind("Revival", "HealthPercent", 1,
+        RevivalPosition = config.Bind("Revival", "Location", RevivalLocation.Truck, "Revival location.");
+        RevivalHealth = config.Bind("Revival", "HealthPercent", 50,
             new ConfigDescription("Percentage of maximum health after manual or automatic revival.",
                 new AcceptableValueRange<int>(1, 100)));
         AutoRevive.SettingChanged += (_, _) => Reset();

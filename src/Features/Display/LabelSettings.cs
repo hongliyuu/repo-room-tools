@@ -87,7 +87,7 @@ internal sealed class LabelSettings
     {
         Always = new Mode(config, "Labels.Always");
         Scan = new Mode(config, "Labels.Scan");
-        ScanDuration = config.Bind("Labels.Scan", "Duration", 5,
+        ScanDuration = config.Bind("Labels.Scan", "Duration", 3,
             new ConfigDescription("How long scanned labels remain visible in seconds.", new AcceptableValueRange<int>(1, 15)));
         HeightOffset = config.Bind("Labels", "HeightOffset", 0,
             new ConfigDescription("Vertical label offset in centimetres.", new AcceptableValueRange<int>(-100, 200)));
