@@ -204,24 +204,10 @@ internal sealed partial class PlayersPage : VisualElement
 
         VisualElement AddGroup(string key, out VisualElement section)
         {
-            section = new VisualElement();
-            section.style.flexShrink = 0;
-            section.style.borderTopColor = Divider;
-            section.style.borderTopWidth = 1;
-            section.style.paddingTop = section.style.paddingBottom = 3;
-            var line = MakeActionRow();
-            section.Add(line);
-            var heading = MakeLabel(text[key], SmallText, Muted);
-            heading.style.width = 84;
-            heading.style.flexShrink = 0;
-            heading.style.whiteSpace = WhiteSpace.Normal;
-            line.Add(heading);
-            var actions = MakeActionRow();
-            actions.style.flexGrow = 1;
-            actions.style.flexBasis = 204;
-            line.Add(actions);
-            detailScroll.Add(section);
-            return actions;
+            var group = new ActionGroup(text[key]);
+            section = group;
+            detailScroll.Add(group);
+            return group.Actions;
         }
 
         Button AddAction(VisualElement row, string key, Action action, ButtonTone tone = ButtonTone.Standard)
