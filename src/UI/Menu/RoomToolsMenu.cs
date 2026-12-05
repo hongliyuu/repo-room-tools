@@ -145,11 +145,14 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<PageTabs>("spawnEnemies", "skull", (text, previous) =>
     {
         enemiesPage = new EnemiesPage(text, enemyHealthSync, logger, Notify);
-        var enemySpawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify, multiplier);
+        var enemySpawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
+        var enemySettings = new EnemySettingsPage(text, multiplier);
         Watch(enemiesPage, enemiesPage.Refresh);
         Watch(enemySpawn, () => enemySpawn.Refresh());
+        Watch(enemySettings, enemySettings.Refresh);
         return Tabs(text, "spawnEnemies", previous,
-            (text["enemyList"], enemiesPage), (text["spawnMonsters"], enemySpawn));
+            (text["enemyList"], enemiesPage), (text["spawnMonsters"], enemySpawn),
+            (text["enemySettings"], enemySettings));
     });
 
     internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, BatteryRules battery,
