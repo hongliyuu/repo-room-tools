@@ -82,15 +82,13 @@ internal sealed class RoomToolsRuntime : IDisposable
         lifetime.Add(roomStateSync.Dispose);
         menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, enemyHealthSync);
         lifetime.Add(menu.Dispose);
+        menu.AddOverview();
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
-        menu.AddRound(shopStockPercentage, shopDrawRules, manualExtraction, activity);
-        menu.AddEnemies(enemySpawnMultiplier);
-        menu.AddItems(itemProtection, orbRules, battery, station);
-        menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
-        menu.AddAppearance(thirdPerson, outOfBody);
-        menu.AddLabels();
-        menu.AddUpgrades(teamUpgrades, roomStateSync, activity);
+        menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, teamUpgrades, roomStateSync, activity);
+        menu.AddScene(enemySpawnMultiplier, itemProtection, orbRules, battery, station,
+            vehicleRules, vehicleCargoRules);
+        menu.AddLocal(thirdPerson, outOfBody);
         menu.AddMods();
         menu.AddSettings(voiceSetting, activity);
         menu.Initialize();

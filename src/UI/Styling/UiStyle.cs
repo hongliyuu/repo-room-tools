@@ -10,6 +10,7 @@ internal static class UiStyle
     internal const int SectionTitle = 15;
     internal const int PageTitle = 20;
     internal const int ControlHeight = 32;
+    internal const int NarrowWorkspaceWidth = 700;
     private const int ControlRadius = 8;
     internal static UiTheme Theme { get; set; } = UiTheme.Default;
     internal static readonly Color Ink = new Color32(15, 23, 42, 255);
@@ -139,13 +140,18 @@ internal static class UiStyle
     internal static VisualElement MakeCard()
     {
         var card = new VisualElement();
+        StyleCard(card);
+        return card;
+    }
+
+    internal static void StyleCard(VisualElement card)
+    {
         card.style.backgroundColor = Surface;
         card.style.paddingLeft = card.style.paddingRight = 12;
         card.style.paddingTop = card.style.paddingBottom = 10;
         card.style.marginBottom = 8;
         Round(card, 8);
         Outline(card);
-        return card;
     }
 
     internal static void Round(VisualElement element, int radius)

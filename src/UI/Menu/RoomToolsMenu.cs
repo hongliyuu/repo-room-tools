@@ -98,6 +98,13 @@ internal sealed class RoomToolsMenu : IDisposable
     internal bool IsOpen => window?.IsOpen == true;
     internal bool IsEnemyListVisible => IsOpen && enemiesPage.panel != null;
 
+    internal void AddOverview() => AddPage<OverviewPage>("overview", "home", (text, previous) =>
+    {
+        var page = new OverviewPage(text);
+        Watch(page, () => page.Refresh(RoomControls.CurrentRoom));
+        return page;
+    });
+
     internal void AddRoom(ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe, RoomActivity activity) =>
         AddPage<RoomPage>("room", "home", (text, previous) =>
     {
@@ -122,66 +129,59 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["playersOnline"], playersPage), (text["playerAbilities"], rescue), (text["playersBans"], bansPage));
     });
 
-    internal void AddRound(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction, RoomActivity activity) =>
-        AddPage<RoundPage>("round", "store", (text, previous) =>
+    internal void AddGameplay(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction,
+        TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
+        AddPage<PageTabs>("gameplay", "store", (text, previous) =>
         {
-            var page = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
-            page.Tabs.Select(previous?.Tabs.Selected ?? 0);
-            Watch(page, page.Refresh, page.Reset);
-            return page;
+            var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
+            var upgradePage = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
+            Watch(round, round.Refresh, round.Reset);
+            Watch(upgradePage, upgradePage.Refresh);
+            return Tabs(text, "gameplay", previous,
+                (text["round"], round), (text["upgrades"], upgradePage));
         });
 
-    internal void AddEnemies(ConfigEntry<int> multiplier) => AddPage<PageTabs>("spawnEnemies", "skull", (text, previous) =>
+    internal void AddScene(ConfigEntry<int> multiplier, SceneItemProtection protection, EnemyOrbRules orbs,
+        BatteryRules battery, ChargingStationRules station, VehicleRules vehicleRules, VehicleCargoRules cargoRules) =>
+        AddPage<PageTabs>("scene", "treasure", (text, previous) =>
     {
         enemiesPage = new EnemiesPage(text, multiplier, enemyHealthSync, logger, Notify);
-        var spawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
+        var enemySpawn = new SpawnPage(text, SpawnCatalog.Kind.Enemies, logger, Notify);
         Watch(enemiesPage, enemiesPage.Refresh);
-        Watch(spawn, () => spawn.Refresh());
-        return Tabs(text, "spawnEnemies", previous, (text["enemyList"], enemiesPage), (text["spawnMonsters"], spawn));
+        Watch(enemySpawn, () => enemySpawn.Refresh());
+
+        var items = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, null);
+        Watch(items.SceneList, items.SceneList.Refresh, items.SceneList.Reset);
+        Watch(items.Protection, items.Protection.Refresh);
+        Watch(items.Power, items.Power.Refresh);
+        Watch(items.Spawn, () => items.Spawn.Refresh());
+
+        var vehicles = new SceneObjectsList(text, logger, Notify);
+        Watch(vehicles, vehicles.Refresh, vehicles.Reset);
+        var vehicleSpawn = new SpawnPage(text, SpawnCatalog.Kind.Vehicles, logger, Notify);
+        Watch(vehicleSpawn, () => vehicleSpawn.Refresh());
+        var vehicleSettings = VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery);
+
+        var enemies = Tabs(text, "spawnEnemies", null, (text["enemyList"], enemiesPage),
+            (text["spawnMonsters"], enemySpawn));
+        var vehiclePage = Tabs(text, "vehicles", null, (text["sceneVehicles"], vehicles),
+            (text["spawnVehicles"], vehicleSpawn), (text["vehicleSettings"], vehicleSettings));
+        return Tabs(text, "scene", previous,
+            (text["spawnEnemies"], enemies), (text["items"], items), (text["vehicles"], vehiclePage));
     });
 
-    internal void AddItems(SceneItemProtection protection, EnemyOrbRules orbs, BatteryRules battery, ChargingStationRules station) =>
-        AddPage<ItemsPage>("items", "treasure", (text, previous) =>
+    internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody) =>
+        AddPage<PageTabs>("local", "shirt", (text, previous) =>
     {
-        var page = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, previous);
-        Watch(page.SceneList, page.SceneList.Refresh, page.SceneList.Reset);
-        Watch(page.Protection, page.Protection.Refresh);
-        Watch(page.Power, page.Power.Refresh);
-        Watch(page.Spawn, () => page.Spawn.Refresh());
-        return page;
-    });
-
-    internal void AddVehicles(VehicleRules vehicleRules, VehicleCargoRules cargoRules, BatteryRules battery) =>
-        AddPage<PageTabs>("vehicles", "cart", (text, previous) =>
-        {
-            var vehicles = new SceneObjectsList(text, logger, Notify);
-            Watch(vehicles, vehicles.Refresh, vehicles.Reset);
-            var spawn = new SpawnPage(text, SpawnCatalog.Kind.Vehicles, logger, Notify);
-            Watch(spawn, () => spawn.Refresh());
-            return Tabs(text, "vehicles", previous, (text["sceneVehicles"], vehicles),
-                (text["spawnVehicles"], spawn),
-                (text["vehicleSettings"], VehicleSettingsPages.Vehicles(text, vehicleRules, cargoRules, battery)));
-        });
-
-    internal void AddAppearance(ThirdPersonCamera camera, OutOfBodyCamera outOfBody) =>
-        AddPage<AppearancePage>("appearancePage", "shirt", (text, _) => new AppearancePage(text, camera, outOfBody, shortcutCapture));
-
-    internal void AddLabels() => AddPage<PageTabs>("labelsPage", "eye", (text, previous) =>
-    {
+        var appearance = new AppearancePage(text, camera, outOfBody, shortcutCapture);
         var always = new LabelPage(text, labelSettings, shortcutCapture, scanning: false);
         var scan = new LabelPage(text, labelSettings, shortcutCapture, scanning: true);
         Watch(always, close: always.CloseColorPickers);
         Watch(scan, close: scan.CloseColorPickers);
-        return Tabs(text, "labelsPage", previous, (text["labelsAlways"], always), (text["labelsScan"], scan));
+        return Tabs(text, "local", previous,
+            (text["appearancePage"], appearance), (text["labelsPage"], Tabs(text, "labelsPage", null,
+                (text["labelsAlways"], always), (text["labelsScan"], scan))));
     });
-
-    internal void AddUpgrades(TeamUpgrades upgrades, RoomStateSync roomSync, RoomActivity activity) =>
-        AddPage<UpgradesPage>("upgrades", "arrow_up", (text, _) =>
-        {
-            var page = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
-            Watch(page, page.Refresh);
-            return page;
-        });
 
     internal void AddMods() => AddPage<ModsPage>("modsTitle", "cards", (text, _) => new ModsPage(text));
 

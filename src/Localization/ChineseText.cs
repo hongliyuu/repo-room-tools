@@ -7,6 +7,17 @@ internal static class ChineseText
     internal static readonly IReadOnlyDictionary<string, string> Strings = new Dictionary<string, string>()
     {
         ["labelsPage"] = "透视与扫描",
+        ["overview"] = "总览",
+        ["overviewStatus"] = "当前状态",
+        ["overviewSync"] = "同步状态",
+        ["overviewNoRoom"] = "当前未加入房间。",
+        ["overviewSyncReady"] = "已连接房主状态",
+        ["overviewSyncPending"] = "等待房间状态",
+        ["roomName"] = "房间",
+        ["roomUnnamed"] = "未命名房间",
+        ["scene"] = "场景",
+        ["local"] = "本机",
+        ["gameplay"] = "对局",
         ["roomInGameDisplay"] = "局内显示",
         ["labelsAlways"] = "常显",
         ["labelsScan"] = "扫描",
