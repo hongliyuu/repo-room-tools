@@ -194,11 +194,24 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {
         var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
-            percent => window?.SetScale(percent), key => settingsSaveFailure = key);
+            percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
         var log = new ActivityPage(text, activity);
         Watch(log, log.Refresh);
         return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
     });
+
+    // 恢复配置后重建菜单，让语言、主题、快捷键和各页面立即读取新值。
+    private void RestoreDefaults()
+    {
+        if (!RoomToolsConfigStore.TryRestoreDefaults(config, out var restored))
+        {
+            Notify(Text["settingsRestoreDefaultsFailed"], false);
+            return;
+        }
+
+        BuildWindow(UiText.ResolveLanguage(languagePreference.Value), GetTheme());
+        Notify(Text.Format("settingsRestoreDefaultsDone", restored), true);
+    }
 
     // 每个菜单登记一次构建方式。重建窗口时用旧页面恢复该菜单自己的选中状态。
     private void AddPage<T>(string caption, string icon, Func<UiText, T?, T> build) where T : VisualElement

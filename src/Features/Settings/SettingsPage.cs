@@ -7,6 +7,7 @@ using RoomTools.UI.Controls;
 using RoomTools.UI.Controls.Fields;
 using RoomTools.UI.Styling;
 using UnityEngine.UIElements;
+using static RoomTools.UI.Controls.Buttons;
 using static RoomTools.UI.Controls.Fields.DropdownFields;
 using static RoomTools.UI.Controls.Fields.ToggleFields;
 using static RoomTools.UI.Controls.ListControls;
@@ -22,7 +23,7 @@ internal sealed class SettingsPage : VisualElement
 
     internal SettingsPage(UiText text, ConfigEntry<KeyboardShortcut> shortcut, ShortcutCapture shortcutCapture, ConfigEntry<string> language,
         ConfigEntry<string> theme, ConfigEntry<int> interfaceScale, ConfigEntry<bool> microphoneMusicMode,
-        Action<int> applyScale, Action<string> notifySaveFailure)
+        Action<int> applyScale, Action<string> notifySaveFailure, Action restoreDefaults)
     {
         style.flexGrow = 1;
         style.minHeight = 0;
@@ -105,6 +106,16 @@ internal sealed class SettingsPage : VisualElement
         musicModeNote.style.whiteSpace = WhiteSpace.Normal;
         musicModeNote.style.marginTop = 6;
         voice.AddContent(musicModeNote);
+
+        var configuration = AddSection("settingsConfiguration");
+        var resetDefaults = MakeButton(text["settingsRestoreDefaults"], null, ButtonTone.Caution);
+        resetDefaults.clicked += () => ConfirmationOverlay.Show(resetDefaults, text["settingsRestoreDefaultsConfirm"], restoreDefaults,
+            text["settingsRestoreDefaultsHint"], caution: true);
+        configuration.AddContent(resetDefaults);
+        var configurationNote = MakeLabel(text["settingsRestoreDefaultsScope"], SmallText, Muted);
+        configurationNote.style.whiteSpace = WhiteSpace.Normal;
+        configurationNote.style.marginTop = 6;
+        configuration.AddContent(configurationNote);
 
         SectionCard AddSection(string caption)
         {
