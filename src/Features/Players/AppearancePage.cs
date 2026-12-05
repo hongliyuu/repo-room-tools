@@ -1,5 +1,6 @@
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using RoomTools.UI.Controls.Fields;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.SliderFields;
@@ -24,25 +25,15 @@ internal sealed class AppearancePage : VisualElement
         scroll.Add(card);
         card.Add(MakeHeading(text["appearanceView"]));
 
-        var controls = MakeActionRow();
-        controls.style.justifyContent = Justify.SpaceBetween;
-        controls.style.minHeight = ControlHeight + 4;
-        card.Add(controls);
-        var toggle = AddCompactSwitch(controls, text["thirdPerson"], view.Enabled.Value, enabled =>
+        var thirdPersonRow = new ShortcutToggleRow(text["thirdPerson"], view.Enabled.Value, enabled =>
         {
             if (view.Available)
                 view.Enabled.Value = enabled;
-        });
-        toggle.tooltip = text[view.Available ? "thirdPersonHelp" : "thirdPersonUnavailable"];
-        var shortcutRow = MakeActionRow();
-        shortcutRow.style.flexWrap = Wrap.NoWrap;
-        shortcutRow.style.maxWidth = Length.Percent(100);
-        var shortcutCaption = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
-        shortcutCaption.style.marginRight = 8;
-        shortcutRow.Add(shortcutCaption);
-        var shortcut = shortcutCapture.CreateFixedField(text["thirdPersonShortcut"], view.Shortcut);
-        shortcutRow.Add(shortcut);
-        controls.Add(shortcutRow);
+        }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["thirdPersonShortcut"], view.Shortcut));
+        card.Add(thirdPersonRow);
+        var toggle = thirdPersonRow.Toggle;
+        var shortcut = thirdPersonRow.ShortcutField;
+        toggle.tooltip = text["thirdPersonHelp"];
 
         string FormatDistance(int value) => text.Format("thirdPersonMeters", (value * 0.1f).ToString("0.0"));
         var (slider, readout) = AddSliderRow(card, text["thirdPersonDistance"], view.Distance.Value,
@@ -52,15 +43,8 @@ internal sealed class AppearancePage : VisualElement
                     view.Distance.Value = value;
             });
 
-        if (!view.Available)
-        {
-            var unavailable = MakeLabel(text["thirdPersonUnavailable"], SmallText, Muted);
-            unavailable.style.whiteSpace = WhiteSpace.Normal;
-            card.Add(unavailable);
-        }
-        SetControlEnabled(toggle, view.Available);
+        thirdPersonRow.SetControlsEnabled(view.Available);
         SetControlEnabled(slider, view.Available);
-        SetControlEnabled(shortcut, view.Available);
         RegisterCallback<AttachToPanelEvent>(_ =>
         {
             SetSwitchValue(toggle, view.Enabled.Value);
@@ -71,37 +55,20 @@ internal sealed class AppearancePage : VisualElement
         outOfBodyCard.style.flexShrink = 0;
         scroll.Add(outOfBodyCard);
         outOfBodyCard.Add(MakeHeading(text["outOfBody"]));
-        var outOfBodyControls = MakeActionRow();
-        outOfBodyControls.style.justifyContent = Justify.SpaceBetween;
-        outOfBodyControls.style.minHeight = ControlHeight + 4;
-        outOfBodyCard.Add(outOfBodyControls);
-        var outOfBodyToggle = AddCompactSwitch(outOfBodyControls, text["outOfBodyEnable"],
+        var outOfBodyRow = new ShortcutToggleRow(text["outOfBodyEnable"],
             outOfBody.Enabled.Value, enabled =>
             {
                 if (outOfBody.Available)
                     outOfBody.Enabled.Value = enabled;
-            });
-        outOfBodyToggle.tooltip = text[outOfBody.Available ? "outOfBodyHelp" : "outOfBodyUnavailable"];
-        var outOfBodyShortcutRow = MakeActionRow();
-        outOfBodyShortcutRow.style.flexWrap = Wrap.NoWrap;
-        outOfBodyShortcutRow.style.maxWidth = Length.Percent(100);
-        var outOfBodyShortcutCaption = MakeLabel(text["settingsShortcuts"], BodyText, Ink);
-        outOfBodyShortcutCaption.style.marginRight = 8;
-        outOfBodyShortcutRow.Add(outOfBodyShortcutCaption);
-        var outOfBodyShortcut = shortcutCapture.CreateFixedField(text["outOfBodyShortcut"], outOfBody.Shortcut);
-        outOfBodyShortcutRow.Add(outOfBodyShortcut);
-        outOfBodyControls.Add(outOfBodyShortcutRow);
+            }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["outOfBodyShortcut"], outOfBody.Shortcut));
+        outOfBodyCard.Add(outOfBodyRow);
+        var outOfBodyToggle = outOfBodyRow.Toggle;
+        var outOfBodyShortcut = outOfBodyRow.ShortcutField;
+        outOfBodyToggle.tooltip = text["outOfBodyHelp"];
         var outOfBodyHint = MakeLabel(text["outOfBodyHelp"], SmallText, Muted);
         outOfBodyHint.style.whiteSpace = WhiteSpace.Normal;
         outOfBodyCard.Add(outOfBodyHint);
-        if (!outOfBody.Available)
-        {
-            var unavailable = MakeLabel(text["outOfBodyUnavailable"], SmallText, Muted);
-            unavailable.style.whiteSpace = WhiteSpace.Normal;
-            outOfBodyCard.Add(unavailable);
-        }
-        SetControlEnabled(outOfBodyToggle, outOfBody.Available);
-        SetControlEnabled(outOfBodyShortcut, outOfBody.Available);
+        outOfBodyRow.SetControlsEnabled(outOfBody.Available);
         RegisterCallback<AttachToPanelEvent>(_ => SetSwitchValue(outOfBodyToggle, outOfBody.Enabled.Value));
     }
 }

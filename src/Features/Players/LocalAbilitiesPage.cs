@@ -34,7 +34,7 @@ internal sealed class LocalAbilitiesPage : VisualElement
         style.minHeight = 0;
         Add(new WorkspaceHeader(text["localAbilities"]));
 
-        var card = new SectionCard(text["playerPersonalAbilities"]);
+        var card = new SectionCard();
         Add(card);
         stamina = AddCompactSwitch(card.Body, text["playerUnlimitedStamina"], false,
             value => SetAbility(true, value));
@@ -48,9 +48,7 @@ internal sealed class LocalAbilitiesPage : VisualElement
         });
         noStagger.tooltip = text["playerNoStaggerHint"];
 
-        var flightRow = new ActionToolbar();
-        card.AddContent(flightRow);
-        flight = AddCompactSwitch(flightRow, text["playerFlightToggle"], false, enabled =>
+        var flightRow = new ShortcutToggleRow(text["playerFlightToggle"], false, enabled =>
         {
             if (enabled == abilities.IsFlying)
                 return;
@@ -59,9 +57,10 @@ internal sealed class LocalAbilitiesPage : VisualElement
                 ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
                 : "playerActionUnavailable"], changed);
             Refresh();
-        });
+        }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
+        card.AddContent(flightRow);
+        flight = flightRow.Toggle;
         flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
-        flightRow.Add(shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
 
         flightHint = MakeLabel(text["playerFlightControls"], SmallText, Muted);
         flightHint.style.whiteSpace = WhiteSpace.Normal;

@@ -36,8 +36,8 @@ internal sealed class OutOfBodyCamera
     internal ConfigEntry<bool> Enabled { get; }
     internal ConfigEntry<KeyboardShortcut> Shortcut { get; }
     internal bool Active { get; private set; }
-    internal bool Available => instance == this
-        && (RoomControls.CurrentRoom == null || RoomControls.HostRoom != null);
+    // 这是本机相机功能，客机只要安装 RoomTools 即可配置和使用。
+    internal bool Available => instance == this;
 
     internal void Install(Harmony harmony)
     {
