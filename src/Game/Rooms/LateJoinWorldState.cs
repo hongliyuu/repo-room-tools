@@ -212,20 +212,38 @@ internal static class LateJoinWorldState
             });
     }
 
-    // 场景缓存里保存的默认姿态与房主当前状态不一致时，客机按视图 ID 补回位置和旋转。
+    // 只接受当前房主发送的单批姿态；记录必须属于当前场景且坐标、旋转都有限。
     internal static void ReceivePoses(object[] poses)
     {
-        if (poses.Length % 3 != 0)
+        var generator = LevelGenerator.Instance;
+        if (PhotonNetwork.IsMasterClient || !PhotonNetwork.InRoom || !generator
+            || poses.Length == 0 || poses.Length % 3 != 0 || poses.Length > PosesPerBatch * 3)
             return;
+        var updates = new (PhysGrabObject Body, Vector3 Position, Quaternion Rotation)[poses.Length / 3];
         for (int i = 0; i < poses.Length; i += 3)
         {
-            if (poses[i] is not int viewId || poses[i + 1] is not Vector3 position
-                || poses[i + 2] is not Quaternion rotation)
-                continue;
+            if (poses[i] is not int viewId || viewId <= 0 || poses[i + 1] is not Vector3 position
+                || !Finite(position) || poses[i + 2] is not Quaternion rotation || !Finite(rotation))
+                return;
             var view = PhotonView.Find(viewId);
-            if (view && view.TryGetComponent<PhysGrabObject>(out var body))
-                body.SetPositionLogic(position, rotation);
+            if (!view || view.gameObject.scene != generator.gameObject.scene
+                || !view.TryGetComponent<PhysGrabObject>(out var body))
+                return;
+            updates[i / 3] = (body, position, rotation);
         }
+        foreach (var (body, position, rotation) in updates)
+            body.SetPositionLogic(position, rotation);
+    }
+
+    private static bool Finite(Vector3 value) =>
+        float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
+
+    private static bool Finite(Quaternion value)
+    {
+        if (!float.IsFinite(value.x) || !float.IsFinite(value.y) || !float.IsFinite(value.z) || !float.IsFinite(value.w))
+            return false;
+        float magnitude = value.x * value.x + value.y * value.y + value.z * value.z + value.w * value.w;
+        return magnitude is >= 0.9f and <= 1.1f;
     }
 
     private static bool TrySceneView(Component component, Scene scene, out PhotonView view)
