@@ -32,8 +32,6 @@ internal sealed class LocalAbilitiesPage : VisualElement
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(new WorkspaceHeader(text["localAbilities"]));
-
         var card = new SectionCard();
         Add(card);
         stamina = AddCompactSwitch(card.Body, text["playerUnlimitedStamina"], false,

@@ -17,26 +17,24 @@ internal sealed class AppearancePage : VisualElement
     {
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(MakePageTitle(text["appearancePage"]));
         var scroll = MakeScrollView(page: true);
         Add(scroll);
-        var card = MakeCard();
+        var card = new SectionCard(text["appearanceView"]);
         card.style.flexShrink = 0;
         scroll.Add(card);
-        card.Add(MakeHeading(text["appearanceView"]));
 
         var thirdPersonRow = new ShortcutToggleRow(text["thirdPerson"], view.Enabled.Value, enabled =>
         {
             if (view.Available)
                 view.SetEnabled(enabled);
         }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["thirdPersonShortcut"], view.Shortcut));
-        card.Add(thirdPersonRow);
+        card.AddContent(thirdPersonRow);
         var toggle = thirdPersonRow.Toggle;
         var shortcut = thirdPersonRow.ShortcutField;
         toggle.tooltip = text["thirdPersonHelp"];
 
         string FormatDistance(int value) => text.Format("thirdPersonMeters", (value * 0.1f).ToString("0.0"));
-        var (slider, readout) = AddSliderRow(card, text["thirdPersonDistance"], view.Distance.Value,
+        var (slider, readout) = AddSliderRow(card.Body, text["thirdPersonDistance"], view.Distance.Value,
             ThirdPersonCamera.MinimumDistance, ThirdPersonCamera.MaximumDistance, FormatDistance, value =>
             {
                 if (view.Available)
@@ -51,23 +49,22 @@ internal sealed class AppearancePage : VisualElement
             SetSliderReadout(slider, readout, view.Distance.Value, FormatDistance);
         });
 
-        var outOfBodyCard = MakeCard();
+        var outOfBodyCard = new SectionCard(text["outOfBody"]);
         outOfBodyCard.style.flexShrink = 0;
         scroll.Add(outOfBodyCard);
-        outOfBodyCard.Add(MakeHeading(text["outOfBody"]));
         var outOfBodyRow = new ShortcutToggleRow(text["outOfBodyEnable"],
             outOfBody.Enabled.Value, enabled =>
             {
                 if (outOfBody.Available)
                     outOfBody.Enabled.Value = enabled;
             }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["outOfBodyShortcut"], outOfBody.Shortcut));
-        outOfBodyCard.Add(outOfBodyRow);
+        outOfBodyCard.AddContent(outOfBodyRow);
         var outOfBodyToggle = outOfBodyRow.Toggle;
         var outOfBodyShortcut = outOfBodyRow.ShortcutField;
         outOfBodyToggle.tooltip = text["outOfBodyHelp"];
         var outOfBodyHint = MakeLabel(text["outOfBodyHelp"], SmallText, Muted);
         outOfBodyHint.style.whiteSpace = WhiteSpace.Normal;
-        outOfBodyCard.Add(outOfBodyHint);
+        outOfBodyCard.AddContent(outOfBodyHint);
         outOfBodyRow.SetControlsEnabled(outOfBody.Available);
         RegisterCallback<AttachToPanelEvent>(_ => SetSwitchValue(outOfBodyToggle, outOfBody.Enabled.Value));
     }
