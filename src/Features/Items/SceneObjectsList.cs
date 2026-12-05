@@ -75,16 +75,15 @@ internal sealed class SceneObjectsList : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
 
-        var card = MakeCard();
+        var card = new SectionCard();
         card.style.flexGrow = 1;
         card.style.flexBasis = 0;
         card.style.minHeight = 0;
         card.style.marginBottom = 0;
         Add(card);
 
-        var toolbar = MakeActionRow();
-        toolbar.style.flexShrink = 0;
-        card.Add(toolbar);
+        var toolbar = new ActionToolbar();
+        card.AddContent(toolbar);
         if (categorySetting == null)
         {
             search = AddSearch(toolbar, text["sceneVehicleSearch"]);
@@ -104,10 +103,10 @@ internal sealed class SceneObjectsList : VisualElement
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.flexShrink = 0;
         count.style.marginBottom = 6;
-        card.Add(count);
+        card.AddContent(count);
 
         var header = SceneObjectRow.MakeColumns(text, showVehicles, ActionWidth, heading: true);
-        card.Add(header);
+        card.AddContent(header);
         list = new ListView
         {
             itemsSource = filtered,
@@ -121,7 +120,7 @@ internal sealed class SceneObjectsList : VisualElement
         list.style.flexBasis = 0;
         list.style.minHeight = 0;
         StyleListView(list);
-        card.Add(list);
+        card.AddContent(list);
 
         header.FitToList(list, ActionWidth + (showVehicles ? 180 : 260), stacked =>
         {
