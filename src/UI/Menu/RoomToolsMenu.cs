@@ -187,8 +187,8 @@ internal sealed class RoomToolsMenu : IDisposable
         Watch(always, close: always.CloseColorPickers);
         Watch(scan, close: scan.CloseColorPickers);
         return Tabs(text, "local", previous,
-            (text["localAbilities"], localAbilities), (text["appearancePage"], appearance), (text["labelsPage"], Tabs(text, "labelsPage", null,
-                (text["labelsAlways"], always), (text["labelsScan"], scan))));
+            (text["localAbilities"], localAbilities), (text["appearancePage"], appearance),
+            (text["labelsAlways"], always), (text["labelsScan"], scan));
     });
 
     internal void AddMods() => AddPage<ModsPage>("modsTitle", "cards", (text, _) => new ModsPage(text));
