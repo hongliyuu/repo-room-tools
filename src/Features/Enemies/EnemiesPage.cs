@@ -75,10 +75,10 @@ internal sealed partial class EnemiesPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
 
-        var settings = MakeCard();
+        var settings = new SectionCard(text["enemySpawnMultiplier"]);
         settings.style.flexShrink = 0;
         Add(settings);
-        var (slider, valueLabel) = AddSliderRow(settings, text["enemySpawnMultiplier"], spawnMultiplier.Value, 1,
+        var (slider, valueLabel) = AddSliderRow(settings.Body, text["enemySpawnMultiplier"], spawnMultiplier.Value, 1,
             EnemyControls.MaximumMultiplier, FormatMultiplier,
             value =>
             {
@@ -91,17 +91,15 @@ internal sealed partial class EnemiesPage : VisualElement
             SetSliderReadout(multiplier, valueLabel, RoomStateSync.Read(spawnMultiplier), FormatMultiplier)).Every(500);
         var hint = MakeLabel(text["enemySpawnNextLevel"], SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
-        settings.Add(hint);
+        settings.AddContent(hint);
 
-        var card = MakeCard();
+        var card = new SectionCard(text["enemyList"]);
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         card.style.marginBottom = 0;
         Add(card);
-        var toolbar = MakeActionRow();
-        toolbar.style.flexShrink = 0;
-        toolbar.style.marginBottom = 4;
-        card.Add(toolbar);
+        var toolbar = new ActionToolbar();
+        card.AddContent(toolbar);
         search = AddSearch(toolbar, text["enemySearch"]);
         search.style.minWidth = 130;
         search.style.marginRight = 8;
@@ -109,19 +107,19 @@ internal sealed partial class EnemiesPage : VisualElement
         freezeAll = MakeButton(text["enemyFreezeAll"], ToggleFreezeAll, Surface, Accent);
         freezeAll.style.marginBottom = 4;
         freezeAll.tooltip = text["enemyFreezeAllHint"];
-        toolbar.Add(freezeAll);
+        toolbar.AddControl(freezeAll);
         killAll = MakeButton(text["enemyKillAll"], null, ButtonTone.Destructive);
         killAll.style.marginBottom = 4;
         killAll.style.marginLeft = 8;
         killAll.tooltip = text["enemyKillAllHint"];
         killAll.clicked += () => ConfirmationOverlay.Show(killAll, text["enemyConfirmKillAll"], KillAll, text["enemyKillAllHint"]);
-        toolbar.Add(killAll);
+        toolbar.AddControl(killAll);
         count = MakeLabel(string.Empty, SmallText, Muted);
         count.style.marginBottom = 6;
-        card.Add(count);
+        card.AddContent(count);
 
         var heading = MakeColumns(text, heading: true);
-        card.Add(heading);
+        card.AddContent(heading);
         list = new ListView
         {
             itemsSource = entries,
@@ -135,7 +133,7 @@ internal sealed partial class EnemiesPage : VisualElement
         list.style.flexGrow = 1;
         list.style.minHeight = 0;
         StyleListView(list);
-        card.Add(list);
+        card.AddContent(list);
         heading.FitToList(list, ActionWidth + 260, stacked =>
         {
             compact = stacked;

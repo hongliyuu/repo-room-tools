@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using RoomTools.Localization;
 using RoomTools.Mods;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Buttons;
@@ -27,7 +28,7 @@ internal sealed class ModsPage : VisualElement
         this.text = text;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(MakePageTitle(text["modsTitle"]));
+        Add(new WorkspaceHeader(text["modsTitle"]));
         content = MakeScrollView(page: true);
         Add(content);
         status = MakeLabel(string.Empty, SmallText, Muted);
@@ -44,11 +45,10 @@ internal sealed class ModsPage : VisualElement
             selected = loaded.FirstOrDefault(mod => mod.Id == selected.Id);
         content.Clear();
 
-        var installed = MakeCard();
-        installed.Add(MakeHeading(text["modsInstalled"]));
+        var installed = new SectionCard(text["modsInstalled"]);
         foreach (var mod in loaded)
         {
-            var row = MakeControlRow(installed, string.Empty, first: installed.childCount == 1);
+            var row = MakeControlRow(installed.Body, string.Empty, first: installed.Body.childCount == 0);
             var button = MakeButton($"{mod.Name} · {mod.Version}", () =>
             {
                 selected = mod;
@@ -62,17 +62,16 @@ internal sealed class ModsPage : VisualElement
                 SetButtonSelected(button, true, Surface, AccentBackground);
         }
         if (loaded.Count == 0)
-            installed.Add(MakeLabel(text["modsNoneInstalled"], BodyText, Muted));
+            installed.AddContent(MakeLabel(text["modsNoneInstalled"], BodyText, Muted));
         content.Add(installed);
 
         if (selected is { } current)
             AddConfigCard(current);
 
-        var recommended = MakeCard();
-        recommended.Add(MakeHeading(text["modsRecommended"]));
+        var recommended = new SectionCard(text["modsRecommended"]);
         foreach (var mod in ModCatalog.Recommended)
         {
-            var row = MakeControlRow(recommended, mod.Name, first: recommended.childCount == 1);
+            var row = MakeControlRow(recommended.Body, mod.Name, first: recommended.Body.childCount == 0);
             var installedLabel = MakeStatusBadge();
             bool isInstalled = ModCatalog.IsInstalled(mod.PluginId);
             installedLabel.text = isInstalled ? text["modsInstalledBadge"] : text["modsRecommendedBadge"];
@@ -90,11 +89,10 @@ internal sealed class ModsPage : VisualElement
 
     private void AddConfigCard(LoadedMod mod)
     {
-        var card = MakeCard();
-        card.Add(MakeHeading(string.Format(CultureInfo.CurrentCulture, text["modsConfigTitle"], mod.Name)));
+        var card = new SectionCard(string.Format(CultureInfo.CurrentCulture, text["modsConfigTitle"], mod.Name));
         if (mod.Config == null)
         {
-            card.Add(MakeLabel(text["modsConfigUnavailable"], BodyText, Muted));
+            card.AddContent(MakeLabel(text["modsConfigUnavailable"], BodyText, Muted));
             content.Add(card);
             return;
         }
@@ -102,12 +100,12 @@ internal sealed class ModsPage : VisualElement
         var entries = ModConfigReader.Read(mod).ToArray();
         foreach (var group in entries.GroupBy(entry => entry.Key.Section, StringComparer.OrdinalIgnoreCase))
         {
-            card.Add(MakeHeading(group.Key, SectionTitle));
+            card.AddContent(MakeHeading(group.Key, SectionTitle));
             foreach (var pair in group)
-                AddEntry(card, pair.Value);
+                AddEntry(card.Body, pair.Value);
         }
         if (entries.Length == 0)
-            card.Add(MakeLabel(text["modsConfigEmpty"], BodyText, Muted));
+            card.AddContent(MakeLabel(text["modsConfigEmpty"], BodyText, Muted));
         content.Add(card);
     }
 
