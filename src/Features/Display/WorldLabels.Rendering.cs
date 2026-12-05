@@ -29,7 +29,11 @@ internal sealed partial class WorldLabels
             if (summary.text != info)
                 summary.text = info;
             var mode = scan ? settings.Scan : settings.Always;
-            var tint = mode.Categories[(int)target.Kind].Tint;
+            // 死亡/倒地队友固定使用危险色，避免与存活队友的自定义颜色混淆。
+            var tint = target.Kind == LabelSettings.Kind.Teammate
+                && (target.Life is PlayerLife.Dead or PlayerLife.Dying)
+                ? Danger
+                : mode.Categories[(int)target.Kind].Tint;
             title.style.color = summary.style.color = tint;
             summary.style.display = hasInfo ? DisplayStyle.Flex : DisplayStyle.None;
             container.style.width = width;

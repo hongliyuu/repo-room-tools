@@ -18,7 +18,8 @@ internal sealed partial class WorldLabels : VisualElement
     private readonly struct Target
     {
         internal Target(Component source, Transform anchor, float height, LabelSettings.Kind kind, string name,
-            string? status = null, EnemyHealth? enemyHealth = null, bool inTruck = false, bool inCart = false)
+            string? status = null, EnemyHealth? enemyHealth = null, bool inTruck = false, bool inCart = false,
+            PlayerLife life = PlayerLife.Unknown)
         {
             Source = source;
             Anchor = anchor;
@@ -29,6 +30,7 @@ internal sealed partial class WorldLabels : VisualElement
             Health = enemyHealth;
             InTruck = inTruck;
             InCart = inCart;
+            Life = life;
         }
 
         internal readonly Component Source;
@@ -40,6 +42,7 @@ internal sealed partial class WorldLabels : VisualElement
         internal readonly EnemyHealth? Health;
         internal readonly bool InTruck;
         internal readonly bool InCart;
+        internal readonly PlayerLife Life;
         internal bool Active => Source && Anchor && Anchor.gameObject.activeInHierarchy
             && Source is not PhysGrabObject { dead: true };
     }
@@ -263,7 +266,8 @@ internal sealed partial class WorldLabels : VisualElement
                 string name = SemiFunc.PlayerGetName(avatar);
                 targets.Add(new Target(avatar, anchor, height, LabelSettings.Kind.Teammate,
                     string.IsNullOrWhiteSpace(name) ? text["unnamed"] : name,
-                    life is PlayerLife.Dead or PlayerLife.Dying ? text["labelsDown"] : null));
+                    life is PlayerLife.Dead or PlayerLife.Dying ? text["labelsDown"] : null,
+                    life: life));
             }
         }
 
