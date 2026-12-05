@@ -35,6 +35,7 @@ internal sealed partial class RoomAdmins : IDisposable
     private readonly Dictionary<string, string> grants = new(StringComparer.Ordinal);
     private readonly HashSet<int> inheritedRoles = new();
     private readonly Dictionary<int, float> nextRequest = new();
+    private readonly Dictionary<int, float> nextBanListRequest = new();
     private readonly LoadBalancingClient client;
     private Room? room;
     private int host;
@@ -166,6 +167,8 @@ internal sealed partial class RoomAdmins : IDisposable
         {
             foreach (int actor in nextRequest.Keys.Where(actor => room.GetPlayer(actor, false) == null).ToArray())
                 nextRequest.Remove(actor);
+            foreach (int actor in nextBanListRequest.Keys.Where(actor => room.GetPlayer(actor, false) == null).ToArray())
+                nextBanListRequest.Remove(actor);
             var current = room.Players.Values.Where(player => IsGrantedPlayer(player) || inheritedRoles.Contains(player.ActorNumber))
                 .Select(player => player.ActorNumber).OrderBy(id => id).ToArray();
             if (!current.SequenceEqual(roles))
@@ -212,6 +215,7 @@ internal sealed partial class RoomAdmins : IDisposable
         pending = 0;
         nextSync = 0;
         nextRequest.Clear();
+        nextBanListRequest.Clear();
     }
 
     private bool IsGrantedPlayer(Player player) => !player.IsInactive && !player.IsMasterClient

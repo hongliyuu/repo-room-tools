@@ -128,8 +128,9 @@ internal sealed partial class RoomAdmins
         }
         if (kind == BanListRequest && message.Length == 2)
         {
-            if (!IsGrantedPlayer(sender))
+            if (!IsGrantedPlayer(sender) || nextBanListRequest.GetValueOrDefault(data.Sender) > now)
                 return;
+            nextBanListRequest[data.Sender] = now + 0.5f;
             var entries = PlayerBans.Instance?.ReadBans().ToArray() ?? Array.Empty<(string Account, string Name, bool Permanent)>();
             SendTo(data.Sender, BanListReply, entries.Select(entry => entry.Account).ToArray(),
                 entries.Select(entry => entry.Name).ToArray(), entries.Select(entry => entry.Permanent).ToArray());
