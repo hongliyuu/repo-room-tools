@@ -129,16 +129,20 @@ internal sealed class RoomToolsMenu : IDisposable
     });
 
     internal void AddGameplay(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction,
+        BatteryRules battery, ChargingStationRules station,
         TeamUpgrades upgrades, RoomStateSync roomSync, ReviveRules reviveRules, RoomActivity activity) =>
         AddPage<PageTabs>("gameplay", "store", (text, previous) =>
         {
             var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
             var upgradePage = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
             var revivePage = new PlayerAbilitiesPage(text, reviveRules);
+            var powerPage = ItemRulesPage.Power(text, battery, station);
             Watch(round, round.Refresh, round.Reset);
             Watch(upgradePage, upgradePage.Refresh);
+            Watch(powerPage, powerPage.Refresh);
             return Tabs(text, "gameplay", previous,
-                (text["round"], round), (text["upgrades"], upgradePage), (text["reviveRules"], revivePage));
+                (text["round"], round), (text["upgrades"], upgradePage), (text["reviveRules"], revivePage),
+                (text["itemPowerAndCharging"], powerPage));
         });
 
     internal void AddEnemies(ConfigEntry<int> multiplier, EnemyOrbRules orbs) =>
@@ -155,14 +159,12 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["enemySettings"], enemySettings));
     });
 
-    internal void AddItems(SceneItemProtection protection, BatteryRules battery,
-        ChargingStationRules station) =>
+    internal void AddItems(SceneItemProtection protection) =>
         AddPage<ItemsPage>("items", "treasure", (text, previous) =>
     {
-        var items = new ItemsPage(text, config, protection, battery, station, logger, Notify, previous);
+        var items = new ItemsPage(text, config, protection, logger, Notify, previous);
         Watch(items.SceneList, items.SceneList.Refresh, items.SceneList.Reset);
         Watch(items.Protection, items.Protection.Refresh);
-        Watch(items.Power, items.Power.Refresh);
         Watch(items.Spawn, () => items.Spawn.Refresh());
         return items;
     });

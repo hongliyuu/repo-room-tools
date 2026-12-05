@@ -624,7 +624,7 @@ internal static class EnglishText
         ["itemStationHealingValue"] = "{0}%/s",
         ["sceneItems"] = "Scene Items",
         ["itemProtection"] = "Item protection",
-        ["itemPowerAndCharging"] = "Battery & Charging",
+        ["itemPowerAndCharging"] = "Power & Recovery",
         ["itemChargingStation"] = "Charging station",
         ["itemRuleUnavailable"] = "This feature is unavailable in this game version.",
         ["sceneObjectName"] = "Name",

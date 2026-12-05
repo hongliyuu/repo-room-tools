@@ -624,7 +624,7 @@ internal static class ChineseText
         ["itemStationHealingValue"] = "{0}%/秒",
         ["sceneItems"] = "场上物品",
         ["itemProtection"] = "物品防护",
-        ["itemPowerAndCharging"] = "电量与充电站",
+        ["itemPowerAndCharging"] = "电量与恢复",
         ["itemChargingStation"] = "充电站",
         ["itemRuleUnavailable"] = "当前游戏版本无法启用此功能。",
         ["sceneObjectName"] = "名称",

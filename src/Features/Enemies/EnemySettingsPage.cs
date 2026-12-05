@@ -63,17 +63,19 @@ internal sealed class EnemySettingsPage : VisualElement
         SetControlEnabled(multiplier, EnemyControls.SpawnMultiplier != null
             && (EnemyControls.CanConfigure || RoomAdmins.Instance?.CanRequest == true));
         SetSliderReadout(multiplier, multiplierValue, RoomStateSync.Read(spawnMultiplier), FormatMultiplier);
-        RefreshOrbToggle(merge, orbs.Merge);
-        RefreshOrbToggle(removeDropCap, orbs.RemoveDropCap);
+        RefreshOrbToggle(merge, orbs.Merge, "orbMerge");
+        RefreshOrbToggle(removeDropCap, orbs.RemoveDropCap, "orbDropCap");
     }
 
-    private void RefreshOrbToggle(Toggle toggle, BepInEx.Configuration.ConfigEntry<bool> setting)
+    private void RefreshOrbToggle(Toggle toggle, ConfigEntry<bool> setting, string captionKey)
     {
         bool? value = RoomStateSync.Read(setting);
         string? reason = orbs.BlockReason(setting);
         SetSwitchValue(toggle, value);
         SetControlEnabled(toggle, reason == null && value.HasValue);
-        toggle.tooltip = text[reason == "midRunHostOnly" && !value.HasValue ? "roomSettingsPending" : reason ?? setting.Definition.Key];
+        string key = reason == "midRunHostOnly" && !value.HasValue ? "roomSettingsPending"
+            : reason ?? captionKey;
+        toggle.tooltip = text[key];
     }
 
     private static string FormatMultiplier(int amount) => $"×{amount}";
