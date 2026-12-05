@@ -35,8 +35,6 @@ internal sealed class BansPage : VisualElement
         this.notify = notify;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(new WorkspaceHeader(text["playersBans"]));
-
         var toolbar = new ActionToolbar();
         search = MakeTextField(280, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
