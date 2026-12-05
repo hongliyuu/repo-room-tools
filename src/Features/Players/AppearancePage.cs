@@ -28,7 +28,7 @@ internal sealed class AppearancePage : VisualElement
         var thirdPersonRow = new ShortcutToggleRow(text["thirdPerson"], view.Enabled.Value, enabled =>
         {
             if (view.Available)
-                view.Enabled.Value = enabled;
+                view.SetEnabled(enabled);
         }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["thirdPersonShortcut"], view.Shortcut));
         card.Add(thirdPersonRow);
         var toggle = thirdPersonRow.Toggle;

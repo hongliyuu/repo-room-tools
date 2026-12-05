@@ -26,6 +26,7 @@ internal sealed class ThirdPersonCamera
     private CameraPosition? ownedCamera;
     private Vector3 lastTarget;
     private float clearDistance;
+    private bool active;
 
     internal ThirdPersonCamera(ConfigFile config)
     {
@@ -39,7 +40,29 @@ internal sealed class ThirdPersonCamera
     internal ConfigEntry<bool> Enabled { get; }
     internal ConfigEntry<int> Distance { get; }
     internal ConfigEntry<KeyboardShortcut> Shortcut { get; }
+    internal bool Active => active;
     internal bool Available => instance == this;
+
+    // 开关只控制快捷键是否可用；快捷键负责进入或退出第三人称。
+    internal void SetEnabled(bool enabled)
+    {
+        Enabled.Value = enabled;
+        if (!enabled)
+        {
+            active = false;
+            Reset();
+        }
+    }
+
+    internal bool Toggle()
+    {
+        if (!Available || !Enabled.Value)
+            return false;
+        active = !active;
+        if (!active)
+            Reset();
+        return true;
+    }
 
     internal void Install(Harmony harmony)
     {
@@ -57,6 +80,7 @@ internal sealed class ThirdPersonCamera
 
     internal void Reset()
     {
+        active = false;
         if (Owns(ownedCamera))
             overrideTimer(ownedCamera!) = 0f;
         ownedCamera = null;
@@ -84,7 +108,7 @@ internal sealed class ThirdPersonCamera
         var avatar = controller ? controller.playerAvatarScript : null;
         var aim = CameraAim.Instance;
         var anchor = camera.playerTransform;
-        if (!Enabled.Value || !SceneItems.CanRead || !camera.isActiveAndEnabled || aim is null || !aim || anchor is null || !anchor
+        if (!Enabled.Value || !active || !SceneItems.CanRead || !camera.isActiveAndEnabled || aim is null || !aim || anchor is null || !anchor
             || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main
             || avatar is null || !avatar || avatar != PlayerAvatar.instance || PlayerRoster.GetLife(avatar) != PlayerLife.Alive
             || !avatar.localCamera || !avatar.playerAvatarVisuals || !rightArm(avatar.playerAvatarVisuals)
