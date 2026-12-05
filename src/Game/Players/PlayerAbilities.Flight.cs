@@ -18,6 +18,7 @@ internal sealed partial class PlayerAbilities
     private Rigidbody? flightBody;
     private bool previousCollisions;
     private bool flightInput;
+    private float nextHealthRestore;
     internal bool IsFlying => flying;
     internal bool CanFly => instance == this && SceneItems.CanRead
         && PlayerController.instance && PlayerController.instance.isActiveAndEnabled
@@ -94,6 +95,18 @@ internal sealed partial class PlayerAbilities
             PlayerController.instance.Crouching = false;
             PlayerController.instance.ChangeState();
         }
+    }
+
+    // 无敌或飞行只维持本机当前生命，不复活死亡角色，也不走房间救援入口。
+    private void RestoreHealth(PlayerAvatar avatar)
+    {
+        if (!MaintainsHealth || avatar != PlayerAvatar.instance || PlayerRoster.GetLife(avatar) != PlayerLife.Alive
+            || Time.unscaledTime < nextHealthRestore
+            || PlayerRoster.TryReadHealth(avatar) is not { } health
+            || health.Current <= 0 || health.Current >= health.Max)
+            return;
+        nextHealthRestore = Time.unscaledTime + 0.25f;
+        avatar.playerHealth.HealOther(health.Max - health.Current, true);
     }
 
     private void StandForFlight(PlayerController controller, bool starting)
@@ -226,6 +239,7 @@ internal sealed partial class PlayerAbilities
             if (rules.flying && rules.flying.playerAvatarScript == __instance)
                 rules.StandForFlight(rules.flying, starting: false);
             rules.KeepStanding(__instance);
+            rules.RestoreHealth(__instance);
         }
     }
 
