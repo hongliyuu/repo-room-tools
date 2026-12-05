@@ -1,6 +1,7 @@
 using System;
 using BepInEx.Configuration;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using RoomTools.UI.Controls.Fields;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -25,12 +26,12 @@ internal sealed class LabelPage : VisualElement
         var scroll = MakeScrollView(page: true);
         Add(scroll);
 
-        var controls = MakeCard();
-        controls.style.flexShrink = 0;
-        scroll.Add(controls);
+        var controlsCard = new SectionCard();
+        controlsCard.style.flexShrink = 0;
+        scroll.Add(controlsCard);
         var header = MakeActionRow();
         header.style.minHeight = ControlHeight + 4;
-        controls.Add(header);
+        controlsCard.AddContent(header);
         AddSwitch(header, text[scanning ? "labelsEnableScan" : "labelsEnableAlways"], mode.Enabled);
         if (scanning)
         {
@@ -48,13 +49,13 @@ internal sealed class LabelPage : VisualElement
         filters.style.borderTopColor = Divider;
         filters.style.marginTop = 4;
         filters.style.paddingTop = 5;
-        controls.Add(filters);
+        controlsCard.AddContent(filters);
         AddSwitch(filters, text["labelsHideTruckItems"], mode.HideTruckItems);
         AddSwitch(filters, text["labelsHideCartItems"], mode.HideCartItems);
 
         var heightRow = MakeActionRow();
         heightRow.style.marginTop = 4;
-        controls.Add(heightRow);
+        controlsCard.AddContent(heightRow);
         var heightGroup = AddLabeledControl(heightRow, text["labelsHeight"]);
         var (heightSlider, heightReadout) = AddSliderWithReadout(heightGroup, settings.HeightOffset.Value, -100, 200,
             value => text.Format("labelsCentimeters", value), value => settings.HeightOffset.Value = value,
@@ -68,12 +69,11 @@ internal sealed class LabelPage : VisualElement
         heightReset.style.marginLeft = 8;
         heightRow.Add(heightReset);
 
-        var categories = MakeCard();
-        categories.style.flexShrink = 0;
-        scroll.Add(categories);
-        categories.Add(MakeHeading(text["labelsTargets"]));
+        var categoriesCard = new SectionCard(text["labelsTargets"]);
+        categoriesCard.style.flexShrink = 0;
+        scroll.Add(categoriesCard);
         for (int index = 0; index < mode.Categories.Length; index++)
-            AddCategory(categories, text, mode.Categories[index], (LabelSettings.Kind)index);
+            AddCategory(categoriesCard.Body, text, mode.Categories[index], (LabelSettings.Kind)index);
     }
 
     internal void CloseColorPickers() => this.Query<ColorPicker>().ForEach(picker => picker.Close());

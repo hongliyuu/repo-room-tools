@@ -29,9 +29,9 @@ internal sealed class PlayerAbilitiesPage : VisualElement
     // 界面显示房主同步值，修改设置时使用复活规则的权限判断。
     private static VisualElement MakeReviveControls(UiText text, ReviveRules rules)
     {
-        var controls = MakeCard();
-        controls.style.flexShrink = 0;
-        controls.Add(MakeHeading(text["autoRevive"]));
+        var card = new SectionCard(text["autoRevive"]);
+        card.style.flexShrink = 0;
+        var controls = card.Body;
         var toggle = AddCompactSwitch(controls, text["autoReviveEnable"], rules.AutoRevive.Value, value =>
         {
             if (ReviveRules.CanConfigure())
@@ -75,7 +75,7 @@ internal sealed class PlayerAbilitiesPage : VisualElement
         toggle.RegisterValueChangedCallback(_ => Refresh());
         controls.RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         controls.schedule.Execute(Refresh).Every(500);
-        return controls;
+        return card;
 
         (RevivalLocation, Button) AddLocation(RevivalLocation position, string caption)
         {
