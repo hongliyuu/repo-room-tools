@@ -61,17 +61,13 @@ internal sealed class ShopPage : ScrollView
         this.activity = activity;
         this.notify = notify;
         StyleScrollView(this, page: true);
-        var drawCard = MakeCard();
+        var drawCard = new SectionCard(text["shopDrawRules"]);
         drawCard.style.flexShrink = 0;
         Add(drawCard);
         var drawHeader = MakeActionRow();
         drawHeader.style.justifyContent = Justify.SpaceBetween;
         drawHeader.style.marginBottom = 6;
-        var drawHeading = MakeHeading(text["shopDrawRules"]);
-        drawHeading.style.marginBottom = 0;
-        drawHeading.style.marginRight = 12;
-        drawHeader.Add(drawHeading);
-        drawCard.Add(drawHeader);
+        drawCard.AddContent(drawHeader);
         unlimitedDraws = AddCompactSwitch(drawHeader, text["shopDrawUnlimited"], drawRules.Unlimited.Value, value =>
         {
             if (drawRules.CanConfigure)
@@ -79,7 +75,7 @@ internal sealed class ShopPage : ScrollView
             RefreshDrawRules();
         });
         unlimitedDraws.style.marginRight = 0;
-        (drawQuantity, drawQuantityValue) = AddSliderRow(drawCard, text["shopDrawQuantity"],
+        (drawQuantity, drawQuantityValue) = AddSliderRow(drawCard.Body, text["shopDrawQuantity"],
             drawRules.Quantity.Value, 1, ShopDrawRules.MaximumQuantity, amount => amount.ToString(), value =>
         {
             if (drawRules.CanConfigure)
@@ -87,7 +83,7 @@ internal sealed class ShopPage : ScrollView
         });
         drawCurrency = MakeDropdown(new List<string> { text["shopDrawTokens"], text["shopBalance"] },
             (int)drawRules.Payment.Value, 224);
-        MakeControlRow(drawCard, text["shopDrawCurrency"]).Add(drawCurrency);
+        MakeControlRow(drawCard.Body, text["shopDrawCurrency"]).Add(drawCurrency);
         drawCurrency.RegisterValueChangedCallback(_ =>
         {
             if (drawRules.CanConfigure && !drawRules.Unlimited.Value && drawCurrency.index >= 0)
@@ -96,7 +92,7 @@ internal sealed class ShopPage : ScrollView
         });
         drawToken = MakeDropdown(TokenTypes.Select(token => ShopDrawRules.TokenName(text, token)).ToList(),
             Math.Max(0, Array.IndexOf(TokenTypes, drawRules.Token.Value)), 224);
-        MakeControlRow(drawCard, text["shopDrawTokenType"]).Add(drawToken);
+        MakeControlRow(drawCard.Body, text["shopDrawTokenType"]).Add(drawToken);
         drawToken.RegisterValueChangedCallback(_ =>
         {
             if (drawRules.CanConfigure && !drawRules.Unlimited.Value
@@ -105,19 +101,15 @@ internal sealed class ShopPage : ScrollView
         });
         drawCurrency.tooltip = text["shopDrawHint"];
 
-        var balanceCard = MakeCard();
+        var balanceCard = new SectionCard(text["shopBalance"]);
         balanceCard.style.flexShrink = 0;
         Add(balanceCard);
         var balanceHeader = MakeActionRow();
         balanceHeader.style.justifyContent = Justify.SpaceBetween;
         balanceHeader.style.marginBottom = 6;
-        var balanceHeading = MakeHeading(text["shopBalance"]);
-        balanceHeading.style.marginBottom = 0;
-        balanceHeading.style.marginRight = 12;
-        balanceHeader.Add(balanceHeading);
         balance = MakeLabel("—", SectionTitle, Ink);
         balanceHeader.Add(balance);
-        balanceCard.Add(balanceHeader);
+        balanceCard.AddContent(balanceHeader);
         var balanceActions = AddActions(balanceCard, "shopSetBalance", 224);
         balanceActions.style.flexWrap = Wrap.NoWrap;
         targetBalance = MakeTextField(104, TextAnchor.MiddleRight);
@@ -128,11 +120,10 @@ internal sealed class ShopPage : ScrollView
         applyBalance = AddAction(balanceActions, "applyCapacityShort", ApplyBalance, ButtonTone.Primary);
         targetBalance.RegisterValueChangedCallback(_ => RefreshBalanceEditor());
 
-        var inventoryCard = MakeCard();
+        var inventoryCard = new SectionCard(text["shopInventoryAndMap"]);
         inventoryCard.style.flexShrink = 0;
-        inventoryCard.Add(MakeHeading(text["shopInventoryAndMap"]));
         Add(inventoryCard);
-        (stock, stockValue) = AddSliderRow(inventoryCard, text["shopStock"], ShopStock.ToMultiplier(stockPercentage.Value),
+        (stock, stockValue) = AddSliderRow(inventoryCard.Body, text["shopStock"], ShopStock.ToMultiplier(stockPercentage.Value),
             1, ShopStock.MaximumMultiplier, FormatMultiplier, value =>
         {
             if (CanConfigure())
@@ -149,7 +140,7 @@ internal sealed class ShopPage : ScrollView
 
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
 
-        VisualElement AddActions(VisualElement card, string key, int width)
+        VisualElement AddActions(SectionCard card, string key, int width)
         {
             var actions = MakeActionRow();
             actions.style.justifyContent = Justify.FlexEnd;
@@ -157,7 +148,7 @@ internal sealed class ShopPage : ScrollView
             actions.style.maxWidth = Length.Percent(100);
             actions.style.flexShrink = 0;
             actions.style.marginLeft = StyleKeyword.Auto;
-            MakeControlRow(card, text[key]).Add(actions);
+            MakeControlRow(card.Body, text[key]).Add(actions);
             return actions;
         }
 

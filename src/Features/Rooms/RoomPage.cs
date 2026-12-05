@@ -62,7 +62,7 @@ internal sealed partial class RoomPage : VisualElement
         var scroll = MakeScrollView(page: true);
         scroll.contentContainer.style.flexGrow = 1;
 
-        overview = MakeCard();
+        overview = new SectionCard();
         overview.style.paddingLeft = overview.style.paddingRight = 20;
         overview.style.paddingTop = overview.style.paddingBottom = 16;
         overview.style.marginBottom = 16;
@@ -76,7 +76,7 @@ internal sealed partial class RoomPage : VisualElement
         summary.style.paddingTop = 12;
         summary.style.borderTopWidth = 1;
         summary.style.borderTopColor = Divider;
-        overview.Add(summary);
+        ((SectionCard)overview).AddContent(summary);
         var hostInfo = new VisualElement();
         hostInfo.style.marginRight = 20;
         hostInfo.style.marginBottom = 12;
@@ -127,15 +127,14 @@ internal sealed partial class RoomPage : VisualElement
             child.style.marginBottom = 12;
         }
 
-        var recent = MakeCard();
+        var recent = new SectionCard(text["roomRecent"]);
         recentCard = recent;
         recent.style.flexGrow = 1;
         recent.style.minHeight = 160;
         recent.style.marginBottom = 16;
-        recent.Add(MakeHeading(text["roomRecent"]));
         recentRows = new VisualElement();
         recentRows.style.marginTop = 8;
-        recent.Add(recentRows);
+        recent.AddContent(recentRows);
         scroll.Add(recent);
 
         roomNotice = MakeLabel(text["noHostedRoom"], BodyText, Muted);
@@ -145,7 +144,7 @@ internal sealed partial class RoomPage : VisualElement
         var midRun = MakeScrollView(page: true);
 
         var rules = AddJoinSection("midRunControls");
-        lateJoiningToggle = AddCompactSwitch(rules, text["midRunEnable"], false, enabled =>
+        lateJoiningToggle = AddCompactSwitch(rules.Body, text["midRunEnable"], false, enabled =>
         {
             if (room is { } current)
                 lateJoining.SetEnabled(current, enabled);
@@ -156,11 +155,11 @@ internal sealed partial class RoomPage : VisualElement
         stageHeading.style.marginTop = 6;
         stageHeading.style.marginBottom = 4;
         stageHeading.style.marginLeft = 8;
-        rules.Add(stageHeading);
+        rules.AddContent(stageHeading);
 
         var stages = MakeActionRow();
         stages.style.marginLeft = 8;
-        rules.Add(stages);
+        rules.AddContent(stages);
         stageChecks = new[]
         {
             AddStage(LateJoining.Stage.Shop, "roomShop"),
@@ -169,7 +168,7 @@ internal sealed partial class RoomPage : VisualElement
         };
 
         var capacityCard = AddJoinSection("midRunRoomSettings");
-        var capacityRow = MakeControlRow(capacityCard, text["roomCapacity"], first: true);
+        var capacityRow = MakeControlRow(capacityCard.Body, text["roomCapacity"], first: true);
         var limitControls = MakeActionRow();
         limitControls.style.flexWrap = Wrap.NoWrap;
         limitControls.style.width = 230;
@@ -192,13 +191,13 @@ internal sealed partial class RoomPage : VisualElement
         applyCapacity.style.flexShrink = 0;
         limitControls.Add(applyCapacity);
         capacity.RegisterValueChangedCallback(_ => RefreshCapacityButton());
-        roomNamePrefix = AddCompactSwitch(capacityCard, text["midRunShowRoomNamePrefix"], lateJoining.PrefixPublicRoomName.Value,
+        roomNamePrefix = AddCompactSwitch(capacityCard.Body, text["midRunShowRoomNamePrefix"], lateJoining.PrefixPublicRoomName.Value,
             enabled =>
             {
                 if (!RoomStateSync.IsGuest)
                     lateJoining.PrefixPublicRoomName.Value = enabled;
             });
-        dropGearOnLeave = AddCompactSwitch(capacityCard, text["midRunDropGearOnLeave"], true, enabled =>
+        dropGearOnLeave = AddCompactSwitch(capacityCard.Body, text["midRunDropGearOnLeave"], true, enabled =>
         {
             if (room is { } current)
                 RoomInventory.Instance?.SetDropOnLeave(current, enabled);
@@ -206,7 +205,7 @@ internal sealed partial class RoomPage : VisualElement
         });
 
         var display = AddJoinSection("roomInGameDisplay");
-        AddCompactSwitch(display, text["roomHudToggle"], showRoomStatus, setRoomStatusDisplay);
+        AddCompactSwitch(display.Body, text["roomHudToggle"], showRoomStatus, setRoomStatusDisplay);
 
         var shortcutField = shortcutCapture.CreateFixedField(text["roomRosterEnabled"], rosterShortcut, eitherAlt: true);
         var rosterRow = MakeActionRow();
@@ -223,7 +222,7 @@ internal sealed partial class RoomPage : VisualElement
         });
         SetControlEnabled(shortcutField, rosterEnabled.Value);
         rosterRow.Add(shortcutField);
-        display.Add(rosterRow);
+        display.AddContent(rosterRow);
 
         Tabs = new PageTabs(text["room"], (text["roomOverview"], scroll), (text["midRunJoining"], midRun),
             (text["saves"], saves));
@@ -231,11 +230,10 @@ internal sealed partial class RoomPage : VisualElement
 
         Refresh(null);
 
-        VisualElement AddJoinSection(string caption)
+        SectionCard AddJoinSection(string caption)
         {
-            var card = MakeCard();
+            var card = new SectionCard(text[caption]);
             card.style.flexShrink = 0;
-            card.Add(MakeHeading(text[caption]));
             midRun.Add(card);
             return card;
         }
