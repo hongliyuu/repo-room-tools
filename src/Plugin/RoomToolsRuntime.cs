@@ -340,8 +340,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();
-        if (acceptsGameplayInput && thirdPerson.Available && ShortcutPressed(thirdPerson.Shortcut.Value)
-            && PlayerRoster.GetLife(SemiFunc.PlayerAvatarLocal()) == PlayerLife.Alive)
+        if (acceptsGameplayInput && thirdPerson.Available && ShortcutPressed(thirdPerson.Shortcut.Value))
             thirdPerson.Toggle();
         if (acceptsGameplayInput && outOfBody.Available && ShortcutPressed(outOfBody.Shortcut.Value))
             outOfBody.Toggle();

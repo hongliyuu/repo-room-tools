@@ -56,7 +56,7 @@ internal sealed class ThirdPersonCamera
 
     internal bool Toggle()
     {
-        if (!Available || !Enabled.Value)
+        if (!Available || !Enabled.Value || !CanUse(CameraPosition.instance))
             return false;
         active = !active;
         if (!active)
@@ -99,25 +99,38 @@ internal sealed class ThirdPersonCamera
 
     private static void BeforeCameraUpdate(CameraPosition __instance) => instance?.UpdateCamera(__instance);
 
+    private static bool CanUse(CameraPosition? camera)
+    {
+        var view = instance;
+        var controller = PlayerController.instance;
+        var avatar = controller ? controller.playerAvatarScript : null;
+        var aim = CameraAim.Instance;
+        var anchor = camera ? camera.playerTransform : null;
+        return view != null && camera && camera.isActiveAndEnabled && aim is not null && aim && anchor is not null && anchor
+            && SceneItems.CanRead
+            && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
+            && avatar is not null && avatar && avatar == PlayerAvatar.instance
+            && PlayerRoster.GetLife(avatar) == PlayerLife.Alive
+            && avatar.localCamera && avatar.playerAvatarVisuals && rightArm(avatar.playerAvatarVisuals)
+            && AudioManager.instance && LevelGenerator.Instance
+            && !(Map.Instance && Map.Instance.Active) && !SemiFunc.InputHold(InputKey.Map)
+            && !ItemVehicle.GetVehicleForPlayer(avatar);
+    }
+
     private void UpdateCamera(CameraPosition camera)
     {
         if (camera != CameraPosition.instance)
             return;
 
-        var controller = PlayerController.instance;
-        var avatar = controller ? controller.playerAvatarScript : null;
-        var aim = CameraAim.Instance;
-        var anchor = camera.playerTransform;
-        if (!Enabled.Value || !active || !SceneItems.CanRead || !camera.isActiveAndEnabled || aim is null || !aim || anchor is null || !anchor
-            || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main
-            || avatar is null || !avatar || avatar != PlayerAvatar.instance || PlayerRoster.GetLife(avatar) != PlayerLife.Alive
-            || !avatar.localCamera || !avatar.playerAvatarVisuals || !rightArm(avatar.playerAvatarVisuals)
-            || !AudioManager.instance || !LevelGenerator.Instance
-            || (Map.Instance && Map.Instance.Active) || SemiFunc.InputHold(InputKey.Map) || ItemVehicle.GetVehicleForPlayer(avatar))
+        if (!Enabled.Value || !active || !CanUse(camera))
         {
             Reset();
             return;
         }
+
+        var avatar = PlayerAvatar.instance;
+        var aim = CameraAim.Instance!;
+        var anchor = camera.playerTransform!;
 
         if (overrideActive(camera) && !Owns(camera))
         {
