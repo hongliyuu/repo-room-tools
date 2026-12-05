@@ -19,7 +19,9 @@ namespace RoomTools.Features.Mods;
 internal sealed class ModsPage : VisualElement
 {
     private readonly UiText text;
-    private readonly ScrollView content;
+    private readonly ScrollView modList;
+    private readonly ScrollView configList;
+    private readonly DetailPanel details;
     private readonly Label status;
     private LoadedMod? selected;
 
@@ -29,8 +31,14 @@ internal sealed class ModsPage : VisualElement
         style.flexGrow = 1;
         style.minHeight = 0;
         Add(new WorkspaceHeader(text["modsTitle"]));
-        content = MakeScrollView(page: true);
-        Add(content);
+        var workspace = new SplitWorkspace();
+        Add(workspace);
+        modList = MakeScrollView(page: true);
+        workspace.ListPane.Add(modList);
+        details = new DetailPanel();
+        workspace.DetailPane.Add(details);
+        configList = MakeScrollView(page: true);
+        details.AddContent(configList);
         status = MakeLabel(string.Empty, SmallText, Muted);
         status.style.whiteSpace = WhiteSpace.Normal;
         Add(status);
@@ -43,7 +51,8 @@ internal sealed class ModsPage : VisualElement
         var loaded = ModCatalog.ReadLoaded();
         if (selected != null)
             selected = loaded.FirstOrDefault(mod => mod.Id == selected.Id);
-        content.Clear();
+        modList.Clear();
+        configList.Clear();
 
         var installed = new SectionCard(text["modsInstalled"]);
         foreach (var mod in loaded)
@@ -63,10 +72,12 @@ internal sealed class ModsPage : VisualElement
         }
         if (loaded.Count == 0)
             installed.AddContent(MakeLabel(text["modsNoneInstalled"], BodyText, Muted));
-        content.Add(installed);
+        modList.Add(installed);
 
         if (selected is { } current)
             AddConfigCard(current);
+        else
+            configList.Add(new PermissionHint(text["modsSelectHint"]));
 
         var recommended = new SectionCard(text["modsRecommended"]);
         foreach (var mod in ModCatalog.Recommended)
@@ -83,7 +94,7 @@ internal sealed class ModsPage : VisualElement
             row.Add(description);
             row.Add(MakeButton(text["modsOpenLink"], () => Application.OpenURL(mod.Link)));
         }
-        content.Add(recommended);
+        modList.Add(recommended);
         status.text = selected == null ? text["modsSelectHint"] : text["modsConfigHint"];
     }
 
@@ -93,7 +104,7 @@ internal sealed class ModsPage : VisualElement
         if (mod.Config == null)
         {
             card.AddContent(MakeLabel(text["modsConfigUnavailable"], BodyText, Muted));
-            content.Add(card);
+            configList.Add(card);
             return;
         }
 
@@ -106,7 +117,7 @@ internal sealed class ModsPage : VisualElement
         }
         if (entries.Length == 0)
             card.AddContent(MakeLabel(text["modsConfigEmpty"], BodyText, Muted));
-        content.Add(card);
+        configList.Add(card);
     }
 
     private void AddEntry(VisualElement parent, ConfigEntryBase entry)
