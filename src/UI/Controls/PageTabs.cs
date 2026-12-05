@@ -23,6 +23,8 @@ internal sealed class PageTabs : VisualElement
 
         body = new VisualElement();
         body.style.flexGrow = 1;
+        body.style.flexBasis = 0;
+        body.style.minWidth = 0;
         body.style.minHeight = 0;
         Add(body);
         Select(0);

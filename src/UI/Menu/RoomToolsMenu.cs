@@ -156,7 +156,7 @@ internal sealed class RoomToolsMenu : IDisposable
         ChargingStationRules station) =>
         AddPage<ItemsPage>("items", "treasure", (text, previous) =>
     {
-        var items = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, null);
+        var items = new ItemsPage(text, config, protection, orbs, battery, station, logger, Notify, previous);
         Watch(items.SceneList, items.SceneList.Refresh, items.SceneList.Reset);
         Watch(items.Protection, items.Protection.Refresh);
         Watch(items.Power, items.Power.Refresh);
