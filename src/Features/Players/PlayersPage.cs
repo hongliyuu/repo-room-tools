@@ -23,8 +23,6 @@ internal sealed partial class PlayersPage : VisualElement
     private readonly ScrollView detailScroll;
     private readonly Label selectedName;
     private readonly Label selectedStatus;
-    private readonly CapabilityBadge scopeBadge;
-    private readonly PermissionHint actionHint;
     private readonly PlayerAbilities abilities;
     private readonly Button healTeam;
     private readonly Button reviveTeam;
@@ -132,13 +130,9 @@ internal sealed partial class PlayersPage : VisualElement
         selectedName.style.minWidth = 0;
         selectedName.style.marginBottom = 4;
         detailHeader.Add(selectedName);
-        scopeBadge = new CapabilityBadge(text["playerScopeNone"], SidebarBackground, Muted);
-        detailHeader.Add(scopeBadge);
         selectedStatus = MakeLabel(string.Empty, BodyText, Muted);
         selectedStatus.style.whiteSpace = WhiteSpace.Normal;
         detailScroll.Add(selectedStatus);
-        actionHint = new PermissionHint(string.Empty);
-        detailScroll.Add(actionHint);
 
         var rescueActions = AddGroup("playerRescueGroup", out _);
         rescue = AddAction(rescueActions, "healPlayer", RescueSelected);

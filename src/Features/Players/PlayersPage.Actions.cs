@@ -29,7 +29,6 @@ internal sealed partial class PlayersPage : VisualElement
         selectedStatus.text = selection is { } target
             ? $"{Status(target)}  ·  {text.Format("playerHealthReadout", HealthText(target))}  ·  {text.Format("playerPingReadout", PingText(target))}"
             : text["selectPlayer"];
-        RefreshScope(canManage);
         rescue.text = selection?.Life == PlayerLife.Dead ? text["revive"] : text["healPlayer"];
         SetControlEnabled(rescue, selection is { } rescueTarget
             && (rescueTarget.NeedsHealing && canRescue || rescueTarget.CanRevive)
@@ -75,30 +74,6 @@ internal sealed partial class PlayersPage : VisualElement
             ConfirmationOverlay.Dismiss(banRoom);
             ConfirmationOverlay.Dismiss(banPermanent);
         }
-    }
-
-    // 详情标题下统一显示当前操作范围和权限来源，不改变按钮的实际判定。
-    private void RefreshScope(bool canManage)
-    {
-        if (selection is not { } target)
-        {
-            scopeBadge.SetState(text["playerScopeNone"], SidebarBackground, Muted);
-            actionHint.SetMessage(text["selectPlayer"]);
-            return;
-        }
-
-        bool local = PlayerAbilities.IsLocal(target);
-        bool adminRequest = !local && admins.CanRequest;
-        string scope = local ? "playerScopeLocal" : adminRequest ? "playerScopeAdmin" :
-            canManage ? "playerScopeHost" : "playerScopeHostOnly";
-        string hint = local ? "playerScopeLocalHint" : adminRequest ? "playerScopeAdminHint" :
-            canManage ? "playerScopeHostHint" : "playerScopeHostOnlyHint";
-        var colors = local || canManage
-            ? (Background: PositiveBackground, Foreground: Positive)
-            : adminRequest ? (Background: AccentBackground, Foreground: Accent)
-            : (Background: WarningBackground, Foreground: Warning);
-        scopeBadge.SetState(text[scope], colors.Background, colors.Foreground);
-        actionHint.SetMessage(text[hint]);
     }
 
     // 顶部队伍操作始终可见，按钮状态按当前名单和房主/管理员权限实时回填。
