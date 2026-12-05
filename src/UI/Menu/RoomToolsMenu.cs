@@ -99,13 +99,6 @@ internal sealed class RoomToolsMenu : IDisposable
     internal bool IsOpen => window?.IsOpen == true;
     internal bool IsEnemyListVisible => IsOpen && enemiesPage.panel != null;
 
-    internal void AddOverview() => AddPage<OverviewPage>("overview", "home", (text, previous) =>
-    {
-        var page = new OverviewPage(text);
-        Watch(page, () => page.Refresh(RoomControls.CurrentRoom));
-        return page;
-    });
-
     internal void AddRoom(ConfigEntry<bool> preventDeletion, ConfigEntry<bool> restartAfterWipe, RoomActivity activity) =>
         AddPage<RoomPage>("room", "home", (text, previous) =>
     {

@@ -21,7 +21,6 @@ internal sealed class LocalAbilitiesPage : VisualElement
     private readonly Toggle invincible;
     private readonly Toggle noStagger;
     private readonly Toggle flight;
-    private readonly Label flightHint;
     private PlayerSummary? local;
 
     internal LocalAbilitiesPage(UiText text, PlayerAbilities abilities, ShortcutCapture shortcutCapture,
@@ -60,10 +59,6 @@ internal sealed class LocalAbilitiesPage : VisualElement
         flight = flightRow.Toggle;
         flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
 
-        flightHint = MakeLabel(text["playerFlightControls"], SmallText, Muted);
-        flightHint.style.whiteSpace = WhiteSpace.Normal;
-        card.AddContent(flightHint);
-
         Refresh();
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
         schedule.Execute(Refresh).Every(500);
@@ -85,7 +80,6 @@ internal sealed class LocalAbilitiesPage : VisualElement
         SetControlEnabled(invincible, canEdit && !abilities.InvincibleAssigned);
         SetControlEnabled(noStagger, abilities.CanConfigure);
         SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
-        flightHint.text = abilities.IsFlying ? text["playerFlightProtection"] : text["playerFlightControls"];
     }
 
     private void SetAbility(bool staminaAbility, bool value)

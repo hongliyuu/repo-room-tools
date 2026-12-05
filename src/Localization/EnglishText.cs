@@ -7,15 +7,9 @@ internal static class EnglishText
     internal static readonly IReadOnlyDictionary<string, string> Strings = new Dictionary<string, string>()
     {
         ["labelsPage"] = "ESP & Scan",
-        ["overview"] = "Overview",
-        ["overviewStatus"] = "Current status",
-        ["overviewSync"] = "Sync status",
-        ["overviewNoRoom"] = "You are not in a room.",
-        ["overviewSyncReady"] = "Host state connected",
-        ["overviewSyncPending"] = "Waiting for room state",
         ["roomName"] = "Room",
         ["roomUnnamed"] = "Unnamed room",
-        ["local"] = "Local",
+        ["local"] = "Personal",
         ["gameplay"] = "Run",
         ["localAbilities"] = "Personal abilities",
         ["reviveRules"] = "Revival rules",
