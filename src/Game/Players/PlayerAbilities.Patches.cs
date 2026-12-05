@@ -24,10 +24,8 @@ internal sealed partial class PlayerAbilities
         {
             if (!__0 || instance is not { } rules || ___playerAvatar != PlayerAvatar.instance)
                 return true;
-            if (rules.flying && rules.flying.playerAvatarScript == ___playerAvatar)
-                return false;
-            // 玩家自己的主动翻滚保留；强制击倒/翻滚由无僵直拦截。
-            return rules.NoStagger.Value != true || __1;
+            // 无僵直不区分碰撞、网络或输入来源，所有进入倒地状态的请求都拦截。
+            return !rules.IsStaggerImmune(___playerAvatar);
         }
     }
 
@@ -73,7 +71,7 @@ internal sealed partial class PlayerAbilities
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleStunTime))]
     private static class NoStaggerTumbleStun
     {
-        private static bool Prefix(PlayerTumble __instance) => !Immune(__instance);
+        private static bool Prefix(float __0, PlayerTumble __instance) => __0 <= 0f || !Immune(__instance);
     }
 
     [HarmonyPatch(typeof(PlayerTumble), nameof(PlayerTumble.TumbleOverride))]

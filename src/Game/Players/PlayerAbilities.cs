@@ -35,6 +35,7 @@ internal sealed partial class PlayerAbilities
     internal bool InvincibleAssigned => sync.Invincible.HasValue;
     private bool HasUnlimitedStamina => sync.Stamina ?? Stamina.Value;
     private bool HasInvincibility => sync.Invincible ?? Invincible.Value;
+    private bool MaintainsStamina => HasUnlimitedStamina || HasInvincibility || IsFlying;
 
     internal static bool IsLocal(PlayerSummary selected) => RoomControls.CurrentRoom == null
         ? selected.ActorNumber == 0 : selected.ActorNumber == PhotonNetwork.LocalPlayer?.ActorNumber;

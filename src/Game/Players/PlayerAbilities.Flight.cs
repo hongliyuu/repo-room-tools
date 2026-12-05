@@ -17,8 +17,6 @@ internal sealed partial class PlayerAbilities
     private PlayerController? flying;
     private Rigidbody? flightBody;
     private bool previousCollisions;
-    private Vector3 lastClearPosition;
-    private int flightTerrain;
     private bool flightInput;
     internal bool IsFlying => flying;
     internal bool CanFly => instance == this && SceneItems.CanRead
@@ -44,7 +42,6 @@ internal sealed partial class PlayerAbilities
         if (!CanFly)
             return false;
         flying = PlayerController.instance;
-        flightTerrain = LayerMask.GetMask("Default", "StaticGrabObject", "PhysGrabObjectHinge");
         var avatar = flying.playerAvatarScript;
         if (ItemVehicle.GetVehicleForPlayer(avatar) && avatar.physGrabber)
             avatar.physGrabber.ReleaseObject(-1, 0f);
@@ -53,8 +50,11 @@ internal sealed partial class PlayerAbilities
         UseFlightBody(flying.rb);
         return true;
     }
-    private static void ClearNegativeEffects(PlayerTumble? current, PlayerAvatar avatar)
+    // 飞行开始时清掉本地控制状态；客机不等待主机回包，避免负面状态在本帧继续接管身体。
+    private void ClearNegativeEffects(PlayerTumble? current, PlayerAvatar avatar)
     {
+        if (!avatar)
+            return;
         if (avatar && avatar.playerHealth)
         {
             HurtFreeze?.SetValue(avatar.playerHealth, false);
@@ -62,11 +62,38 @@ internal sealed partial class PlayerAbilities
         }
         if (!current)
             return;
+        tumbleActive(current) = false;
+        isTumbling(avatar!) = false;
+        current.TumbleOverride(false);
         current.TumbleOverrideTime(0f);
+        current.TumbleStunTime(0f);
         if (SemiFunc.IsMasterClientOrSingleplayer())
             current.TumbleSet(false, false, true);
         else
             current.TumbleRequest(false, false);
+    }
+
+    // 碰撞可能直接改写原版倒地字段，更新后再收一次，保证无僵直不会被撞倒。
+    private void KeepStanding(PlayerAvatar avatar)
+    {
+        if (!IsStaggerImmune(avatar))
+            return;
+        var current = tumble(avatar);
+        bool wasTumbling = current && tumbleActive(current);
+        if (wasTumbling)
+            tumbleActive(current!) = false;
+        isTumbling(avatar) = false;
+        if (avatar.playerHealth)
+        {
+            HurtFreeze?.SetValue(avatar.playerHealth, false);
+            HurtFreezeTimer?.SetValue(avatar.playerHealth, 0f);
+        }
+        if (wasTumbling && PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar)
+        {
+            PlayerController.instance.Crawling = false;
+            PlayerController.instance.Crouching = false;
+            PlayerController.instance.ChangeState();
+        }
     }
 
     private void StandForFlight(PlayerController controller, bool starting)
@@ -103,7 +130,6 @@ internal sealed partial class PlayerAbilities
             return;
         RestoreFlightBody();
         flightBody = body;
-        lastClearPosition = body.position;
         previousCollisions = body.detectCollisions;
         body.detectCollisions = false;
     }
@@ -112,11 +138,10 @@ internal sealed partial class PlayerAbilities
     {
         if (flightBody)
         {
-            if (previousCollisions && !FlightPositionClear(flightBody))
-                flightBody.position = lastClearPosition;
             if (!flightBody.isKinematic)
                 flightBody.linearVelocity = Vector3.zero;
             flightBody.detectCollisions = previousCollisions;
+            Physics.SyncTransforms();
         }
         flightBody = null;
     }
@@ -129,13 +154,6 @@ internal sealed partial class PlayerAbilities
         standRequested = null;
         flying = null;
     }
-    private bool FlightPositionClear(Rigidbody body)
-    {
-        var feet = body.position;
-        return !Physics.CheckCapsule(feet + Vector3.up * 0.32f, feet + Vector3.up * 1.1f, 0.3f,
-            flightTerrain, QueryTriggerInteraction.Ignore);
-    }
-
     private void MoveFlightBody(Rigidbody body)
     {
         UseFlightBody(body);
@@ -153,9 +171,6 @@ internal sealed partial class PlayerAbilities
             if (input.KeyHold(InputKey.Sprint, true))
                 speed = SprintFlightSpeed;
         }
-        if (FlightPositionClear(body))
-            lastClearPosition = body.position;
-
         var step = Time.fixedDeltaTime;
         var velocity = direction * speed;
         if (body.isKinematic)
@@ -181,7 +196,7 @@ internal sealed partial class PlayerAbilities
         private static void Prefix(PlayerController __instance, out bool __state)
         {
             __state = __instance.DebugEnergy;
-            if (instance is not { } rules || !rules.HasUnlimitedStamina
+            if (instance is not { } rules || !rules.MaintainsStamina
                 || __instance != PlayerController.instance || !GameDirector.instance
                 || GameDirector.instance.currentState != GameDirector.gameState.Main
                 || PlayerRoster.GetLife(__instance.playerAvatarScript) != PlayerLife.Alive)
@@ -206,8 +221,11 @@ internal sealed partial class PlayerAbilities
     {
         private static void Postfix(PlayerAvatar __instance)
         {
-            if (instance is { } rules && rules.flying && rules.flying.playerAvatarScript == __instance)
+            if (instance is not { } rules)
+                return;
+            if (rules.flying && rules.flying.playerAvatarScript == __instance)
                 rules.StandForFlight(rules.flying, starting: false);
+            rules.KeepStanding(__instance);
         }
     }
 
