@@ -47,13 +47,20 @@ internal class SectionCard : VisualElement
         }
 
         Body = new VisualElement();
-        Body.style.flexGrow = 1;
-        Body.style.flexBasis = 0;
+        Body.style.flexGrow = 0;
+        Body.style.flexBasis = new StyleLength(StyleKeyword.Auto);
         Body.style.minWidth = 0;
         Body.style.minHeight = 0;
         Add(Body);
     }
 
     internal void AddContent(VisualElement content) => Body.Add(content);
+
+    // 列表或工作区卡片显式填满父容器；普通设置卡片按内容自然撑高。
+    internal void FillBody()
+    {
+        Body.style.flexGrow = 1;
+        Body.style.flexBasis = 0;
+    }
 }
 

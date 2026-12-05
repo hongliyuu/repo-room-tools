@@ -49,6 +49,8 @@ internal sealed class BansPage : VisualElement
         var bansCard = new SectionCard(text["banList"]);
         var adminsCard = new SectionCard(text["adminSaved"]);
         bansCard.style.marginBottom = adminsCard.style.marginBottom = 0;
+        bansCard.FillBody();
+        adminsCard.FillBody();
         workspace.ListPane.Add(bansCard);
         workspace.DetailPane.Add(adminsCard);
         banRows = MakeScrollView();

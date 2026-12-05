@@ -12,6 +12,7 @@ internal sealed class DetailPanel : SectionCard
         style.flexGrow = 1;
         style.minWidth = 0;
         style.minHeight = 0;
+        FillBody();
     }
 }
 

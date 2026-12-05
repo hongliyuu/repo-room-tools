@@ -80,6 +80,7 @@ internal sealed class SceneObjectsList : VisualElement
         card.style.flexBasis = 0;
         card.style.minHeight = 0;
         card.style.marginBottom = 0;
+        card.FillBody();
         Add(card);
 
         var toolbar = new ActionToolbar();

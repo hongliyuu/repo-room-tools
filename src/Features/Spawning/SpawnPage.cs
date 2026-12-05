@@ -61,6 +61,7 @@ internal sealed partial class SpawnPage : VisualElement
         directory.style.flexGrow = 1;
         directory.style.flexBasis = 0;
         directory.style.minHeight = 0;
+        directory.FillBody();
         Add(directory);
 
         var toolbar = new ActionToolbar();

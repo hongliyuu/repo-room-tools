@@ -97,6 +97,7 @@ internal sealed partial class EnemiesPage : VisualElement
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         card.style.marginBottom = 0;
+        card.FillBody();
         Add(card);
         var toolbar = new ActionToolbar();
         card.AddContent(toolbar);

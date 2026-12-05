@@ -80,6 +80,7 @@ internal sealed partial class PlayersPage : VisualElement
         columns.style.paddingLeft = columns.style.paddingRight = 0;
         columns.style.paddingTop = columns.style.paddingBottom = 0;
         columns.style.marginBottom = 0;
+        columns.FillBody();
         Add(columns);
 
         var list = new VisualElement();
