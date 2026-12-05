@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using RoomTools.Game;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.TextFields;
@@ -24,7 +25,7 @@ internal sealed class ActivityPage : VisualElement
         this.activity = activity;
         style.flexGrow = 1;
         style.minHeight = 0;
-        var card = MakeCard();
+        var card = new SectionCard();
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         Add(card);
@@ -32,9 +33,9 @@ internal sealed class ActivityPage : VisualElement
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];
         search.style.marginBottom = 8;
-        card.Add(search);
+        card.AddContent(search);
         rows = MakeScrollView();
-        card.Add(rows);
+        card.AddContent(rows);
         search.RegisterValueChangedCallback(_ =>
         {
             Render();

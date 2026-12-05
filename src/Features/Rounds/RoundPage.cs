@@ -57,20 +57,19 @@ internal sealed partial class RoundPage : VisualElement
         var scroll = MakeScrollView(page: true);
         var extractionScroll = MakeScrollView(page: true);
 
-        var overview = MakeCard();
+        var overview = new SectionCard();
         overview.style.flexShrink = 0;
         scroll.Add(overview);
         var metrics = MakeActionRow();
         metrics.style.alignItems = Align.FlexStart;
-        overview.Add(metrics);
+        overview.AddContent(metrics);
         currentMap = AddMetric("currentMap", 184);
         currentLevel = AddMetric("roundCompleted", 120);
 
-        var mapCard = MakeCard();
+        var mapCard = new SectionCard(text["roundMapSelection"]);
         mapCard.style.flexShrink = 0;
         scroll.Add(mapCard);
-        mapCard.Add(MakeHeading(text["roundMapSelection"]));
-        var mapRow = MakeControlRow(mapCard, text["selectMap"], first: true);
+        var mapRow = MakeControlRow(mapCard.Body, text["selectMap"], first: true);
         var mapActions = MakeActionRow();
         mapActions.style.maxWidth = Length.Percent(100);
         mapActions.style.marginLeft = StyleKeyword.Auto;
@@ -84,22 +83,21 @@ internal sealed partial class RoundPage : VisualElement
         changeMap.style.marginBottom = 4;
         mapActions.Add(changeMap);
         mapPicker.RegisterValueChangedCallback(_ => ConfirmationOverlay.Dismiss(changeMap));
-        var operationsCard = MakeCard();
+        var operationsCard = new SectionCard(text["roundOperations"]);
         operationsCard.style.flexShrink = 0;
         scroll.Add(operationsCard);
-        operationsCard.Add(MakeHeading(text["roundOperations"]));
         var operations = MakeActionRow();
-        operationsCard.Add(operations);
+        operationsCard.AddContent(operations);
         AddTransition("returnShop", "confirmReturnShop", "shopConfirmPrompt", () => RoundControls.CanGoToShop, RoundControls.TryGoToShop, "roomShop");
         AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart, "roomLevel");
         AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip, "roomShop");
         AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby, "roomLobby");
 
-        var manualCard = MakeCard();
+        var manualCard = new SectionCard();
         manualCard.style.flexShrink = 0;
         extractionScroll.Add(manualCard);
         var manualRow = MakeActionRow();
-        manualCard.Add(manualRow);
+        manualCard.AddContent(manualRow);
         manualExtractionToggle = AddCompactSwitch(manualRow, text["manualExtraction"], manualExtraction.Enabled.Value, enabled =>
         {
             if (manualExtraction.BlockReason == null)
@@ -107,12 +105,11 @@ internal sealed partial class RoundPage : VisualElement
             RefreshManualExtraction();
         });
 
-        var boxRuleCard = MakeCard();
+        var boxRuleCard = new SectionCard(text["spawnBoxRules"]);
         boxRuleCard.style.flexShrink = 0;
         extractionScroll.Add(boxRuleCard);
-        boxRuleCard.Add(MakeHeading(text["spawnBoxRules"]));
         var boxRuleRow = MakeActionRow();
-        boxRuleCard.Add(boxRuleRow);
+        boxRuleCard.AddContent(boxRuleRow);
         unlimitedBoxesToggle = AddCompactSwitch(boxRuleRow, text["unlimitedBoxes"],
             manualExtraction.UnlimitedSpawnedBoxes.Value, enabled =>
             {
@@ -123,10 +120,10 @@ internal sealed partial class RoundPage : VisualElement
         var boxRuleHint = MakeLabel(text["unlimitedBoxesHint"], SmallText, Muted);
         boxRuleHint.style.whiteSpace = WhiteSpace.Normal;
         boxRuleHint.style.marginTop = 4;
-        boxRuleCard.Add(boxRuleHint);
+        boxRuleCard.AddContent(boxRuleHint);
         RefreshManualExtraction();
 
-        var extraction = MakeCard();
+        var extraction = new SectionCard(text["extractionPoints"]);
         extraction.style.flexShrink = 0;
         extractionScroll.Add(extraction);
         var toolbar = MakeActionRow();
@@ -136,10 +133,10 @@ internal sealed partial class RoundPage : VisualElement
         toolbar.Add(heading);
         extractionProgress = MakeLabel(string.Empty, BodyText, Muted);
         toolbar.Add(extractionProgress);
-        extraction.Add(toolbar);
+        extraction.AddContent(toolbar);
         extractionRows = new VisualElement();
         extractionRows.style.marginTop = 8;
-        extraction.Add(extractionRows);
+        extraction.AddContent(extractionRows);
 
         Tabs = new PageTabs(text["round"], (text["roomLevel"], scroll), (text["extractionPoints"], extractionScroll),
             (text["roomShop"], shop));

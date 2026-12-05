@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
 using RoomTools.Localization;
+using RoomTools.UI.Controls;
 using RoomTools.UI.Controls.Fields;
 using RoomTools.UI.Styling;
 using UnityEngine.UIElements;
@@ -105,17 +106,17 @@ internal sealed class SettingsPage : VisualElement
         musicModeNote.style.marginTop = 6;
         voice.Add(musicModeNote);
 
-        VisualElement AddSection(string caption)
+        SectionCard AddSection(string caption)
         {
-            var card = MakeCard();
+            var card = new SectionCard(text[caption]);
             card.style.flexShrink = 0;
-            card.Add(MakeHeading(text[caption]));
             scroll.Add(card);
             return card;
         }
         VisualElement AddSetting(VisualElement group, string caption)
         {
-            var row = MakeControlRow(group, text[caption], first: group.childCount == 1);
+            var card = (SectionCard)group;
+            var row = MakeControlRow(card.Body, text[caption], first: card.Body.childCount == 0);
             var label = (Label)row[0];
             label.style.whiteSpace = WhiteSpace.Normal;
             label.style.flexGrow = 1;
