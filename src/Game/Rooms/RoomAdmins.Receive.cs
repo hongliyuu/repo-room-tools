@@ -25,7 +25,8 @@ internal sealed partial class RoomAdmins
         {
             if (data.Sender != host)
                 return;
-            if (kind == Roles && message.Length == 3 && message[2] is int[] actors && !roles.SequenceEqual(actors))
+            if (kind == Roles && message.Length == 3 && message[2] is int[] actors
+                && ValidRoles(room, actors) && !roles.SequenceEqual(actors))
             {
                 roles = actors;
                 Revision++;
@@ -241,4 +242,15 @@ internal sealed partial class RoomAdmins
 
     private static bool ValidWorldBatch(int[] viewIds) => viewIds.Length is > 0 and <= MaximumWorldBatchTargets
         && viewIds.All(viewId => viewId > 0) && viewIds.Distinct().Count() == viewIds.Length;
+
+    private static bool ValidRoles(Room room, int[] actors)
+    {
+        if (actors.Length > room.Players.Count)
+            return false;
+        var unique = new HashSet<int>();
+        foreach (int actor in actors)
+            if (actor <= 0 || !room.Players.ContainsKey(actor) || !unique.Add(actor))
+                return false;
+        return true;
+    }
 }
