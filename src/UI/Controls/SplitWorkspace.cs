@@ -42,6 +42,7 @@ internal sealed class SplitWorkspace : VisualElement
         pane.style.flexBasis = 0;
         pane.style.minWidth = 0;
         pane.style.minHeight = 0;
+        pane.style.overflow = Overflow.Hidden;
         return pane;
     }
 }

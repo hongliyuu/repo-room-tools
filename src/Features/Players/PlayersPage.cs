@@ -101,6 +101,7 @@ internal sealed partial class PlayersPage : VisualElement
         count.style.flexShrink = 0;
         rosterHeader.Add(count);
         var rosterScroll = MakeScrollView();
+        rosterScroll.style.flexGrow = 1;
         rosterScroll.style.flexBasis = 0;
         rosterScroll.contentViewport.parent.style.flexBasis = 0;
         list.Add(rosterScroll);
@@ -110,6 +111,7 @@ internal sealed partial class PlayersPage : VisualElement
         rows.style.paddingBottom = 3;
 
         detailScroll = MakeScrollView();
+        detailScroll.style.flexGrow = 1;
         detailScroll.style.flexBasis = 0;
         detailScroll.style.minWidth = 0;
         detailScroll.contentViewport.parent.style.flexBasis = 0;

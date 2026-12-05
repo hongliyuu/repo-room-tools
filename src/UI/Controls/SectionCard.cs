@@ -47,6 +47,9 @@ internal class SectionCard : VisualElement
         }
 
         Body = new VisualElement();
+        Body.style.flexGrow = 1;
+        Body.style.flexBasis = 0;
+        Body.style.minWidth = 0;
         Body.style.minHeight = 0;
         Add(Body);
     }
