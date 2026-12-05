@@ -30,7 +30,8 @@ internal sealed class ThirdPersonCamera
 
     internal ThirdPersonCamera(ConfigFile config)
     {
-        Enabled = config.Bind("ThirdPerson", "Enabled", false, "Prefer third-person view during gameplay.");
+        Enabled = config.Bind("ThirdPerson", "Enabled", false,
+            "Allow the third-person shortcut during gameplay.");
         Distance = config.Bind("ThirdPerson", "DistanceDecimeters", 30,
             new ConfigDescription("Third-person camera distance in tenths of a meter.",
                 new AcceptableValueRange<int>(MinimumDistance, MaximumDistance)));
