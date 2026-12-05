@@ -122,7 +122,7 @@ internal sealed partial class RoundPage : VisualElement
         boxRuleCard.AddContent(boxRuleHint);
         RefreshManualExtraction();
 
-        var extraction = new SectionCard(text["extractionPoints"]);
+        var extraction = new SectionCard();
         extraction.style.flexShrink = 0;
         extractionScroll.Add(extraction);
         var toolbar = MakeActionRow();
