@@ -596,6 +596,7 @@ internal static class EnglishText
         ["itemBattery"] = "Battery",
         ["itemUnlimitedBattery"] = "Unlimited battery",
         ["itemVehicleUnlimitedBattery"] = "Unlimited vehicle battery",
+        ["itemVehicleDriving"] = "Driving and battery",
         ["itemBatteryTools"] = "Tools",
         ["itemBatteryWeapons"] = "Weapons",
         ["itemBatteryDrones"] = "Drones",

@@ -18,7 +18,7 @@ internal static class VehicleSettingsPages
     internal static ScrollView Vehicles(UiText text, VehicleRules rules, VehicleCargoRules cargoRules, BatteryRules battery)
     {
         var page = MakeScrollView(page: true);
-        var driving = new SectionCard();
+        var driving = new SectionCard(text["itemVehicleDriving"]);
         driving.style.flexShrink = 0;
         page.Add(driving);
         AddOption(driving.Body, text["itemVehicleUnlimitedBattery"], battery.Vehicles, () => battery.CanConfigure);

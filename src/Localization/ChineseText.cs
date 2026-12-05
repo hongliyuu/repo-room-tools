@@ -596,6 +596,7 @@ internal static class ChineseText
         ["itemBattery"] = "电量",
         ["itemUnlimitedBattery"] = "无限电量",
         ["itemVehicleUnlimitedBattery"] = "载具无限电量",
+        ["itemVehicleDriving"] = "驾驶与电量",
         ["itemBatteryTools"] = "工具",
         ["itemBatteryWeapons"] = "武器",
         ["itemBatteryDrones"] = "无人机",
