@@ -62,8 +62,11 @@ internal sealed partial class SpawnPage
             blocked = "spawnLocationUnavailable";
         SetControlEnabled(spawn, blocked == null && selection != null);
         spawn.tooltip = text[blocked ?? (selection == null ? "spawnChoose" : "spawn")];
-        status.text = status.tooltip = blocked == null ? string.Empty : text[blocked];
-        status.style.display = blocked == null ? DisplayStyle.None : DisplayStyle.Flex;
+        // 商店生成物走原版结算；买下的装备会在下一关卡车按购买记录重建，贵重物则按货值结算。
+        string hint = blocked != null ? text[blocked]
+            : SemiFunc.RunIsShop() && kind != SpawnCatalog.Kind.Enemies ? text["spawnShopCarryHint"] : string.Empty;
+        status.text = status.tooltip = hint;
+        status.style.display = hint.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
     }
 
     private void Run()
