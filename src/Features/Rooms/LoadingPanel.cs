@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
 using Photon.Realtime;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -27,6 +28,7 @@ internal sealed partial class LoadingPanel : VisualElement
     private readonly UiText text;
     private readonly LoadingStatus loading;
     private readonly ConfigEntry<KeyboardShortcut> shortcut;
+    private readonly ManualLogSource logger;
     private readonly Label title;
     private readonly Label count;
     private readonly VisualElement track;
@@ -42,12 +44,15 @@ internal sealed partial class LoadingPanel : VisualElement
 
     internal bool Visible => style.display == DisplayStyle.Flex;
     internal bool Interactive { get; private set; }
+    internal bool HasOpenConfirmation => ConfirmationOverlay.IsOpenFor(this);
 
-    internal LoadingPanel(UiText text, LoadingStatus loading, ConfigEntry<KeyboardShortcut> shortcut)
+    internal LoadingPanel(UiText text, LoadingStatus loading, ConfigEntry<KeyboardShortcut> shortcut,
+        ManualLogSource logger)
     {
         this.text = text;
         this.loading = loading;
         this.shortcut = shortcut;
+        this.logger = logger;
         style.position = Position.Absolute;
         style.top = style.right = 18;
         style.width = 518;

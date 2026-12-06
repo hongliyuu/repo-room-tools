@@ -88,20 +88,27 @@ internal sealed partial class LoadingPanel : VisualElement
     // 浮层可能跨帧打开，执行前确认名单、输入状态和被选玩家仍有效。
     private void AskKick(Row row)
     {
+        logger.LogInfo($"[Kick] click actor={row.Player?.ActorNumber}, interactive={Interactive}, "
+            + $"focused={Application.isFocused}, enabled={row.Kick.enabledInHierarchy}, "
+            + $"room={displayedRoom != null}, host={RoomControls.HostRoom != null}.");
         if (!Interactive || !Application.isFocused || !row.Kick.enabledInHierarchy
             || displayedRoom is not { } room || row.Player is not { } player)
             return;
         var entry = row.Entry;
         ConfirmationOverlay.Show(row.Kick, text["confirmKick"], () =>
         {
-            if (!Interactive || !Application.isFocused
-                || !ReferenceEquals(row.Player, player) || !loading.TryKick(room, player, entry, Time.unscaledTime))
+            if (!Interactive || !Application.isFocused || !ReferenceEquals(row.Player, player))
+                return;
+            bool sent = loading.TryKick(room, player, entry, Time.unscaledTime);
+            logger.LogInfo($"[Kick] confirm actor={player.ActorNumber}, sent={sent}.");
+            if (!sent)
                 return;
             row.Kick.text = text["loadKickPending"];
             row.Kick.style.backgroundColor = WindowBackground;
             row.Kick.style.color = Muted;
             SetControlEnabled(row.Kick, false);
         }, text.Format("kickPrompt", $"{row.Name.text} · #{player.ActorNumber}"));
+        logger.LogInfo($"[Kick] overlay open={HasOpenConfirmation}.");
     }
 
     internal bool ShortcutHeld()

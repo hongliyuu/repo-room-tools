@@ -284,7 +284,7 @@ internal sealed class RoomToolsMenu : IDisposable
         UiStyle.Theme = theme;
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
-        loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
+        loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut, logger);
         roomStatusOverlay = new RoomStatusOverlay(text);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         minimap = new Minimap(text, minimapSettings, labelSettings);
@@ -367,7 +367,8 @@ internal sealed class RoomToolsMenu : IDisposable
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
         bool waitingForOutro = !window.IsOpen && !page && RoomControls.HostRoom != null
             && lateJoining.Progress.Exists(entry => entry.Stage == "midRunAwaitOutro");
-        bool expandRoster = (gameplay || waitingForOutro) && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
+        bool expandRoster = (gameplay || waitingForOutro) && rosterShortcutEnabled.Value
+            && (loadingPanel.ShortcutHeld() || loadingPanel.HasOpenConfirmation)
             && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
         // 加载看板独立于原版页面接管输入；只避开主窗口打开和失焦，避免点击被整列禁用。
         loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen,
