@@ -82,6 +82,8 @@ internal sealed partial class PlayerAbilities
     internal void RefreshRoom(float now) => sync.Refresh(now);
     // 飞行和无僵直共用控制免疫判断；飞行开启时还要清掉已经挂上的冻结和硬直。
     internal bool IsStaggerImmune(PlayerAvatar avatar) => avatar
+        // 驾驶座依赖原版倒地/固定状态，驾驶期间暂停无僵直，避免上下车和操控被拦截。
+        && !ItemVehicle.GetVehicleForPlayer(avatar)
         && (avatar == PlayerAvatar.instance
             ? NoStagger.Value || (flying && flying.playerAvatarScript == avatar)
             : sync.NoStaggerFor(avatar));
