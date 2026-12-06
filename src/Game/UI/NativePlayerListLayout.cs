@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
@@ -18,6 +19,8 @@ internal sealed class NativePlayerListLayout
     private readonly Dictionary<RectTransform, (Vector3 Position, Vector3 Scale)> resized = new();
     private readonly Dictionary<MenuPlayerListed, ColumnSlot> placements = new();
     private readonly Dictionary<MenuPlayerListed, Vector3> rowScales = new();
+    private Component? rightPanel;
+    private const float ColumnGap = 8f;
     private readonly List<RectTransform> rows = new();
     private MenuPage? lastPage;
     private float nextUpdate;
@@ -125,6 +128,7 @@ internal sealed class NativePlayerListLayout
             bottom = top - (lines - 1) * 32f * list.lossyScale.y
                 - firstRow.rect.height * firstRow.lossyScale.y;
         }
+        EnsureRightPanel(list, players.Count);
 
         float footerTop = float.NegativeInfinity;
         foreach (var button in new[] { lobby.leaveButton, lobby.customizeButton, lobby.inviteButton, lobby.startButton })
@@ -177,6 +181,7 @@ internal sealed class NativePlayerListLayout
                 row.transform.localScale = scale;
         rowScales.Clear();
         placements.Clear();
+        DestroyRightPanel();
     }
 
     private void Resize(RectTransform rect, float anchor, float factor, float offset)
@@ -203,6 +208,60 @@ internal sealed class NativePlayerListLayout
         return count * 1000 + (PhotonNetwork.MasterClient?.ActorNumber ?? 0);
     }
 
+    // 右列没有原生左侧面板背景，补一块同样宽度的半透明底板，避免文字直接压在场景上。
+    private void EnsureRightPanel(RectTransform list, int totalPlayers)
+    {
+        int rightCount = Mathf.Max(0, totalPlayers - 10);
+        if (rightCount == 0)
+        {
+            DestroyRightPanel();
+            return;
+        }
+
+        if (!rightPanel)
+        {
+            var imageType = FindImageType();
+            if (imageType == null)
+                return;
+            var go = new GameObject("RoomToolsLobbyRightPanel", typeof(RectTransform));
+            go.transform.SetParent(list, false);
+            rightPanel = go.AddComponent(imageType);
+            imageType.GetProperty("raycastTarget")?.SetValue(rightPanel, false);
+            imageType.GetProperty("color")?.SetValue(rightPanel, new Color(0.02f, 0.025f, 0.035f, 0.72f));
+        }
+        rightPanel.transform.SetAsFirstSibling();
+        float width = MenuManager.instance && MenuWidth?.GetValue(MenuManager.instance) is int menuWidth
+            ? menuWidth
+            : Screen.width;
+        float columnWidth = Mathf.Max(120f, (width - ColumnGap) * 0.5f);
+        var rect = rightPanel.transform as RectTransform;
+        if (!rect)
+            return;
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(columnWidth + ColumnGap, 0f);
+        rect.sizeDelta = new Vector2(columnWidth, Mathf.Min(rightCount, 10) * 32f + 6f);
+    }
+
+    private static Type? FindImageType()
+    {
+        var type = Type.GetType("UnityEngine.UI.Image, UnityEngine.UI");
+        if (type != null)
+            return type;
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            if ((type = assembly.GetType("UnityEngine.UI.Image")) != null)
+                return type;
+        return null;
+    }
+
+    private void DestroyRightPanel()
+    {
+        if (!rightPanel)
+            return;
+        UnityEngine.Object.Destroy(rightPanel.gameObject);
+        rightPanel = null;
+    }
+
     internal void Place(MenuPlayerListed player)
     {
         if (!placements.TryGetValue(player, out var slot))
@@ -214,7 +273,7 @@ internal sealed class NativePlayerListLayout
             : Screen.width;
         if (width <= 1f)
             width = parent ? parent.rect.width * 2f : 1920f;
-        float gap = 8f;
+        float gap = ColumnGap;
         float columnWidth = Mathf.Max(120f, (width - gap) * 0.5f);
         float nativeWidth = player.transform is RectTransform rect ? rect.rect.width : 0f;
         float x = slot.Column * (columnWidth + gap);
