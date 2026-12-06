@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
 
@@ -12,10 +13,14 @@ internal sealed class NativePlayerListLayout
     private static readonly FieldInfo? MenuHeight = AccessTools.Field(typeof(MenuManager), "screenUIHeight");
     private static readonly FieldInfo? MenuHeader = AccessTools.Field(typeof(MenuPage), "menuHeader");
     private static readonly FieldInfo? RoomName = AccessTools.Field(typeof(MenuPageLobby), "roomNameText");
+    private static readonly FieldInfo? PlayerAvatarField = AccessTools.Field(typeof(MenuPlayerListed), "playerAvatar");
     private readonly Dictionary<RectTransform, (Vector3 Position, Vector3 Scale)> resized = new();
+    private readonly Dictionary<MenuPlayerListed, ColumnSlot> placements = new();
+    private readonly Dictionary<MenuPlayerListed, Vector3> rowScales = new();
     private readonly List<RectTransform> rows = new();
     private MenuPage? lastPage;
     private float nextUpdate;
+    private int lobbySignature = -1;
 
     internal static NativePlayerListLayout? Instance { get; set; }
 
@@ -23,18 +28,26 @@ internal sealed class NativePlayerListLayout
     {
         if (page == lastPage && Time.unscaledTime < nextUpdate)
             return;
-        lastPage = page;
         nextUpdate = Time.unscaledTime + 0.25f;
 
+        MenuPageLobby? lobby = null;
+        bool lobbyPage = page && page.TryGetComponent<MenuPageLobby>(out lobby) && lobby.playerListTransform;
+        int signature = lobbyPage ? LobbySignature(lobby!) : -1;
+        // 两列位置由每帧 Postfix 保持；名单没变时不要重复 Restore/缩放，否则会闪。
+        if (page == lastPage && lobbyPage && signature == lobbySignature)
+            return;
+
+        lastPage = page;
+        lobbySignature = signature;
         Restore();
         rows.Clear();
         if (!page || !page!.isActiveAndEnabled || !MenuManager.instance
             || MenuHeight?.GetValue(MenuManager.instance) is not int menuHeight)
             return;
 
-        if (page.TryGetComponent<MenuPageLobby>(out var lobby) && lobby.playerListTransform)
+        if (lobbyPage)
         {
-            FitLobby(page, lobby, menuHeight);
+            FitLobby(page, lobby!, menuHeight);
             return;
         }
         else if (page.TryGetComponent<MenuPageEsc>(out var pause)
@@ -74,17 +87,34 @@ internal sealed class NativePlayerListLayout
         var list = lobby.playerListTransform;
         float top = float.NegativeInfinity;
         float bottom = float.PositiveInfinity;
-        int count = 0;
+        var players = new List<MenuPlayerListed>();
         foreach (var player in list.GetComponentsInChildren<MenuPlayerListed>())
         {
             if (player.forceCrown || player.transform.parent != list || player.transform is not RectTransform row)
                 continue;
-            count++;
+            players.Add(player);
             top = Mathf.Max(top, row.position.y + row.rect.yMax * row.lossyScale.y);
             bottom = Mathf.Min(bottom, row.position.y + row.rect.yMin * row.lossyScale.y);
         }
-        if (count == 0)
+        if (players.Count == 0)
             return;
+
+        // 房主固定第一行，其余玩家按两列排列；原版每帧会重置 localPosition，由 Postfix 覆盖。
+        int hostIndex = players.FindIndex(IsHost);
+        if (hostIndex > 0)
+        {
+            var host = players[hostIndex];
+            players.RemoveAt(hostIndex);
+            players.Insert(0, host);
+        }
+        placements.Clear();
+        for (int i = 0; i < players.Count; i++)
+        {
+            var player = players[i];
+            if (!rowScales.ContainsKey(player))
+                rowScales[player] = player.transform.localScale;
+            placements[player] = new ColumnSlot(i % 2, i / 2);
+        }
 
         float footerTop = float.NegativeInfinity;
         foreach (var button in new[] { lobby.leaveButton, lobby.customizeButton, lobby.inviteButton, lobby.startButton })
@@ -132,6 +162,11 @@ internal sealed class NativePlayerListLayout
             rect.localPosition = baseline.Position;
         }
         resized.Clear();
+        foreach (var (row, scale) in rowScales)
+            if (row)
+                row.transform.localScale = scale;
+        rowScales.Clear();
+        placements.Clear();
     }
 
     private void Resize(RectTransform rect, float anchor, float factor, float offset)
@@ -143,6 +178,48 @@ internal sealed class NativePlayerListLayout
         var position = rect.position;
         position.y = anchor + (position.y - anchor) * factor + offset;
         rect.position = position;
+    }
+
+    private static bool IsHost(MenuPlayerListed player) =>
+        PlayerAvatarField?.GetValue(player) is PlayerAvatar avatar
+        && avatar.photonView && avatar.photonView.Owner == PhotonNetwork.MasterClient;
+
+    private static int LobbySignature(MenuPageLobby lobby)
+    {
+        int count = 0;
+        foreach (var player in lobby.playerListTransform.GetComponentsInChildren<MenuPlayerListed>())
+            if (!player.forceCrown && player.transform.parent == lobby.playerListTransform)
+                count++;
+        return count * 1000 + (PhotonNetwork.MasterClient?.ActorNumber ?? 0);
+    }
+
+    internal void Place(MenuPlayerListed player)
+    {
+        if (!placements.TryGetValue(player, out var slot))
+            return;
+        var parent = player.transform.parent as RectTransform;
+        float width = parent ? parent.rect.width : 720f;
+        float gap = 8f;
+        float columnWidth = Mathf.Max(120f, (width - gap) * 0.5f);
+        float nativeWidth = player.transform is RectTransform rect ? rect.rect.width : 0f;
+        float x = slot.Column * (columnWidth + gap);
+        float y = -slot.Line * 32f;
+        player.transform.localPosition = new Vector3(x, y, 0f);
+        var scale = player.transform.localScale;
+        scale.x = nativeWidth > 1f ? columnWidth / nativeWidth : 0.5f;
+        player.transform.localScale = scale;
+    }
+
+    private readonly struct ColumnSlot
+    {
+        internal ColumnSlot(int column, int line)
+        {
+            Column = column;
+            Line = line;
+        }
+
+        internal int Column { get; }
+        internal int Line { get; }
     }
 
     private bool Contains(Transform transform)
@@ -184,9 +261,21 @@ internal sealed class NativePlayerListLayout
         }
     }
 
+    [HarmonyPatch(typeof(MenuPlayerListed), "Update")]
+    private static class PositionLobbyRows
+    {
+        private static void Postfix(MenuPlayerListed __instance)
+        {
+            if (__instance.forceCrown || !SemiFunc.RunIsLobbyMenu())
+                return;
+            Instance?.Place(__instance);
+        }
+    }
+
     internal static void Install(Harmony harmony)
     {
         harmony.PatchAll(typeof(CorrectHitArea));
+        harmony.PatchAll(typeof(PositionLobbyRows));
         harmony.PatchAll(typeof(RestoreBeforeAddingPlayer));
     }
 }
