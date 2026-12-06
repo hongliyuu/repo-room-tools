@@ -197,7 +197,7 @@ internal static class ChineseText
         ["matchStatusBottomRight"] = "右下",
         ["matchStatusRoom"] = "房间信息",
         ["matchStatusHaulToggle"] = "本关收集",
-        ["matchStatusHaul"] = "已收集 ${0} / 全图 ${1}（{2}%）",
+        ["matchStatusHaul"] = "已收集 ${0} / ${1}（{2}%）· 损毁 ${3}",
         ["matchStatusNotices"] = "加入/离开提示",
         ["matchStatusNoticeSeconds"] = "提示时长",
         ["midRunHostOnly"] = "这些操作仅房主可用。",

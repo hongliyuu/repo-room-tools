@@ -77,16 +77,16 @@ internal sealed class MatchStatusHud : VisualElement
             room.text = DescribeRoomName(current!, status);
         }
 
-        int collected = RunHaul.Collected;
-        int total = inLevel && settings.Haul.Value ? RunHaul.FullMapValue() : 0;
-        bool hasHaul = enabled && settings.Haul.Value && total > 0;
+        var progress = inLevel && settings.Haul.Value ? RunHaul.Read() : default;
+        bool hasHaul = enabled && settings.Haul.Value && progress.Total > 0;
         haul.style.display = hasHaul ? DisplayStyle.Flex : DisplayStyle.None;
         if (hasHaul)
         {
-            int percent = Mathf.Clamp(collected * 100 / total, 0, 100);
+            int percent = Mathf.Clamp(progress.Collected * 100 / progress.Total, 0, 100);
             haul.text = string.Format(CultureInfo.CurrentCulture, text["matchStatusHaul"],
-                collected.ToString("N0", CultureInfo.InvariantCulture),
-                total.ToString("N0", CultureInfo.InvariantCulture), percent);
+                progress.Collected.ToString("N0", CultureInfo.InvariantCulture),
+                progress.Total.ToString("N0", CultureInfo.InvariantCulture), percent,
+                progress.Lost.ToString("N0", CultureInfo.InvariantCulture));
         }
 
         style.display = enabled && (hasNotice || hasRoom || hasHaul) ? DisplayStyle.Flex : DisplayStyle.None;
