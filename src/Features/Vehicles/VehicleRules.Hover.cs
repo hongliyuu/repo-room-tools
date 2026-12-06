@@ -429,10 +429,18 @@ internal sealed partial class VehicleRules
 
         state.OverGap = !hasFloor || !leadingFloor;
         if (!state.OverGap)
+        {
             state.FloorHeight = floor;
+            state.HoldHeight = 0f;
+        }
+        else if (state.HoldHeight <= 0f)
+            state.HoldHeight = body.position.y;
+        else
+            state.HoldHeight = Mathf.Max(state.HoldHeight, body.position.y);
         state.Controlled = state.OverGap;
-        // 允许向下拉低，避免跨坑抬升后只能等下一块地面。
-        state.VerticalSpeed = Mathf.Clamp((pull.y - GrabLiftDeadZone) * HeightGain, -LandingSpeed, LiftSpeed);
+        // 跨坑时不允许把推车往下拉，否则拉过坑沿时仍会一直下坠。
+        state.VerticalSpeed = Mathf.Clamp((pull.y - GrabLiftDeadZone) * HeightGain,
+            state.OverGap ? 0f : -LandingSpeed, LiftSpeed);
         UpdateGapLock(body, state);
         ApplyHover(body, state);
     }

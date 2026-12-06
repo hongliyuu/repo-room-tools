@@ -48,6 +48,7 @@ internal static class RunHaul
     private static readonly Dictionary<int, Entry> entries = new();
     private static string? levelKey;
     private static int totalMax;
+    private static int collectedMax;
     private static int extracted;
     private static int lost;
     private static int lastCargoValue;
@@ -65,6 +66,7 @@ internal static class RunHaul
             levelKey = key;
             entries.Clear();
             totalMax = 0;
+            collectedMax = 0;
             extracted = 0;
             lost = 0;
             lastCargoValue = 0;
@@ -130,7 +132,10 @@ internal static class RunHaul
         if (total <= 0)
             total = alive + extracted + lost + cargoValue;
         totalMax = Mathf.Max(totalMax, total);
+        // 已收集取本关最高值，推车扫描短暂漏检或物品移位时进度不会往下掉。
+        int collected = Mathf.Max(collectedMax, extracted + safeValue + cargoValue);
+        collectedMax = collected;
         // 损毁从可完成总额里扣掉，剩余全部收齐时进度能到 100%。
-        return new HaulProgress(extracted + safeValue + cargoValue, Mathf.Max(0, totalMax - lost), lost);
+        return new HaulProgress(collected, Mathf.Max(0, totalMax - lost), lost);
     }
 }
