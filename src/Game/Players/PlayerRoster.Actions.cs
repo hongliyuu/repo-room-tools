@@ -45,10 +45,9 @@ internal static partial class PlayerRoster
     internal static bool CanMove(PlayerSummary selected, Move action) =>
         TryGetMoveActors(selected, action, out _, out _, out _);
 
+    // 全队回卡车不再排除已在卡车内的玩家；所有人都重新落位一次。
     internal static bool CanReturnToTruck(PlayerSummary selected) =>
-        TryGetMoveActors(selected, Move.ToTruck, out var mover, out _, out _)
-        && (!SemiFunc.GetRoomVolumeAtPosition(TruckMovePosition(mover) + Vector3.up * 0.5f, out var room, out _)
-            || !room || !room.Truck);
+        TryGetMoveActors(selected, Move.ToTruck, out _, out _, out _);
 
     private static Vector3 TruckMovePosition(PlayerAvatar avatar)
     {
