@@ -130,7 +130,7 @@ internal sealed partial class LoadingPanel : VisualElement
         }
 
         bool host = RoomControls.HostRoom != null;
-        bool interactive = allowInput && (!loadingNow || host);
+        bool interactive = allowInput;
         if (Visible && !refreshRoster && ReferenceEquals(displayedRoom, room)
             && displayedLoading == loadingNow && Interactive == interactive)
             return;

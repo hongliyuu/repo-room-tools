@@ -92,7 +92,13 @@ internal sealed partial class LateJoining
                 {
                     try
                     {
-                        TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
+                        // 属性字典只补一次；生命上限和角色缓存值仍每轮核对，等待客机完成生成。
+                        if (!arrival.UpgradesSynced)
+                        {
+                            TeamUpgrades.Instance?.SyncFinishingArrival(avatar!, arrival.Player);
+                            arrival.UpgradesSynced = true;
+                        }
+                        TeamUpgrades.Instance?.RefreshArrivalState(avatar!);
                     }
                     catch (Exception error)
                     {

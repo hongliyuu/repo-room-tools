@@ -105,9 +105,10 @@ internal static class LateJoinLevel
         }
     }
 
-    // 地图就绪后补发当前点位及目标。已完成点位由原版缓存处理。
+    // 地图就绪后补发已完成点位、当前点位及目标。
     internal static void SyncActiveExtraction(LevelGenerator scene, Player player)
     {
+        SyncCompletedExtractions(scene, player);
         if (ActivePoint() is not { } point
             || point.gameObject.scene != scene.gameObject.scene
             || !point.TryGetComponent<PhotonView>(out var view)
@@ -118,6 +119,23 @@ internal static class LateJoinLevel
         directorView.RPC("ExtractionPointActivateRPC", player, view.ViewID);
         view.RPC(nameof(ExtractionPoint.StateSetRPC), player, ExtractionPoint.State.Active);
         view.RPC("HaulGoalSetRPC", player, goal);
+    }
+
+    // 已完成点位不随活跃点位重放，逐个把完成状态定向发给后来者，避免地图上仍显示未开启。
+    private static void SyncCompletedExtractions(LevelGenerator scene, Player player)
+    {
+        if (RoundDirector.instance == null || State == null
+            || Points?.GetValue(RoundDirector.instance) is not List<GameObject> points)
+            return;
+        foreach (var entry in points)
+        {
+            if (!entry || !entry.TryGetComponent<ExtractionPoint>(out var point) || !point
+                || point.gameObject.scene != scene.gameObject.scene
+                || State.GetValue(point) is not ExtractionPoint.State.Complete
+                || !point.TryGetComponent<PhotonView>(out var view) || view.ViewID == 0)
+                continue;
+            view.RPC(nameof(ExtractionPoint.StateSetRPC), player, ExtractionPoint.State.Complete);
+        }
     }
 
     // 只对仍在场的活体恢复显示。已退场或死亡的敌人保留原版生命周期。

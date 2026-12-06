@@ -93,9 +93,12 @@ internal static partial class RoundControls
         };
     }
 
-    internal static bool IsCurrentLevelPoint(ExtractionPoint point) => CanGoToShop
-        && point && point.isActiveAndEnabled && RoundDirector.instance
-        && Points?.GetValue(RoundDirector.instance) is List<GameObject> points && points.Contains(point.gameObject);
+    internal static bool IsCurrentLevelPoint(ExtractionPoint point) => CanGoToShop && IsListedLevelPoint(point);
+
+    // 只读判定点位属于当前关卡；客机传送自己时不需要房主权限。
+    internal static bool IsListedLevelPoint(ExtractionPoint point) => point && point.isActiveAndEnabled
+        && RoundDirector.instance && Points?.GetValue(RoundDirector.instance) is List<GameObject> points
+        && points.Contains(point.gameObject);
 
     internal static bool TryOpenExtraction(ExtractionPoint point)
     {

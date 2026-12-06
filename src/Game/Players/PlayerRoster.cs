@@ -12,7 +12,6 @@ namespace RoomTools.Game;
 
 internal static partial class PlayerRoster
 {
-    private const byte NativeKickEvent = 123;
     private static readonly FieldInfo? DeadSet = AccessTools.Field(typeof(PlayerAvatar), "deadSet");
     private static readonly FieldInfo? Disabled = AccessTools.Field(typeof(PlayerAvatar), "isDisabled");
     private static readonly FieldInfo? DeathHead = AccessTools.Field(typeof(PlayerAvatar), "playerDeathHead");

@@ -15,18 +15,28 @@ internal static partial class PlayerRoster
     // 先确认目标和落点，再执行原版复活、同步位置并按最大生命值百分比补血。
     private static void MoveAvatar(PlayerAvatar avatar, Vector3 position, Quaternion rotation, bool moveTumble)
     {
-        avatar.Spawn(position, rotation, false);
-        if (PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar && PlayerController.instance.rb)
+        bool local = PlayerController.instance && PlayerController.instance.playerAvatarScript == avatar;
+        // 原版 SpawnRPC 只接受房主。客机移动自己时直接写本地刚体，位置随后由属主序列化广播。
+        if (!local)
+            avatar.Spawn(position, rotation, false);
+
+        if (local && PlayerController.instance)
         {
-            var body = PlayerController.instance.rb;
-            body.position = position;
-            body.rotation = rotation;
-            if (!body.isKinematic)
+            var controller = PlayerController.instance;
+            if (controller.rb)
             {
-                body.linearVelocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
+                var body = controller.rb;
+                body.position = position;
+                body.rotation = rotation;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
             }
+            controller.transform.SetPositionAndRotation(position, rotation);
         }
+        avatar.transform.SetPositionAndRotation(position, rotation);
         if (moveTumble && Tumble?.GetValue(avatar) is PlayerTumble tumble && tumble
             && TumbleObject?.GetValue(tumble) is PhysGrabObject tumbleObject && tumbleObject)
             tumbleObject.Teleport(position, rotation);
@@ -51,8 +61,13 @@ internal static partial class PlayerRoster
     }
 
     private static bool CanMovePlayers => RoundControls.CanEdit && SceneItems.CanRead;
+    // 只移动自己的入口不要求房主权限；队友位置由各自的属主客户端同步。
+    private static bool CanMoveSelf => SceneItems.CanRead && CanReposition(SemiFunc.PlayerAvatarLocal());
+    internal static bool CanMoveLocalPlayer => CanMoveSelf;
 
-    internal static bool CanMoveLocalPlayer => CanMovePlayers && CanReposition(SemiFunc.PlayerAvatarLocal());
+    internal static bool CanMoveSelfTo(PlayerSummary selected) =>
+        CanMoveSelf && ResolveAvatar(selected) is { } target && target != SemiFunc.PlayerAvatarLocal()
+        && CanReposition(target);
 
     internal static bool CanMoveNear(PhysGrabObject target) => CanMoveLocalPlayer && target && !target.dead
         && SceneItems.Classify(target, out _) != null;
@@ -90,10 +105,10 @@ internal static partial class PlayerRoster
 
     internal static string MoveToExtraction(ExtractionPoint point)
     {
-        if (!RoundControls.IsCurrentLevelPoint(point) || !point.ramp)
+        if (!SemiFunc.RunIsLevel() || !RoundControls.IsListedLevelPoint(point) || !point.ramp)
             return "roundActionUnavailable";
         var mover = SemiFunc.PlayerAvatarLocal();
-        if (!CanMovePlayers || !CanReposition(mover))
+        if (!CanMoveSelf || !CanReposition(mover))
             return "roundActionUnavailable";
 
         var ramp = RoundControls.ExtractionEntrance(point);
@@ -295,11 +310,25 @@ internal static partial class PlayerRoster
         mover = null!;
         origin = default;
         rotation = default;
-        if (!CanMovePlayers)
-            return false;
         var target = ResolveAvatar(selected);
         if (!target)
             return false;
+
+        // 自己前往队友只改本地角色；拉到身边和送回卡车移动的是别人，仍需房主权限。
+        if (action == Move.ToPlayer)
+        {
+            var local = SemiFunc.PlayerAvatarLocal();
+            if (!local || local == target || !CanMoveSelf || !CanReposition(target))
+                return false;
+            mover = local;
+            origin = TruckMovePosition(target);
+            rotation = Quaternion.Euler(0, target.transform.eulerAngles.y, 0);
+            return true;
+        }
+
+        if (!CanMovePlayers)
+            return false;
+
         if (action == Move.ToTruck)
         {
             var truck = TruckSafetySpawnPoint.instance;
@@ -310,13 +339,13 @@ internal static partial class PlayerRoster
             rotation = Quaternion.Euler(0, truck.transform.eulerAngles.y, 0);
             return true;
         }
-        var local = SemiFunc.PlayerAvatarLocal();
-        if (local == target || !CanReposition(local) || !CanReposition(target))
+
+        var self = SemiFunc.PlayerAvatarLocal();
+        if (self == target || !CanReposition(self) || !CanReposition(target))
             return false;
-        mover = action == Move.ToPlayer ? local : target!;
-        var anchor = action == Move.ToPlayer ? target! : local;
-        origin = TruckMovePosition(anchor);
-        rotation = Quaternion.Euler(0, anchor.transform.eulerAngles.y, 0);
+        mover = target!;
+        origin = TruckMovePosition(self);
+        rotation = Quaternion.Euler(0, self.transform.eulerAngles.y, 0);
         return true;
     }
 

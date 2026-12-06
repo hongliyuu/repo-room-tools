@@ -217,7 +217,8 @@ internal sealed partial class RoundPage : VisualElement
         RoundControls.ReadExtractionPoints(points);
         RefreshManualExtraction();
         bool canOpen = RoundControls.CanGoToShop || RoomAdmins.CanAdminRequest;
-        bool canTeleport = canOpen && PlayerRoster.CanMoveLocalPlayer;
+        // 传送按钮只移动本地玩家，客机在原版房主下也应可用；开启/取消点位仍按房主权限。
+        bool canTeleport = PlayerRoster.CanMoveLocalPlayer;
         if (!points.SequenceEqual(displayedPoints) || canOpenPoints != canOpen || canTeleportToPoints != canTeleport)
         {
             canOpenPoints = canOpen;

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using ExitGames.Client.Photon;
 using HarmonyLib;
 using Photon.Pun;
 using Photon.Realtime;
@@ -104,14 +103,14 @@ internal static partial class PlayerRoster
             && TryKick(player);
     }
 
-    // 使用原版房主踢出事件，并把 Photon 是否接受发送反馈给名单。
+    // 使用原版房主踢出入口，事件码由游戏统一维护。
     internal static bool TryKick(Player player)
     {
-        if (!CanKick(player))
+        if (!CanKick(player) || !NetworkManager.instance)
             return false;
 
-        return PhotonNetwork.RaiseEvent(NativeKickEvent, new object[] { player.ActorNumber },
-            new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
+        NetworkManager.instance.KickPlayer(player);
+        return true;
     }
 
     internal static bool IsActiveRound() =>

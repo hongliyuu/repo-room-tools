@@ -27,6 +27,7 @@ internal sealed partial class LateJoining
         internal bool SpawnSent;
         internal bool PreparationFailed;
         internal bool WorldSynced;
+        internal bool UpgradesSynced;
         internal float? SceneStartSentAt;
         internal bool GameplayConfirmed;
         internal int IntroSends;

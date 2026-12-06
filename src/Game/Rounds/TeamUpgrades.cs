@@ -50,8 +50,15 @@ internal sealed partial class TeamUpgrades
     };
 
     private static readonly FieldInfo? Health = AccessTools.Field(typeof(PlayerHealth), "health");
+    private static readonly FieldInfo? MaxHealth = AccessTools.Field(typeof(PlayerHealth), "maxHealth");
     private static readonly FieldInfo? HealthSet = AccessTools.Field(typeof(PlayerHealth), "healthSet");
     private static readonly FieldInfo? TogglePlayer = AccessTools.Field(typeof(ItemToggle), "playerTogglePhotonID");
+    // 这些升级只在角色生成时缓存到 PlayerAvatar，晚加入的字典同步不会再触发它们。
+    private static readonly FieldInfo? CrouchRest = AccessTools.Field(typeof(PlayerAvatar), "upgradeCrouchRest");
+    private static readonly FieldInfo? TumbleWings = AccessTools.Field(typeof(PlayerAvatar), "upgradeTumbleWings");
+    private static readonly FieldInfo? TumbleClimb = AccessTools.Field(typeof(PlayerAvatar), "upgradeTumbleClimb");
+    private static readonly FieldInfo? DeathHeadBattery = AccessTools.Field(typeof(PlayerAvatar), "upgradeDeathHeadBattery");
+    private static readonly FieldInfo? MapPlayerCount = AccessTools.Field(typeof(PlayerAvatar), "upgradeMapPlayerCount");
     private readonly Rule[] rules = Array.ConvertAll(Attributes, _ => new Rule());
     private readonly Dictionary<(string Id, int Index), (int Baseline, int Level)> temporary = new();
     private readonly ManualLogSource logger;

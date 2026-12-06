@@ -35,7 +35,8 @@ internal sealed partial class PlayersPage : VisualElement
             && (canManage || admins.CanAct(rescueTarget, RescueAction(rescueTarget))));
         foreach (var (action, button) in moveButtons)
             SetControlEnabled(button, selection is { } targetPlayer
-                && ((canManage && PlayerRoster.CanMove(targetPlayer, action))
+                && ((action == PlayerRoster.Move.ToPlayer && PlayerRoster.CanMoveSelfTo(targetPlayer))
+                    || (canManage && PlayerRoster.CanMove(targetPlayer, action))
                     || admins.CanAct(targetPlayer, AdminMove(action))));
         SetControlEnabled(kill, selection is { } killTarget
             && ((canManage && PlayerRoster.CanKillPlayer(killTarget)) || admins.CanAct(killTarget, RoomAdmins.Action.Kill)));

@@ -61,11 +61,12 @@ internal sealed partial class LoadingPanel : VisualElement
         row.Ping.text = ping is int milliseconds ? text.Format("playerMilliseconds", milliseconds) : "—";
 
         bool pending = player != null && loading.IsKickPending(player);
-        bool canKick = Interactive && !pending && player != null && PlayerRoster.CanKick(player)
-            && (!displayedLoading || entry?.Ready == false);
+        // 就绪与否只影响是否还需要等待，不应阻止房主踢人；不再用列表整体禁用吞掉点击。
+        bool canKick = Interactive && !pending && player != null && PlayerRoster.CanKick(player);
         if (!canKick)
             ConfirmationOverlay.Dismiss(row.Kick);
         row.Kick.text = text[pending ? "loadKickPending" : "loadKick"];
+        row.Kick.tooltip = canKick ? text["loadKickHint"] : text["loadKickBlocked"];
         row.Kick.style.backgroundColor = canKick ? DangerBackground : WindowBackground;
         row.Kick.style.color = canKick ? Danger : Muted;
         SetControlEnabled(row.Kick, canKick);

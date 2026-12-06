@@ -95,6 +95,19 @@ internal sealed class RoomInventory
             || arriving.IsInactive || !ReferenceEquals(current.GetPlayer(arriving.ActorNumber), arriving))
             return;
 
+        // ItemAttributes 的实例名只在房主端生成，AddingItemRPC 不是缓存消息；后加入者拿不到名字，
+        // 会连带丢失电量和“按存档槽位重新装备”的初始化。
+        if (PunManager.instance && PunManager.instance.TryGetComponent<PhotonView>(out var managerView)
+            && managerView.ViewID != 0)
+            foreach (var attributes in Object.FindObjectsByType<ItemAttributes>(FindObjectsSortMode.None))
+            {
+                if (attributes.gameObject.scene != scene.gameObject.scene
+                    || !attributes.TryGetComponent<PhotonView>(out var attributeView) || attributeView.ViewID == 0
+                    || ItemInstanceName?.GetValue(attributes) is not string name || string.IsNullOrEmpty(name))
+                    continue;
+                managerView.RPC(nameof(PunManager.SetItemNameRPC), arriving, name, attributeView.ViewID);
+            }
+
         foreach (var item in Object.FindObjectsByType<ItemEquippable>(FindObjectsSortMode.None))
         {
             if (item.gameObject.scene != scene.gameObject.scene || !item.IsEquipped() || !item.photonView
