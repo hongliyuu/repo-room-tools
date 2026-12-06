@@ -38,7 +38,8 @@ internal sealed partial class RoomPage
         {
             capacity.lowValue = 1;
             capacity.highValue = Math.Max(DefaultCapacity, RoomControls.CapacityLimit);
-            SetSliderValue(capacity, DefaultCapacity);
+            SetSliderValue(capacity, Math.Clamp(capacitySetting.Value, 1,
+                Math.Max(DefaultCapacity, RoomControls.CapacityLimit)));
             RefreshCapacityButton();
             return;
         }
@@ -67,6 +68,20 @@ internal sealed partial class RoomPage
         int minimum = Math.Max(1, room.PlayerCount);
         capacity.highValue = Math.Max(minimum, Math.Max(room.MaxPlayers, RoomControls.CapacityLimit));
         capacity.lowValue = minimum;
+        if (capacityAutoRoom != room && room == RoomControls.HostRoom && RoomControls.CanSetCapacity(room)
+            && capacitySetting.Value >= minimum && capacitySetting.Value <= RoomControls.CapacityLimit
+            && capacitySetting.Value != room.MaxPlayers)
+        {
+            // 建房/回大厅时恢复上次保存的人数上限，只尝试一次。
+            capacityAutoRoom = room;
+            if (RoomControls.SetCapacity(room, capacitySetting.Value))
+            {
+                lastLimit = capacitySetting.Value;
+                SetSliderValue(capacity, lastLimit);
+                if (LateJoining.IsSupported)
+                    lateJoining.RefreshAccess(UnityEngine.Time.unscaledTime, immediate: true);
+            }
+        }
         if (room.MaxPlayers != lastLimit)
         {
             lastLimit = room.MaxPlayers;

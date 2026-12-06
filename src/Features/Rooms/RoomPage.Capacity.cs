@@ -39,8 +39,12 @@ internal sealed partial class RoomPage
             return;
         }
         bool applied = TryApply(() => RoomControls.SetCapacity(current, value), "capacity");
-        if (applied && LateJoining.IsSupported && current == RoomControls.HostRoom)
-            lateJoining.RefreshAccess(UnityEngine.Time.unscaledTime, immediate: true);
+        if (applied)
+        {
+            capacitySetting.Value = value;
+            if (LateJoining.IsSupported && current == RoomControls.HostRoom)
+                lateJoining.RefreshAccess(UnityEngine.Time.unscaledTime, immediate: true);
+        }
         Refresh(RoomControls.CurrentRoom);
         if (!applied && room == current)
             capacity.value = current.MaxPlayers;

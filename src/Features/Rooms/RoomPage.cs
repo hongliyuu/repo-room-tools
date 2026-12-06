@@ -25,6 +25,7 @@ internal sealed partial class RoomPage : VisualElement
     private readonly LateJoining lateJoining;
     private readonly RoomActivity activity;
     private readonly Action<string, bool> notify;
+    private readonly ConfigEntry<int> capacitySetting;
     private readonly VisualElement overview;
     private readonly Label occupancy;
     private readonly Label currentLocation;
@@ -37,6 +38,7 @@ internal sealed partial class RoomPage : VisualElement
     private readonly Label capacityValue;
     private readonly Button applyCapacity;
     private Room? room;
+    private Room? capacityAutoRoom;
     private int lastLimit = -1;
     private readonly Label roomNotice;
     private readonly Toggle lateJoiningToggle;
@@ -49,7 +51,8 @@ internal sealed partial class RoomPage : VisualElement
     internal PageTabs Tabs { get; }
 
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
-        RoomActivity activity, MatchStatusSettings matchStatus, ShortcutCapture shortcutCapture,
+        RoomActivity activity, MatchStatusSettings matchStatus, ConfigEntry<int> capacitySetting,
+        ShortcutCapture shortcutCapture,
         ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)
     {
         this.text = text;
@@ -57,6 +60,7 @@ internal sealed partial class RoomPage : VisualElement
         this.lateJoining = lateJoining;
         this.activity = activity;
         this.notify = notify;
+        this.capacitySetting = capacitySetting;
         style.flexGrow = 1;
         style.minHeight = 0;
         var scroll = MakeScrollView(page: true);

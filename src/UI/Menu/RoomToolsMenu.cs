@@ -45,6 +45,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly ConfigEntry<string> languagePreference;
     private readonly ConfigEntry<string> themePreference;
     private readonly ConfigEntry<int> interfaceScale;
+    private readonly ConfigEntry<int> roomCapacity;
     private readonly MatchStatusSettings matchStatusSettings;
     private readonly List<Func<UiText, (string Caption, string Icon, VisualElement Page)>> pageFactories = new();
     private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
@@ -95,6 +96,8 @@ internal sealed class RoomToolsMenu : IDisposable
             "RoomTools interface color scheme.", new AcceptableValueList<string>(UiTheme.Keys)));
         interfaceScale = config.Bind("Interface", "ScalePercent", SettingsPage.DefaultScale, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueList<int>(SettingsPage.ScalePresets)));
+        roomCapacity = config.Bind("Room", "Capacity", 6, new ConfigDescription(
+            "Saved room player limit.", new AcceptableValueRange<int>(1, 20)));
         matchStatusSettings = new MatchStatusSettings(config);
     }
 
@@ -106,7 +109,7 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<RoomPage>("room", "home", (text, previous) =>
     {
         var saves = new SaveSettingsPage(text, preventDeletion, restartAfterWipe);
-        roomPage = new RoomPage(text, logger, saves, lateJoining, activity, matchStatusSettings,
+        roomPage = new RoomPage(text, logger, saves, lateJoining, activity, matchStatusSettings, roomCapacity,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled, Notify);
         roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
         return roomPage;
