@@ -24,6 +24,29 @@ internal sealed partial class LateJoining
 
         var scene = LevelGenerator.Instance;
         string? blocked = AccessBlockReason(current, scene);
+        // 中途加入准备失败时不要强制关闭房间；只撤回本插件自己关过的状态。
+        if (blocked == "midRunAccessFailed")
+        {
+            if (CanConfigure(current) && !current.IsOpen && PhotonNetwork.IsConnectedAndReady)
+            {
+                try
+                {
+                    if (RoomControls.GetSteamLobby(current) is { } lobby)
+                        RoomControls.SetSteamJoinable(current, lobby, true);
+                    PhotonNetwork.SetRoomOpen(true);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogWarning($"Could not reopen room after late-join failure: {exception.Message}");
+                }
+            }
+            managesAccess = false;
+            admissionScene = null;
+            if (lastAccessError != blocked)
+                logger.LogWarning("Late joining access is unavailable; leaving the room open.");
+            lastAccessError = blocked;
+            return;
+        }
         bool shouldOpen = blocked == null;
         if (shouldOpen && managesAccess && current.IsOpen && scene == admissionScene)
         {
