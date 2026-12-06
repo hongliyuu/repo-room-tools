@@ -114,7 +114,9 @@ internal sealed class PlayerActions
     internal (int Sent, int Eligible) ReturnTeamToTruck()
     {
         var truck = TruckSafetySpawnPoint.instance;
-        if (!truck || RoomControls.CurrentRoom != observedRoom() || !RoundControls.CanEdit || !PlayerRoster.IsActiveRound())
+        // 商店里也有卡车落点；原来只允许正式关卡，导致商店页按钮不可用。
+        if (!truck || RoomControls.CurrentRoom != observedRoom() || !RoundControls.CanEdit
+            || !(PlayerRoster.IsActiveRound() || SemiFunc.RunIsShop()))
             return (0, 0);
 
         PlayerRoster.ReadInto(roster);
