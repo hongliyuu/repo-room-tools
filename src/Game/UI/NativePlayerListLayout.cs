@@ -21,6 +21,7 @@ internal sealed class NativePlayerListLayout
     private readonly Dictionary<MenuPlayerListed, Vector3> rowScales = new();
     private Component? rightPanel;
     private const float ColumnGap = 8f;
+    private float lineSpacing = 32f;
     private readonly List<RectTransform> rows = new();
     private MenuPage? lastPage;
     private float nextUpdate;
@@ -120,16 +121,6 @@ internal sealed class NativePlayerListLayout
             // 左列先填满 10 人，再从右列顶部继续。
             placements[player] = new ColumnSlot(i < 10 ? 0 : 1, i < 10 ? i : i - 10);
         }
-        if (players[0].transform is RectTransform firstRow)
-        {
-            // 高度只按最多 10 行计算，避免 10 人以上时仍按原生 20 行缩小。
-            int lines = Mathf.Min(10, players.Count);
-            top = firstRow.position.y + firstRow.rect.yMax * firstRow.lossyScale.y;
-            bottom = top - (lines - 1) * 32f * list.lossyScale.y
-                - firstRow.rect.height * firstRow.lossyScale.y;
-        }
-        EnsureRightPanel(list, players.Count);
-
         float footerTop = float.NegativeInfinity;
         foreach (var button in new[] { lobby.leaveButton, lobby.customizeButton, lobby.inviteButton, lobby.startButton })
         {
@@ -146,10 +137,19 @@ internal sealed class NativePlayerListLayout
         if (upper <= lower)
             return;
 
-        float factor = Fit(bottom, top, lower, upper, top).Factor;
-        float offset = upper - top;
-        if (!Mathf.Approximately(factor, 1f) || !Mathf.Approximately(offset, 0f))
-            Resize(list, top, factor, offset);
+        // 行高固定，用间距把左列铺满黑色面板；房主在第一行，从左上往下。
+        int lines = Mathf.Min(10, players.Count);
+        float scale = Mathf.Max(0.01f, Mathf.Abs(list.lossyScale.y));
+        float available = Mathf.Max(0f, upper - lower);
+        lineSpacing = lines > 1
+            ? Mathf.Clamp(available / (lines - 1) / scale, 32f, 76f)
+            : 32f;
+        if (players[0].transform is RectTransform firstRow)
+        {
+            float rowTop = firstRow.position.y + firstRow.rect.yMax * firstRow.lossyScale.y;
+            Resize(list, rowTop, 1f, upper - rowTop);
+        }
+        EnsureRightPanel(list, players.Count);
 
         void ReserveHeader(Component? label)
         {
@@ -182,6 +182,7 @@ internal sealed class NativePlayerListLayout
         rowScales.Clear();
         placements.Clear();
         DestroyRightPanel();
+        lineSpacing = 32f;
     }
 
     private void Resize(RectTransform rect, float anchor, float factor, float offset)
@@ -240,7 +241,7 @@ internal sealed class NativePlayerListLayout
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = new Vector2(columnWidth + ColumnGap, 0f);
-        rect.sizeDelta = new Vector2(columnWidth, Mathf.Min(rightCount, 10) * 32f + 6f);
+        rect.sizeDelta = new Vector2(columnWidth, Mathf.Min(rightCount, 10) * lineSpacing + 6f);
     }
 
     private static Type? FindImageType()
@@ -277,7 +278,7 @@ internal sealed class NativePlayerListLayout
         float columnWidth = Mathf.Max(120f, (width - gap) * 0.5f);
         float nativeWidth = player.transform is RectTransform rect ? rect.rect.width : 0f;
         float x = slot.Column * (columnWidth + gap);
-        float y = -slot.Line * 32f;
+        float y = -slot.Line * lineSpacing;
         player.transform.localPosition = new Vector3(x, y, 0f);
         var scale = player.transform.localScale;
         scale.x = nativeWidth > 1f ? columnWidth / nativeWidth : 0.5f;
