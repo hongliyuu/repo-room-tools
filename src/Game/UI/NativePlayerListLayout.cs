@@ -113,7 +113,16 @@ internal sealed class NativePlayerListLayout
             var player = players[i];
             if (!rowScales.ContainsKey(player))
                 rowScales[player] = player.transform.localScale;
-            placements[player] = new ColumnSlot(i % 2, i / 2);
+            // 左列先填满 10 人，再从右列顶部继续。
+            placements[player] = new ColumnSlot(i < 10 ? 0 : 1, i < 10 ? i : i - 10);
+        }
+        if (players[0].transform is RectTransform firstRow)
+        {
+            // 高度只按最多 10 行计算，避免 10 人以上时仍按原生 20 行缩小。
+            int lines = Mathf.Min(10, players.Count);
+            top = firstRow.position.y + firstRow.rect.yMax * firstRow.lossyScale.y;
+            bottom = top - (lines - 1) * 32f * list.lossyScale.y
+                - firstRow.rect.height * firstRow.lossyScale.y;
         }
 
         float footerTop = float.NegativeInfinity;
