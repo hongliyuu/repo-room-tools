@@ -24,6 +24,13 @@ internal sealed class Minimap : VisualElement
     private bool replacedTarget;
     private bool originalEnabled;
     private bool originalActive;
+    private Vector3 originalPosition;
+    private Quaternion originalRotation;
+    private bool originalOrthographic;
+    private float originalOrthoSize;
+    private int originalCullingMask;
+    private float originalNear;
+    private float originalFar;
     private float nextCameraSearch;
     private bool forcedActive;
     private string? lastState;
@@ -85,8 +92,8 @@ internal sealed class Minimap : VisualElement
             Map.Instance.PlayerLayer = Map.Instance.GetLayerParent(avatar.transform.position.y + 0.01f).layer;
 
         EnsureCamera();
-        FrameCamera();
         var cameraTexture = ConfigureCamera();
+        FrameCamera();
         var sample = Map.Instance.MapModules.FirstOrDefault(module => module && module.graphic);
         var sampleRenderer = sample ? sample.graphic.GetComponentInChildren<Renderer>() : null;
         string sampleState = sampleRenderer
@@ -116,22 +123,21 @@ internal sealed class Minimap : VisualElement
         MapOverlayState.Active = true;
     }
 
-    // 优先复用原版地图相机自己的目标纹理，避免破坏原版地图材质依赖的渲染设置。
-    // HUD 不经过地图仪的举图流程，地图相机不会自动对准当前楼层；按房间范围手动俯视。
+    // 地图相机未经过举图流程，需要手动俯视；使用世界向上，避免从地板背面取景。
     private void FrameCamera()
     {
         if (!mapCamera || !Map.Instance || !Map.Instance.OverLayerParent)
             return;
         var root = Map.Instance.OverLayerParent;
+        var renderers = Map.Instance.GetComponentsInChildren<Renderer>(true);
+        int mask = mapCamera.cullingMask;
         bool hasBounds = false;
         var bounds = default(Bounds);
-        foreach (var module in Map.Instance.MapModules)
+        foreach (var renderer in renderers)
         {
-            if (!module || !module.graphic)
+            if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
                 continue;
-            var renderer = module.graphic.GetComponentInChildren<Renderer>();
-            if (!renderer || !renderer.gameObject.activeInHierarchy)
-                continue;
+            mask |= 1 << renderer.gameObject.layer;
             if (!hasBounds)
             {
                 bounds = renderer.bounds;
@@ -140,14 +146,18 @@ internal sealed class Minimap : VisualElement
             else
                 bounds.Encapsulate(renderer.bounds);
         }
+        mapCamera.cullingMask = mask;
         if (!hasBounds)
             return;
 
         float extent = Mathf.Max(bounds.size.x, bounds.size.z);
+        Vector3 up = Mathf.Abs(Vector3.Dot(root.forward, Vector3.up)) > 0.99f
+            ? Vector3.forward
+            : root.forward;
         mapCamera.orthographic = true;
         mapCamera.orthographicSize = Mathf.Max(3f, extent * 0.55f);
-        mapCamera.transform.position = bounds.center + root.up * (extent + 20f);
-        mapCamera.transform.rotation = Quaternion.LookRotation(-root.up, root.forward);
+        mapCamera.transform.position = bounds.center + Vector3.up * (extent + 20f);
+        mapCamera.transform.rotation = Quaternion.LookRotation(Vector3.down, up);
         mapCamera.nearClipPlane = 0.1f;
         mapCamera.farClipPlane = extent * 4f + 50f;
     }
@@ -162,6 +172,13 @@ internal sealed class Minimap : VisualElement
             originalTarget = mapCamera.targetTexture;
             originalEnabled = mapCamera.enabled;
             originalActive = mapCamera.gameObject.activeSelf;
+            originalPosition = mapCamera.transform.position;
+            originalRotation = mapCamera.transform.rotation;
+            originalOrthographic = mapCamera.orthographic;
+            originalOrthoSize = mapCamera.orthographicSize;
+            originalCullingMask = mapCamera.cullingMask;
+            originalNear = mapCamera.nearClipPlane;
+            originalFar = mapCamera.farClipPlane;
         }
         if (!mapCamera.gameObject.activeSelf)
             mapCamera.gameObject.SetActive(true);
@@ -198,6 +215,13 @@ internal sealed class Minimap : VisualElement
         if (replacedTarget)
             mapCamera.targetTexture = originalTarget;
         replacedTarget = false;
+        mapCamera.transform.position = originalPosition;
+        mapCamera.transform.rotation = originalRotation;
+        mapCamera.orthographic = originalOrthographic;
+        mapCamera.orthographicSize = originalOrthoSize;
+        mapCamera.cullingMask = originalCullingMask;
+        mapCamera.nearClipPlane = originalNear;
+        mapCamera.farClipPlane = originalFar;
         mapCamera.enabled = originalEnabled;
         if (!originalActive)
             mapCamera.gameObject.SetActive(false);
