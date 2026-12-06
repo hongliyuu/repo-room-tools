@@ -33,6 +33,9 @@ internal sealed class ModsPage : VisualElement
         Add(new WorkspaceHeader(text["modsTitle"]));
         var workspace = new SplitWorkspace();
         Add(workspace);
+        // 模组配置说明较长，给右侧详情保留更多宽度，减少说明文字被迫换行。
+        workspace.ListPane.style.flexGrow = 0.38f;
+        workspace.DetailPane.style.flexGrow = 0.62f;
         modList = MakeScrollView(page: true);
         workspace.ListPane.Add(modList);
         details = new DetailPanel();
@@ -101,6 +104,8 @@ internal sealed class ModsPage : VisualElement
     private void AddConfigCard(LoadedMod mod)
     {
         var card = new SectionCard(string.Format(CultureInfo.CurrentCulture, text["modsConfigTitle"], mod.Name));
+        card.style.flexShrink = 0;
+        card.style.width = Length.Percent(100);
         if (mod.Config == null)
         {
             card.AddContent(MakeLabel(text["modsConfigUnavailable"], BodyText, Muted));
@@ -111,9 +116,16 @@ internal sealed class ModsPage : VisualElement
         var entries = ModConfigReader.Read(mod).ToArray();
         foreach (var group in entries.GroupBy(entry => entry.Key.Section, StringComparer.OrdinalIgnoreCase))
         {
-            card.AddContent(MakeHeading(group.Key, SectionTitle));
+            var groupBody = new VisualElement();
+            groupBody.style.flexShrink = 0;
+            groupBody.style.marginBottom = 10;
+            card.AddContent(groupBody);
+            var heading = MakeHeading(group.Key, SectionTitle);
+            heading.style.marginTop = 4;
+            heading.style.marginBottom = 2;
+            groupBody.Add(heading);
             foreach (var pair in group)
-                AddEntry(card.Body, pair.Value);
+                AddEntry(groupBody, pair.Value);
         }
         if (entries.Length == 0)
             card.AddContent(MakeLabel(text["modsConfigEmpty"], BodyText, Muted));
@@ -124,8 +136,9 @@ internal sealed class ModsPage : VisualElement
     {
         if (entry.SettingType == typeof(bool) && entry is ConfigEntry<bool> boolean)
         {
-            AddCompactSwitch(parent, entry.Definition.Key, boolean.Value, value => Save(entry, value));
-            parent.Add(MakeButton(text["modsReset"], () => Reset(entry)));
+            var boolRow = MakeControlRow(parent, entry.Definition.Key, first: parent.childCount == 1);
+            AddCompactSwitch(boolRow, string.Empty, boolean.Value, value => Save(entry, value));
+            boolRow.Add(MakeButton(text["modsReset"], () => Reset(entry)));
             AddHint(parent, entry);
             return;
         }
@@ -179,7 +192,10 @@ internal sealed class ModsPage : VisualElement
             return;
         var hint = MakeLabel(description, SmallText, Muted);
         hint.style.whiteSpace = WhiteSpace.Normal;
-        hint.style.marginBottom = 4;
+        hint.style.width = Length.Percent(100);
+        hint.style.flexShrink = 0;
+        hint.style.marginTop = 1;
+        hint.style.marginBottom = 8;
         parent.Add(hint);
     }
 
