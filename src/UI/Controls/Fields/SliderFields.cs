@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Styling.UiStyle;
@@ -7,6 +8,17 @@ namespace RoomTools.UI.Controls.Fields;
 
 internal static class SliderFields
 {
+    private static readonly HashSet<SliderInt> Dragging = new();
+
+    internal static bool IsDragging(SliderInt slider) => Dragging.Contains(slider);
+
+    // 页面刷新回填滑条时跳过正在拖动的控件，避免把滑块拉回旧值。
+    internal static void SetSliderValue(SliderInt slider, int value)
+    {
+        if (!IsDragging(slider))
+            slider.SetValueWithoutNotify(value);
+    }
+
     // 设置行共用滑条和右侧读数，空间不足时整组控件换行。
     internal static (SliderInt Slider, Label Readout) AddSliderRow(VisualElement parent, string caption,
         int initialValue, int minimum, int maximum, Func<int, string> format, Action<int> changed, bool first = false)
@@ -44,6 +56,8 @@ internal static class SliderFields
 
     internal static void SetSliderReadout(SliderInt slider, Label label, int? value, Func<int, string> format)
     {
+        if (IsDragging(slider))
+            return;
         if (slider.enabledInHierarchy
             && slider.panel?.GetCapturingElement(PointerId.mousePointerId) is VisualElement captured
             && slider.Contains(captured))
@@ -85,6 +99,11 @@ internal static class SliderFields
             thumb.style.backgroundColor = Theme.Tint;
             Round(thumb, 8);
         }
+        // 记录拖动状态，供页面刷新时跳过 SetValueWithoutNotify。
+        slider.RegisterCallback<PointerDownEvent>(_ => Dragging.Add(slider), TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerUpEvent>(_ => Dragging.Remove(slider), TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerCaptureOutEvent>(_ => Dragging.Remove(slider));
+        slider.RegisterCallback<DetachFromPanelEvent>(_ => Dragging.Remove(slider));
         UpdateLabel(initialValue);
         slider.SetValueWithoutNotify(initialValue);
         slider.RegisterValueChangedCallback(evt => UpdateLabel(evt.newValue));
@@ -94,6 +113,7 @@ internal static class SliderFields
             var dragContainer = slider.Q(className: BaseSlider<int>.dragContainerUssClassName)!;
             dragContainer.RegisterCallback<PointerUpEvent>(evt =>
             {
+                Dragging.Remove(slider);
                 if (evt.button == 0 && slider.enabledInHierarchy && dragContainer.HasPointerCapture(evt.pointerId))
                     changed(slider.value);
             }, TrickleDown.TrickleDown);

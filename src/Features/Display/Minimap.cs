@@ -1,265 +1,261 @@
-using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using BepInEx.Logging;
 using HarmonyLib;
 using RoomTools.Game;
-using RoomTools.Localization;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Display;
 
-// 屏幕角落的常显小地图：本地绘制房间轮廓、队友、撤离点、卡车和已发现贵重物。
-// 只读取本机关卡数据，不依赖房主安装模组；原版客机看不到这个 HUD。
+// 直接把原版地图相机（Dirt Finder Map Camera）的 RenderTexture 显示在 HUD 上。
+// 画面、颜色和标记都来自游戏本身，不再自绘房间或标记；位置和大小由设置决定。
 internal sealed class Minimap : VisualElement
 {
-    private static readonly FieldInfo? Discovered = AccessTools.Field(typeof(ValuableObject), "discovered");
+    private const string MapCameraName = "Dirt Finder Map Camera";
+    private static readonly FieldInfo? ToolActive = AccessTools.Field(typeof(MapToolController), "Active");
     private readonly MinimapSettings settings;
-    private readonly LabelSettings labels;
-    private readonly LevelMapData map = new();
-    private readonly List<(Vector3 Position, PlayerLife Life, bool Local, float Yaw)> players = new();
-    private readonly List<(Vector3 Position, string Status)> points = new();
-    private readonly List<Vector3> valuables = new();
-    private readonly List<SceneItems.Entry> items = new();
-    private readonly List<(ExtractionPoint Point, string Status, bool CanFinish, bool CanCancel)> pointsBuffer = new();
-    private LevelGenerator? scene;
-    private Vector3 truck;
-    private bool hasTruck;
-    private float nextRefresh;
-    private float nextMapRefresh;
+    private readonly ManualLogSource logger;
+    private Camera? mapCamera;
+    private RenderTexture? texture;
+    private RenderTexture? originalTarget;
+    private bool cameraConfigured;
+    private bool replacedTarget;
+    private bool originalEnabled;
+    private bool originalActive;
+    private float nextCameraSearch;
+    private bool forcedActive;
+    private string? lastState;
 
-    internal Minimap(UiText text, MinimapSettings settings, LabelSettings labels)
+    internal Minimap(MinimapSettings settings, ManualLogSource logger)
     {
         this.settings = settings;
-        this.labels = labels;
+        this.logger = logger;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
-        style.right = 18;
-        style.bottom = 18;
         style.overflow = Overflow.Hidden;
         Outline(this);
         Round(this, 10);
         style.display = DisplayStyle.None;
-        generateVisualContent += Draw;
     }
 
+    // 原生地图画面只在正式关卡的主游戏阶段显示。
     internal void Reset()
     {
-        scene = null;
-        map.Clear();
-        players.Clear();
-        points.Clear();
-        valuables.Clear();
-        items.Clear();
-        truck = default;
-        hasTruck = false;
-        nextRefresh = 0f;
-        nextMapRefresh = 0f;
-        style.display = DisplayStyle.None;
+        lastState = null;
+        Disable(restoreMap: true);
     }
 
-    // 每帧由运行时调用，内部按 0.2 秒节流，避免频繁枚举场景对象。
     internal void Refresh(bool gameplay)
     {
-        if (!settings.Enabled.Value || !gameplay)
+        if (!settings.Enabled.Value || !gameplay || !SemiFunc.RunIsLevel()
+            || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main
+            || !LevelGenerator.Instance)
         {
-            if (style.display != DisplayStyle.None)
-                Reset();
+            LogState($"off enabled={settings.Enabled.Value} gameplay={gameplay} level={SemiFunc.RunIsLevel()}");
+            Disable(restoreMap: true);
             return;
         }
 
-        var level = SceneItems.CanRead ? LevelGenerator.Instance : null;
-        if (!ReferenceEquals(scene, level))
+        // 玩家自己打开原版地图时让位，避免 HUD 和全屏地图同时出现。
+        bool toolActive = MapToolController.instance
+            && ToolActive?.GetValue(MapToolController.instance) is true;
+        if (toolActive)
         {
-            Reset();
-            scene = level;
-            map.Refresh();
-            nextMapRefresh = Time.unscaledTime + 2f;
-        }
-        if (!scene)
+            LogState("native-tab");
+            Disable(restoreMap: false);
             return;
+        }
 
-        float now = Time.unscaledTime;
-        if (now >= nextMapRefresh && map.Rooms.Count == 0)
+        if (!Map.Instance)
         {
-            map.Refresh();
-            nextMapRefresh = now + 2f;
-        }
-        if (now < nextRefresh)
+            LogState("no-map");
+            Disable(restoreMap: true);
             return;
-        nextRefresh = now + 0.2f;
+        }
+        // 地图相机的画面只有在地图激活时才更新；HUD 开启期间保持地图激活。
+        if (!Map.Instance.Active)
+        {
+            Map.Instance.ActiveSet(true);
+            forcedActive = true;
+        }
+        // 地图仪未举起时 PlayerLayer 不会更新，楼层可能留在 -5；按玩家高度手动对齐当前楼层。
+        if (SemiFunc.PlayerAvatarLocal() is { } avatar)
+            Map.Instance.PlayerLayer = Map.Instance.GetLayerParent(avatar.transform.position.y + 0.01f).layer;
+
+        EnsureCamera();
+        FrameCamera();
+        var cameraTexture = ConfigureCamera();
+        var sample = Map.Instance.MapModules.FirstOrDefault(module => module && module.graphic);
+        var sampleRenderer = sample ? sample.graphic.GetComponentInChildren<Renderer>() : null;
+        string sampleState = sampleRenderer
+            ? $"{sampleRenderer.gameObject.name} layer={sampleRenderer.gameObject.layer}"
+              + $"({LayerMask.LayerToName(sampleRenderer.gameObject.layer)}) active={sampleRenderer.gameObject.activeInHierarchy}"
+            : "none";
+        string layerPositions = string.Join("/", Map.Instance.Layers.Select(layer => $"{layer.layer}:{layer.transform.localPosition.y:0.0}"));
+        LogState($"map active={Map.Instance.Active} playerLayer={Map.Instance.PlayerLayer} "
+            + $"activeParent={Map.Instance.ActiveParent?.activeSelf} culling={mapCamera?.cullingMask} "
+            + $"layers={layerPositions} sample={sampleState} "
+            + $"camera={mapCamera?.name ?? "none"} enabled={mapCamera?.enabled} ortho={mapCamera?.orthographic} "
+            + $"size={mapCamera?.orthographicSize:0.0} pos={(mapCamera ? mapCamera.transform.position.ToString() : "none")} "
+            + $"inHierarchy={mapCamera?.gameObject.activeInHierarchy} "
+            + $"original={(originalTarget ? originalTarget.name : "none")} "
+            + $"target={(mapCamera?.targetTexture ? mapCamera.targetTexture.name : "none")} "
+            + $"texture={(cameraTexture ? $"{cameraTexture.width}x{cameraTexture.height}" : "none")} "
+            + $"display={style.display}");
+        if (!mapCamera || !cameraTexture)
+        {
+            Disable(restoreMap: true);
+            return;
+        }
 
         ApplyLayout();
-        ReadPlayers();
-        ReadPoints();
-        ReadValuables();
-        var truckPoint = TruckSafetySpawnPoint.instance;
-        hasTruck = truckPoint != null;
-        truck = truckPoint ? truckPoint.transform.position : default;
+        style.backgroundImage = new StyleBackground(Background.FromRenderTexture(cameraTexture));
         style.display = DisplayStyle.Flex;
-        MarkDirtyRepaint();
+        MapOverlayState.Active = true;
+    }
+
+    // 优先复用原版地图相机自己的目标纹理，避免破坏原版地图材质依赖的渲染设置。
+    // HUD 不经过地图仪的举图流程，地图相机不会自动对准当前楼层；按房间范围手动俯视。
+    private void FrameCamera()
+    {
+        if (!mapCamera || !Map.Instance || !Map.Instance.OverLayerParent)
+            return;
+        var root = Map.Instance.OverLayerParent;
+        bool hasBounds = false;
+        var bounds = default(Bounds);
+        foreach (var module in Map.Instance.MapModules)
+        {
+            if (!module || !module.graphic)
+                continue;
+            var renderer = module.graphic.GetComponentInChildren<Renderer>();
+            if (!renderer || !renderer.gameObject.activeInHierarchy)
+                continue;
+            if (!hasBounds)
+            {
+                bounds = renderer.bounds;
+                hasBounds = true;
+            }
+            else
+                bounds.Encapsulate(renderer.bounds);
+        }
+        if (!hasBounds)
+            return;
+
+        float extent = Mathf.Max(bounds.size.x, bounds.size.z);
+        mapCamera.orthographic = true;
+        mapCamera.orthographicSize = Mathf.Max(3f, extent * 0.55f);
+        mapCamera.transform.position = bounds.center + root.up * (extent + 20f);
+        mapCamera.transform.rotation = Quaternion.LookRotation(-root.up, root.forward);
+        mapCamera.nearClipPlane = 0.1f;
+        mapCamera.farClipPlane = extent * 4f + 50f;
+    }
+
+    private RenderTexture? ConfigureCamera()
+    {
+        if (!mapCamera)
+            return null;
+        if (!cameraConfigured)
+        {
+            cameraConfigured = true;
+            originalTarget = mapCamera.targetTexture;
+            originalEnabled = mapCamera.enabled;
+            originalActive = mapCamera.gameObject.activeSelf;
+        }
+        if (!mapCamera.gameObject.activeSelf)
+            mapCamera.gameObject.SetActive(true);
+        if (!mapCamera.enabled)
+            mapCamera.enabled = true;
+
+        if (originalTarget)
+        {
+            if (mapCamera.targetTexture != originalTarget)
+                mapCamera.targetTexture = originalTarget;
+            replacedTarget = false;
+            return originalTarget;
+        }
+
+        if (!texture)
+            texture = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32)
+            {
+                name = "RoomTools Native Map",
+                filterMode = FilterMode.Bilinear
+            };
+        if (mapCamera.targetTexture != texture)
+        {
+            mapCamera.targetTexture = texture;
+            replacedTarget = true;
+        }
+        return texture;
+    }
+
+    private void RestoreCamera()
+    {
+        if (!cameraConfigured || !mapCamera)
+            return;
+        cameraConfigured = false;
+        if (replacedTarget)
+            mapCamera.targetTexture = originalTarget;
+        replacedTarget = false;
+        mapCamera.enabled = originalEnabled;
+        if (!originalActive)
+            mapCamera.gameObject.SetActive(false);
+    }
+
+    private void LogState(string state)
+    {
+        if (state == lastState)
+            return;
+        lastState = state;
+        logger.LogInfo($"[Minimap] {state}.");
+    }
+
+    private void EnsureCamera()
+    {
+        if (mapCamera)
+            return;
+        if (Time.unscaledTime < nextCameraSearch)
+            return;
+        nextCameraSearch = Time.unscaledTime + 2f;
+        foreach (var camera in Resources.FindObjectsOfTypeAll<Camera>())
+            if (camera && camera.name == MapCameraName)
+            {
+                mapCamera = camera;
+                break;
+            }
     }
 
     private void ApplyLayout()
     {
-        int size = Mathf.Clamp(settings.Size.Value, 160, 360);
+        int size = Mathf.Clamp(settings.Size.Value, 160, 600);
         style.width = size;
         style.height = size;
-        float opacity = Mathf.Clamp(settings.Opacity.Value, 25, 100) / 100f;
-        style.backgroundColor = new Color(0.03f, 0.05f, 0.09f, opacity);
+        style.left = Length.Percent(Mathf.Clamp(settings.PositionX.Value, 0, 95));
+        style.top = Length.Percent(Mathf.Clamp(settings.PositionY.Value, 0, 95));
+        style.opacity = Mathf.Clamp(settings.Opacity.Value, 25, 100) / 100f;
     }
 
-    private void ReadPlayers()
+    private void Hide()
     {
-        players.Clear();
-        var local = SemiFunc.PlayerAvatarLocal();
-        foreach (var avatar in SemiFunc.PlayerGetAll())
+        style.display = DisplayStyle.None;
+        style.backgroundImage = StyleKeyword.None;
+        MapOverlayState.Active = false;
+    }
+
+    private void Disable(bool restoreMap)
+    {
+        Hide();
+        RestoreCamera();
+        if (!restoreMap || !forcedActive)
         {
-            if (!avatar)
-                continue;
-            var life = PlayerRoster.GetLife(avatar);
-            var position = avatar.transform.position;
-            if (life == PlayerLife.Dead && PlayerRoster.GetDeathHead(avatar) is { } head && head)
-                position = head.transform.position;
-            players.Add((position, life, avatar == local, avatar.transform.eulerAngles.y));
-        }
-    }
-
-    private void ReadPoints()
-    {
-        points.Clear();
-        RoundControls.ReadExtractionPoints(pointsBuffer);
-        foreach (var (point, status, _, _) in pointsBuffer)
-            if (point)
-                points.Add((point.transform.position, status));
-    }
-
-    private void ReadValuables()
-    {
-        valuables.Clear();
-        if (!settings.ShowValuables.Value)
+            forcedActive = false;
             return;
-        SceneItems.ReadInto(items);
-        foreach (var item in items)
-        {
-            if (item.Category != SceneItems.Kind.Valuable || !item.Object || item.Object.dead
-                || !item.Object.TryGetComponent<ValuableObject>(out var valuable)
-                || Discovered?.GetValue(valuable) is not true)
-                continue;
-            valuables.Add(item.Object.transform.position);
         }
-    }
-
-    private void Draw(MeshGenerationContext context)
-    {
-        if (map.Rooms.Count == 0)
-            return;
-        var area = contentRect;
-        if (area.width < 24f || area.height < 24f)
-            return;
-
-        var world = map.WorldBounds;
-        const float padding = 9f;
-        float scale = Mathf.Min((area.width - padding * 2f) / Mathf.Max(world.width, 1f),
-            (area.height - padding * 2f) / Mathf.Max(world.height, 1f));
-        var mapOrigin = new Vector2(area.center.x - world.center.x * scale, area.center.y + world.center.y * scale);
-        var painter = context.painter2D;
-
-        Vector2 ToMap(Vector3 position) => new(mapOrigin.x + position.x * scale, mapOrigin.y - position.z * scale);
-        var local = SemiFunc.PlayerAvatarLocal();
-        int floor = local ? LevelMapData.FloorOf(local.transform.position.y) : 0;
-
-        foreach (var room in map.Rooms)
-        {
-            int distance = Mathf.Abs(room.Floor - floor);
-            if (distance > 1)
-                continue;
-            var color = room.Truck ? labels.Always.Categories[(int)LabelSettings.Kind.Truck].Tint
-                : labels.Always.Categories[(int)LabelSettings.Kind.Teammate].Tint;
-            color.a = distance == 0 ? 0.7f : 0.2f;
-            painter.strokeColor = color;
-            painter.lineWidth = distance == 0 ? 1.2f : 0.8f;
-            var a = ToMap(new Vector3(room.Bounds.xMin, 0f, room.Bounds.yMin));
-            var b = ToMap(new Vector3(room.Bounds.xMax, 0f, room.Bounds.yMin));
-            var c = ToMap(new Vector3(room.Bounds.xMax, 0f, room.Bounds.yMax));
-            var d = ToMap(new Vector3(room.Bounds.xMin, 0f, room.Bounds.yMax));
-            painter.BeginPath();
-            painter.MoveTo(a);
-            painter.LineTo(b);
-            painter.LineTo(c);
-            painter.LineTo(d);
-            painter.ClosePath();
-            if (room.Truck)
-            {
-                painter.fillColor = new Color(color.r, color.g, color.b, 0.14f);
-                painter.Fill();
-            }
-            painter.Stroke();
-        }
-
-        foreach (var valuable in valuables)
-            Dot(painter, ToMap(valuable), 2.2f, labels.Always.Categories[(int)LabelSettings.Kind.Valuable].Tint);
-
-        foreach (var (position, status) in points)
-        {
-            var color = labels.Always.Categories[(int)LabelSettings.Kind.Extraction].Tint;
-            color.a = status is "extractionComplete" or "extractionCancelling" ? 0.35f : 1f;
-            Dot(painter, ToMap(position), 3.2f, color);
-        }
-
-        if (hasTruck)
-            Square(painter, ToMap(truck), 3.5f, labels.Always.Categories[(int)LabelSettings.Kind.Truck].Tint);
-
-        foreach (var (position, life, isLocal, yaw) in players)
-        {
-            var point = ToMap(position);
-            if (isLocal)
-            {
-                Arrow(painter, point, yaw, Accent);
-                continue;
-            }
-            var color = life is PlayerLife.Alive or PlayerLife.Unknown
-                ? labels.Always.Categories[(int)LabelSettings.Kind.Teammate].Tint
-                : new Color(0.55f, 0.6f, 0.68f, 0.9f);
-            Dot(painter, point, 3f, color);
-        }
-    }
-
-    private static void Dot(Painter2D painter, Vector2 center, float radius, Color color)
-    {
-        painter.fillColor = color;
-        painter.BeginPath();
-        painter.MoveTo(new Vector2(center.x, center.y - radius));
-        painter.LineTo(new Vector2(center.x + radius, center.y));
-        painter.LineTo(new Vector2(center.x, center.y + radius));
-        painter.LineTo(new Vector2(center.x - radius, center.y));
-        painter.ClosePath();
-        painter.Fill();
-    }
-
-    private static void Square(Painter2D painter, Vector2 center, float half, Color color)
-    {
-        painter.fillColor = color;
-        painter.BeginPath();
-        painter.MoveTo(new Vector2(center.x - half, center.y - half));
-        painter.LineTo(new Vector2(center.x + half, center.y - half));
-        painter.LineTo(new Vector2(center.x + half, center.y + half));
-        painter.LineTo(new Vector2(center.x - half, center.y + half));
-        painter.ClosePath();
-        painter.Fill();
-    }
-
-    private static void Arrow(Painter2D painter, Vector2 center, float yaw, Color color)
-    {
-        float radians = yaw * Mathf.Deg2Rad;
-        var forward = new Vector2(Mathf.Sin(radians), -Mathf.Cos(radians));
-        var right = new Vector2(-forward.y, forward.x);
-        painter.fillColor = color;
-        painter.BeginPath();
-        painter.MoveTo(center + forward * 7f);
-        painter.LineTo(center - forward * 5f + right * 4f);
-        painter.LineTo(center - forward * 5f - right * 4f);
-        painter.ClosePath();
-        painter.Fill();
+        forcedActive = false;
+        // 玩家正举着地图时保留原版状态；只有 HUD 强制激活的那次才收回。
+        if (Map.Instance && !(MapToolController.instance
+                && ToolActive?.GetValue(MapToolController.instance) is true))
+            Map.Instance.ActiveSet(false);
     }
 }

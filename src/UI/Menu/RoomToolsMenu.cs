@@ -287,7 +287,7 @@ internal sealed class RoomToolsMenu : IDisposable
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         roomStatusOverlay = new RoomStatusOverlay(text);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
-        minimap = new Minimap(text, minimapSettings, labelSettings);
+        minimap = new Minimap(minimapSettings, logger);
         var pages = pageFactories.Select(build => build(text)).ToArray();
         window = new RoomToolsWindow(parent, text, loadingPanel, roomStatusOverlay, worldLabels, minimap, layout,
             interfaceScale.Value, pages);
@@ -383,7 +383,8 @@ internal sealed class RoomToolsMenu : IDisposable
     internal void RefreshWorldLabels(bool gameplay, bool scanPressed)
     {
         worldLabels.Refresh(gameplay, scanPressed);
-        minimap.Refresh(gameplay);
+        // 设置页打开时也保持小地图可见，拖动位置滑条或点重置能立即看到效果。
+        minimap.Refresh(gameplay || (window?.IsOpen == true && SemiFunc.RunIsLevel()));
     }
 
     // 处理主窗口的鼠标与 Esc，只有玩家名单页可见时才轮询名单。

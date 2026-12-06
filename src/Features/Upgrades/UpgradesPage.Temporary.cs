@@ -61,7 +61,7 @@ internal sealed partial class UpgradesPage : VisualElement
             int? temporary = string.IsNullOrEmpty(id) ? null : upgrades.TemporaryLevel(temporaryAttributeIndex, id);
             int value = Math.Min(temporaryDraft ?? temporary ?? current, maximum);
             if (!temporaryDragging && temporaryLevel.value != value)
-                temporaryLevel.SetValueWithoutNotify(value);
+                SetSliderValue(temporaryLevel, value);
             temporaryLevelValue.text = temporaryLevel.value.ToString();
             bool ready = upgrades.CanEdit && player != null;
             SetControlEnabled(temporaryPlayer, upgrades.CanEdit);

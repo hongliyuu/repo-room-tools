@@ -361,7 +361,7 @@ internal sealed partial class UpgradesPage : VisualElement
             row.AppliedLimit = localRules ? upgrades.GetRule(i).Limit : hostRules?[i + 1] ?? 0;
             row.CurrentRange = range.Players == 0 ? "—" : range.Low == range.High ? $"{range.High}" : $"{range.Low}–{range.High}";
             if (!row.LimitEdited)
-                row.Limit.SetValueWithoutNotify(row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
+                SetSliderValue(row.Limit, row.AppliedLimit > 0 ? row.AppliedLimit : row.Limit.highValue);
         }
 
         notice.text = !localRules ? text[rulesKnown ? "upgradeHostOnly" : "upgradeHostPending"]
@@ -387,10 +387,10 @@ internal sealed partial class UpgradesPage : VisualElement
             int target = Math.Min(row.DraftLevel ?? row.Highest, maximum);
             // Clamp silently before lowering highValue so UI Toolkit does not emit a user edit.
             if (row.Level.value > maximum)
-                row.Level.SetValueWithoutNotify(maximum);
+                SetSliderValue(row.Level, maximum);
             row.Level.highValue = maximum;
             if (row.Level.value != target)
-                row.Level.SetValueWithoutNotify(target);
+                SetSliderValue(row.Level, target);
             row.Cap.text = !rulesKnown ? "—" : limit == 0 ? text["upgradeUnlimited"] : $"{limit}";
             bool limitEdited = row.LimitEdited && limit != row.AppliedLimit;
             bool reducesLevel = row.DraftLevel.HasValue ? target < row.Highest

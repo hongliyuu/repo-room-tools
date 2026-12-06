@@ -114,7 +114,7 @@ internal sealed class ThirdPersonCamera
             && PlayerRoster.GetLife(avatar) == PlayerLife.Alive
             && avatar.localCamera && avatar.playerAvatarVisuals && rightArm(avatar.playerAvatarVisuals)
             && AudioManager.instance && LevelGenerator.Instance
-            && !(Map.Instance && Map.Instance.Active) && !SemiFunc.InputHold(InputKey.Map)
+            && !(Map.Instance && Map.Instance.Active && !MapOverlayState.Active) && !SemiFunc.InputHold(InputKey.Map)
             && !ItemVehicle.GetVehicleForPlayer(avatar);
     }
 

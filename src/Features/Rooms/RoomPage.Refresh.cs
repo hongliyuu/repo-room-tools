@@ -38,7 +38,7 @@ internal sealed partial class RoomPage
         {
             capacity.lowValue = 1;
             capacity.highValue = Math.Max(DefaultCapacity, RoomControls.CapacityLimit);
-            capacity.SetValueWithoutNotify(DefaultCapacity);
+            SetSliderValue(capacity, DefaultCapacity);
             RefreshCapacityButton();
             return;
         }

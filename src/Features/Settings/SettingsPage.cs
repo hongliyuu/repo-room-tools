@@ -109,6 +109,9 @@ internal sealed class SettingsPage : VisualElement
 
         var configuration = AddSection("settingsConfiguration");
         var resetDefaults = MakeButton(text["settingsRestoreDefaults"], null, ButtonTone.Caution);
+        resetDefaults.style.width = 152;
+        resetDefaults.style.flexGrow = 0;
+        resetDefaults.style.alignSelf = Align.FlexStart;
         resetDefaults.clicked += () => ConfirmationOverlay.Show(resetDefaults, text["settingsRestoreDefaultsConfirm"], restoreDefaults,
             text["settingsRestoreDefaultsHint"], caution: true);
         configuration.AddContent(resetDefaults);

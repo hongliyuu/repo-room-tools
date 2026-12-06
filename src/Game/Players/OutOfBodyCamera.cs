@@ -92,7 +92,7 @@ internal sealed class OutOfBodyCamera
                 && PlayerRoster.GetLife(avatar) == PlayerLife.Alive
                 && GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main
                 && SceneItems.CanRead
-                && !(Map.Instance && Map.Instance.Active) && !SemiFunc.InputHold(InputKey.Map)
+                && !(Map.Instance && Map.Instance.Active && !MapOverlayState.Active) && !SemiFunc.InputHold(InputKey.Map)
                 && !ItemVehicle.GetVehicleForPlayer(avatar);
         }
     }

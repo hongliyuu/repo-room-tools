@@ -65,7 +65,7 @@ internal sealed class LabelPage : VisualElement
         var heightReset = MakeButton(text["labelsHeightReset"], () =>
         {
             settings.HeightOffset.Value = 0;
-            heightSlider.SetValueWithoutNotify(0);
+            SetSliderValue(heightSlider, 0);
             heightReadout.text = text.Format("labelsCentimeters", 0);
         });
         heightReset.style.marginLeft = 8;

@@ -65,7 +65,7 @@ internal sealed partial class PlayersPage : VisualElement
         SetControlEnabled(mute, selection is { } speaker && PlayerMute.CanToggle(speaker));
         mute.text = selection is { } muted && PlayerMute.IsMuted(muted) ? text["playerUnmute"] : text["playerMute"];
         int? gain = selection is { } voicePlayer ? PlayerMute.ReadVolume(voicePlayer) : null;
-        volume.SetValueWithoutNotify(gain ?? PlayerMute.DefaultVolume);
+        SetSliderValue(volume, gain ?? PlayerMute.DefaultVolume);
         volumeValue.text = gain is int percent ? $"{percent}%" : "—";
         SetControlEnabled(volume, gain.HasValue);
         if (!canKick)
