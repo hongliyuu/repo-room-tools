@@ -39,7 +39,6 @@ internal sealed partial class LoadingPanel : VisualElement
     private bool displayedLoading;
     private int memberCount;
     private int rowHeight;
-    private float keepVisibleUntil;
 
     internal bool Visible => style.display == DisplayStyle.Flex;
     internal bool Interactive { get; private set; }
@@ -124,20 +123,15 @@ internal sealed partial class LoadingPanel : VisualElement
     internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
     {
         bool loadingNow = loading.CanShow;
-        if (loadingNow || expanded)
-            keepVisibleUntil = Time.unscaledTime + 0.4f;
         if (!loadingNow && !expanded)
         {
-            // 加载生成器切换会短暂返回 false，保留一小段时间，避免看板一闪一闪。
-            if (Visible && Time.unscaledTime < keepVisibleUntil)
-                return;
             Hide();
             return;
         }
 
         bool host = RoomControls.HostRoom != null;
         bool interactive = allowInput;
-        if (Visible && !refreshRoster && ReferenceEquals(displayedRoom, room)
+        if (Visible && !refreshRoster && !loadingNow && ReferenceEquals(displayedRoom, room)
             && displayedLoading == loadingNow && Interactive == interactive)
             return;
 

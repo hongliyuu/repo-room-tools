@@ -322,7 +322,6 @@ internal sealed class RoomToolsRuntime : IDisposable
             menu.RefreshAppearance();
             roomStateSync.Refresh(now);
             playerAbilities.RefreshRoom(now);
-            loadingStatus.Refresh(now, roomStateSync.Loading);
             playerBans.Refresh();
             roomAdmins.Refresh();
             shopDrawRules.RefreshRoom();
@@ -334,6 +333,8 @@ internal sealed class RoomToolsRuntime : IDisposable
             checkpoints.EnsureFirstCheckpoint();
             menu.Refresh(room);
         }
+        // 加载状态每帧刷新，避免面板状态慢半拍；其他房间检查仍按 0.5 秒节流。
+        loadingStatus.Refresh(now, roomStateSync.Loading);
 
         LateJoinWorldState.Tick();
         manualExtraction.Refresh();
