@@ -202,8 +202,9 @@ internal sealed class OutOfBodyCamera
         CameraPosition.instance!.OverridePosition(position, 0.05f);
         if (Camera.main)
             Camera.main.transform.rotation = rotation;
+        // 本地相机/视觉目标保持出窍瞬间的朝向，自由视角只作用于渲染相机，避免本体扭头。
         if (avatar.localCamera)
-            avatar.localCamera.transform.rotation = rotation;
+            avatar.localCamera.transform.rotation = cameraRotation;
         if (avatar.playerAvatarVisuals)
             avatar.playerAvatarVisuals.ShowSelfOverride(0.15f);
 
@@ -238,8 +239,12 @@ internal sealed class OutOfBodyCamera
 
     private static void AfterLocalCamera(PlayerLocalCamera __instance)
     {
-        if (instance is { Active: true } camera)
-            __instance.transform.rotation = camera.Rotation;
+        if (instance is not { Active: true } camera)
+            return;
+        // 本体视觉相机回到出窍瞬间的朝向，渲染相机继续使用自由视角。
+        __instance.transform.rotation = camera.cameraRotation;
+        if (Camera.main)
+            Camera.main.transform.rotation = camera.Rotation;
     }
 
     private Quaternion Rotation => Quaternion.Euler(pitch, yaw, 0f);
