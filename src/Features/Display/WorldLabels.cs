@@ -303,6 +303,7 @@ internal sealed partial class WorldLabels : VisualElement
 
         if (Includes(LabelSettings.Kind.Equipment) || Includes(LabelSettings.Kind.Valuable) || Includes(LabelSettings.Kind.Vehicle))
         {
+            bool hideValuables = RoundControls.AllPointsCompleted;
             bool hideTruckItems = settings.Always.Enabled.Value && settings.Always.HideTruckItems.Value
                 || scanning && settings.Scan.HideTruckItems.Value;
             bool hideCartItems = settings.Always.Enabled.Value && settings.Always.HideCartItems.Value
@@ -317,6 +318,8 @@ internal sealed partial class WorldLabels : VisualElement
                     SceneItems.Kind.Vehicle => LabelSettings.Kind.Vehicle,
                     _ => LabelSettings.Kind.Valuable
                 };
+                if (kind == LabelSettings.Kind.Valuable && hideValuables)
+                    continue;
                 var obj = item.Object;
                 if (!Includes(kind) || !obj || obj.dead)
                     continue;

@@ -31,6 +31,9 @@ internal static partial class RoundControls
         && Restarting?.GetValue(RunManager.instance) is false && Waiting?.GetValue(RunManager.instance) is false
         && GameDirector.instance;
 
+    internal static bool AllPointsCompleted =>
+        RoundDirector.instance && AllComplete?.GetValue(RoundDirector.instance) is true;
+
     private static bool CanControlRun => GameManager.instance && SemiFunc.IsMasterClientOrSingleplayer() && RunActive;
 
     internal static bool CanEdit => CanControlRun && GameDirector.instance.currentState == GameDirector.gameState.Main;

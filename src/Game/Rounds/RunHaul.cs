@@ -109,7 +109,7 @@ internal static class RunHaul
         // 载货车/货舱会把贵重物吸成货舱价值；这部分不再以 ValuableObject 存在。
         int cargoValue = 0;
         foreach (var box in Object.FindObjectsByType<ItemValuableBox>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-            if (box && !box.InExtractionPoint)
+            if (box)
                 cargoValue += (int)box.CurrentValue;
         int cargoGain = Mathf.Max(0, cargoValue - lastCargoValue);
         lastCargoValue = cargoValue;
