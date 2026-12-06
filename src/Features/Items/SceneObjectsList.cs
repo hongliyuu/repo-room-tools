@@ -261,7 +261,9 @@ internal sealed class SceneObjectsList : VisualElement
     private void Run(PhysGrabObject obj, Func<PhysGrabObject, string?> action, string success)
     {
         ResetConfirmation();
-        if (RoomAdmins.Instance is { } admins && admins.CanRequest && AdminWorldAction(action) is { } worldAction
+        // 前往目标是本地移动，管理员客机也直接执行；其余世界操作才发给房主。
+        if (action.Method.Name != nameof(PlayerRoster.TryMoveNear)
+            && RoomAdmins.Instance is { } admins && admins.CanRequest && AdminWorldAction(action) is { } worldAction
             && obj.TryGetComponent<PhotonView>(out var view) && view.ViewID != 0)
         {
             string result = admins.SendWorld(view.ViewID, worldAction);

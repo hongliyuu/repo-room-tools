@@ -190,7 +190,8 @@ internal sealed partial class PlayersPage : VisualElement
             {
                 if (selection is not { } player)
                     return;
-                if (admins.CanRequest)
+                // 前往队友只移动本地角色，管理员客机也直接执行，不再绕房主确认。
+                if (admins.CanRequest && action != PlayerRoster.Move.ToPlayer)
                 {
                     NotifyResult(admins.Send(player, AdminMove(action)), "adminRequestSent");
                     return;

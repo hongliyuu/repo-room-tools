@@ -21,8 +21,7 @@ internal sealed partial class EnemiesPage
 {
     private void GoTo(EnemyRow row)
     {
-        if (SendAdmin(row, RoomAdmins.WorldAction.EnemyGoTo))
-            return;
+        // 前往怪物是本地移动，管理员客机直接执行，不等待房主确认。
         string? error = PlayerRoster.TryMoveNear(row.TargetBody);
         notify(text[error ?? "playerMoveSent"], error == null);
         Refresh();
