@@ -15,11 +15,11 @@ internal sealed partial class VehicleRules
         internal float? FloorHeight;
         internal float? BottomOffset;
         internal float HoldHeight;
-        internal float SafeY;
         internal float Pitch;
         internal Vector3? TargetUp;
         internal bool OverGap;
         internal bool Controlled;
+        internal bool ManualLift;
         internal float VerticalSpeed;
     }
 
@@ -54,54 +54,46 @@ internal sealed partial class VehicleRules
         }
 
         var state = hoverStates.GetValue(body, static _ => new HoverState());
-        bool hasGround = HasGroundBelow(footprint) || TryGetGround(footprint, Vector3.zero, float.NegativeInfinity, out _);
-        bool underPit = !hasGround && (TouchesPit(footprint, footprint.center) || PitBelow(footprint.center, 1.5f));
+        bool overPit = TouchesPit(footprint, footprint.center) || PitBelow(footprint.center);
         var motion = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
-        if (!underPit && !hasGround && motion.sqrMagnitude > 0.04f)
+        if (!overPit && motion.sqrMagnitude > 0.04f)
         {
             var lead = footprint.center + motion.normalized * Mathf.Max(footprint.extents.x, footprint.extents.z);
-            underPit = PitBelow(lead, 1.5f);
+            overPit = PitBelow(lead);
         }
-        state.OverGap = underPit;
+        state.TargetUp = null;
+        state.ManualLift = false;
+        bool wasOverGap = state.OverGap;
+        state.OverGap = overPit;
+        state.Controlled = state.OverGap;
         if (!state.OverGap)
         {
-            // 普通地形交还原版物理，允许上下坡和台阶。
-            if (hasGround)
-                state.SafeY = body.position.y;
-            state.Controlled = false;
+            state.HoldHeight = 0f;
+            state.VerticalSpeed = 0f;
             UnlockHeight(body);
             return;
         }
-        GuardVehiclePit(vehicle, body, obj, state);
-    }
-
-    // 载货车和手推车共用坑口保护：可上下拽，但最低只能到进坑前的安全高度。
-    private void GuardVehiclePit(ItemVehicle vehicle, Rigidbody body, PhysGrabObject obj, HoverState state)
-    {
-        if (state.SafeY <= 0f)
-            state.SafeY = body.position.y;
-        float pull = GetGrabOffset(obj).y;
-        // 驾驶席的 Space/Ctrl 也走同一套坑口升降，不再另起一套逻辑。
+        // 和手推车同一套坑口升降：可上下拽，最低只能到进入坑口时的高度。
+        if (!wasOverGap || state.HoldHeight <= 0f)
+            state.HoldHeight = body.position.y;
+        float input = GetGrabOffset(obj).y;
         if (VehicleLiftInput.Driver(vehicle) is { } driver)
         {
             int direction = LiftInput.DirectionFor(vehicle, driver);
             if (direction != 0)
-                pull = direction;
+                input = direction;
         }
-        float speed = pull * HeightGain;
-        if (body.position.y <= state.SafeY + 0.02f && speed < 0f)
-            speed = 0f;
-        if (body.position.y < state.SafeY)
+        state.VerticalSpeed = Mathf.Clamp(input * HeightGain, -LiftSpeed, LiftSpeed);
+        if (body.position.y <= state.HoldHeight + 0.02f && state.VerticalSpeed < 0f)
+            state.VerticalSpeed = 0f;
+        if (body.position.y < state.HoldHeight)
         {
             var position = body.position;
-            body.position = new Vector3(position.x, state.SafeY, position.z);
+            body.position = new Vector3(position.x, state.HoldHeight, position.z);
             var velocity = body.linearVelocity;
-            if (velocity.y < 0f)
-                body.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
+            body.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
         }
-        state.VerticalSpeed = speed;
-        state.Controlled = false;
-        ApplyVerticalSpeed(body, speed, Time.fixedDeltaTime);
+        UpdateGapLock(body, state);
     }
 
     // 持续跟随脚下地面，只有识别到连续踏面才预抬。较大落差保留入坑时的车身高度。
@@ -274,9 +266,9 @@ internal sealed partial class VehicleRules
         return false;
     }
 
-    private bool PitBelow(Vector3 center, float maxDistance = 12f)
+    private bool PitBelow(Vector3 center)
     {
-        int count = Physics.RaycastNonAlloc(center, Vector3.down, pitHits, maxDistance, Physics.AllLayers,
+        int count = Physics.RaycastNonAlloc(center, Vector3.down, pitHits, 12f, Physics.AllLayers,
             QueryTriggerInteraction.Collide);
         float pitDistance = float.PositiveInfinity;
         float floorDistance = float.PositiveInfinity;
@@ -299,14 +291,6 @@ internal sealed partial class VehicleRules
                 && Vector3.Dot(hit.normal, -direction) >= 0.5f)
                 return true;
         return false;
-    }
-
-    // 载具/推车脚下的简单地面探测，避免复杂坑探测失败时把正常地面当成悬空。
-    private static bool HasGroundBelow(Bounds footprint)
-    {
-        var origin = new Vector3(footprint.center.x, footprint.min.y + 0.2f, footprint.center.z);
-        return Physics.Raycast(origin, Vector3.down, out var hit, 2f, 1 << TerrainLayer,
-            QueryTriggerInteraction.Ignore) && hit.collider && !hit.rigidbody;
     }
 
     // 抓取和驾驶使用同一套车底探测。落在台阶实体内的射线可从略高处重测。
@@ -449,46 +433,44 @@ internal sealed partial class VehicleRules
             return;
         }
 
+        // 原版推车转向会抑制把手的抓取力，从把手方向读取抬升意图。
+        var pull = handleGrabber && handleGrabber.grabbed && handle
+            ? handleGrabber.physGrabPointPullerPosition - handle.position : GetGrabOffset(cart);
         var state = hoverStates.GetValue(body, static _ => new HoverState());
-        bool hasGround = HasGroundBelow(footprint) || TryGetGround(footprint, Vector3.zero, float.NegativeInfinity, out _);
-        bool underPit = !hasGround && (TouchesPit(footprint, footprint.center) || PitBelow(footprint.center, 1.5f));
+        bool hasFloor = TryGetGround(footprint, Vector3.zero, float.NegativeInfinity, out float floor);
+        bool leadingFloor = true;
         var motion = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
-        if (!underPit && !hasGround && motion.sqrMagnitude > 0.04f)
+        if (motion.sqrMagnitude > 0.04f)
         {
-            var lead = footprint.center + motion.normalized * Mathf.Max(footprint.extents.x, footprint.extents.z);
-            underPit = PitBelow(lead, 1.5f);
-        }
-        state.OverGap = underPit;
-        state.Controlled = underPit;
-        if (!state.OverGap)
-        {
-            // 普通地面上允许原版物理自由上下，并记录最后一次贴地高度。
-            if (hasGround)
-                state.SafeY = body.position.y;
-            state.VerticalSpeed = 0f;
-            UnlockHeight(body);
-            return;
+            var direction = motion.normalized;
+            var leading = footprint.center + direction * Mathf.Max(footprint.extents.x, footprint.extents.z) * 0.9f;
+            leading.y = footprint.min.y + LandingProbeLift;
+            leadingFloor = TryProbeGround(leading, float.NegativeInfinity, out _, allowLowerRoom: false);
         }
 
-        // 坑口允许玩家向上或向下拽，但最低只能到进入坑前的高度。
-        if (state.SafeY <= 0f)
-            state.SafeY = body.position.y;
-        // 抓车体和拉把手统一从实际抓取点读垂直意图，避免拉把手时只剩很小的把手偏移。
-        var pull = GetGrabOffset(cart);
-        // 不限制上下速度，也不留死区；抓取位移直接映射为垂直速度。
-        float speed = pull.y * HeightGain;
-        if (body.position.y <= state.SafeY + 0.02f && speed < 0f)
-            speed = 0f;
-        if (body.position.y < state.SafeY)
+        bool wasOverGap = state.OverGap;
+        state.OverGap = !hasFloor || !leadingFloor;
+        if (!state.OverGap)
+        {
+            state.FloorHeight = floor;
+            state.HoldHeight = 0f;
+        }
+        else if (!wasOverGap || state.HoldHeight <= 0f)
+            state.HoldHeight = body.position.y;
+        state.Controlled = state.OverGap;
+        // 坑口允许向上或向下拽，但最低只能到进入坑口时的高度。
+        state.VerticalSpeed = Mathf.Clamp((pull.y - GrabLiftDeadZone) * HeightGain, -LiftSpeed, LiftSpeed);
+        if (state.OverGap && body.position.y <= state.HoldHeight + 0.02f && state.VerticalSpeed < 0f)
+            state.VerticalSpeed = 0f;
+        if (state.OverGap && body.position.y < state.HoldHeight)
         {
             var position = body.position;
-            body.position = new Vector3(position.x, state.SafeY, position.z);
+            body.position = new Vector3(position.x, state.HoldHeight, position.z);
             var velocity = body.linearVelocity;
-            if (velocity.y < 0f)
-                body.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
+            body.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
         }
-        state.VerticalSpeed = speed;
-        ApplyVerticalSpeed(body, speed, Time.fixedDeltaTime);
+        UpdateGapLock(body, state);
+        ApplyHover(body, state);
     }
 
     // 用目标速度抵消原版物理步排队的垂直作用力，仍由 Unity 处理碰撞。
