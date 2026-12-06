@@ -177,7 +177,8 @@ internal static partial class PlayerRoster
             var destinations = teamLanding ?? new TeamTruckLanding(origin);
             foreach (var (candidate, volume) in destinations.Candidates)
             {
-                if (!volume || !TryTruckLanding(mover, candidate, terrain, players, out var feet, volume, destinations.Reserved))
+                if (!volume || !TryTruckLanding(mover, candidate, terrain, players, out var feet, volume,
+                        destinations.Reserved, ignorePlayers: true))
                     continue;
                 return LandInTruck(feet);
             }
@@ -185,7 +186,8 @@ internal static partial class PlayerRoster
             foreach (var candidate in ScenePlacement.NearbyCandidates(origin, rotation, 0.8f, 2.6f)
                 .Prepend(origin))
             {
-                if (!TryTruckLanding(mover, candidate, terrain, players, out var feet, reserved: destinations.Reserved))
+                if (!TryTruckLanding(mover, candidate, terrain, players, out var feet,
+                        reserved: destinations.Reserved, ignorePlayers: true))
                     continue;
                 return LandInTruck(feet);
             }
@@ -225,7 +227,8 @@ internal static partial class PlayerRoster
     }
 
     private static bool TryTruckLanding(PlayerAvatar mover, Vector3 candidate, int terrain,
-        List<PlayerAvatar> players, out Vector3 feet, Collider? truckVolume = null, List<Vector3>? reserved = null)
+        List<PlayerAvatar> players, out Vector3 feet, Collider? truckVolume = null, List<Vector3>? reserved = null,
+        bool ignorePlayers = false)
     {
         feet = default;
         if (!ScenePlacement.TryLandingFloor(candidate, terrain, 0.7f, out var floor))
@@ -241,7 +244,7 @@ internal static partial class PlayerRoster
             return false;
 
         if (reserved?.Any(other => (other - landing).sqrMagnitude < 0.75f * 0.75f) == true
-            || !CanStandAt(mover, landing, players))
+            || (!ignorePlayers && !CanStandAt(mover, landing, players)))
             return false;
         feet = landing;
         return true;
