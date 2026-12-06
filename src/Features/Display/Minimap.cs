@@ -72,9 +72,11 @@ internal sealed class Minimap : VisualElement
             Map.Instance.ActiveSet(true);
             forcedActive = true;
         }
+        if (SemiFunc.PlayerAvatarLocal() is { } avatar)
+            Map.Instance.PlayerLayer = Map.Instance.GetLayerParent(avatar.transform.position.y + 0.01f).layer;
 
         EnsureCamera();
-        var texture = mapCamera ? mapCamera.activeTexture : null;
+        var texture = DisplayTexture() ?? (mapCamera ? mapCamera.activeTexture : null);
         LogState($"map camera={mapCamera?.name ?? "none"} active={Map.Instance.Active} "
             + $"texture={(texture ? $"{texture.name} {texture.width}x{texture.height}" : "none")} "
             + $"display={style.display}");
@@ -91,6 +93,13 @@ internal sealed class Minimap : VisualElement
         style.backgroundImage = new StyleBackground(Background.FromRenderTexture(texture));
         style.display = DisplayStyle.Flex;
         MapOverlayState.Active = true;
+    }
+
+    private static RenderTexture? DisplayTexture()
+    {
+        var tool = MapToolController.instance;
+        var material = tool && tool.DisplayMesh ? tool.DisplayMesh.material : null;
+        return material && material.mainTexture is RenderTexture texture ? texture : null;
     }
 
     private void EnsureCamera()
