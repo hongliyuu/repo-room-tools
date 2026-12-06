@@ -11,6 +11,7 @@ internal sealed class NativePlayerListLayout
 {
     private static readonly FieldInfo? PauseSliders = AccessTools.Field(typeof(MenuPageEsc), "playerMicGainSliders");
     private static readonly FieldInfo? MenuHeight = AccessTools.Field(typeof(MenuManager), "screenUIHeight");
+    private static readonly FieldInfo? MenuWidth = AccessTools.Field(typeof(MenuManager), "screenUIWidth");
     private static readonly FieldInfo? MenuHeader = AccessTools.Field(typeof(MenuPage), "menuHeader");
     private static readonly FieldInfo? RoomName = AccessTools.Field(typeof(MenuPageLobby), "roomNameText");
     private static readonly FieldInfo? PlayerAvatarField = AccessTools.Field(typeof(MenuPlayerListed), "playerAvatar");
@@ -207,7 +208,12 @@ internal sealed class NativePlayerListLayout
         if (!placements.TryGetValue(player, out var slot))
             return;
         var parent = player.transform.parent as RectTransform;
-        float width = parent ? parent.rect.width : 720f;
+        // 两列按整个屏幕宽度分配，而不是列表左侧阴影面板的宽度。
+        float width = MenuManager.instance && MenuWidth?.GetValue(MenuManager.instance) is int menuWidth
+            ? menuWidth
+            : Screen.width;
+        if (width <= 1f)
+            width = parent ? parent.rect.width * 2f : 1920f;
         float gap = 8f;
         float columnWidth = Mathf.Max(120f, (width - gap) * 0.5f);
         float nativeWidth = player.transform is RectTransform rect ? rect.rect.width : 0f;
