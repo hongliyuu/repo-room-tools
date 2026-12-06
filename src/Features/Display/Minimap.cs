@@ -18,19 +18,8 @@ internal sealed class Minimap : VisualElement
     private readonly MinimapSettings settings;
     private readonly ManualLogSource logger;
     private Camera? mapCamera;
+    private Camera? hudCamera;
     private RenderTexture? texture;
-    private RenderTexture? originalTarget;
-    private bool cameraConfigured;
-    private bool replacedTarget;
-    private bool originalEnabled;
-    private bool originalActive;
-    private Vector3 originalPosition;
-    private Quaternion originalRotation;
-    private bool originalOrthographic;
-    private float originalOrthoSize;
-    private int originalCullingMask;
-    private float originalNear;
-    private float originalFar;
     private float nextCameraSearch;
     private bool forcedActive;
     private string? lastState;
@@ -102,13 +91,12 @@ internal sealed class Minimap : VisualElement
             : "none";
         string layerPositions = string.Join("/", Map.Instance.Layers.Select(layer => $"{layer.layer}:{layer.transform.localPosition.y:0.0}"));
         LogState($"map active={Map.Instance.Active} playerLayer={Map.Instance.PlayerLayer} "
-            + $"activeParent={Map.Instance.ActiveParent?.activeSelf} culling={mapCamera?.cullingMask} "
+            + $"activeParent={Map.Instance.ActiveParent?.activeSelf} culling={hudCamera?.cullingMask} "
             + $"layers={layerPositions} sample={sampleState} "
-            + $"camera={mapCamera?.name ?? "none"} enabled={mapCamera?.enabled} ortho={mapCamera?.orthographic} "
-            + $"size={mapCamera?.orthographicSize:0.0} pos={(mapCamera ? mapCamera.transform.position.ToString() : "none")} "
-            + $"inHierarchy={mapCamera?.gameObject.activeInHierarchy} "
-            + $"original={(originalTarget ? originalTarget.name : "none")} "
-            + $"target={(mapCamera?.targetTexture ? mapCamera.targetTexture.name : "none")} "
+            + $"template={mapCamera?.name ?? "none"} hud={hudCamera?.name ?? "none"} "
+            + $"ortho={hudCamera?.orthographic} size={hudCamera?.orthographicSize:0.0} "
+            + $"pos={(hudCamera ? hudCamera.transform.position.ToString() : "none")} "
+            + $"target={(hudCamera?.targetTexture ? hudCamera.targetTexture.name : "none")} "
             + $"texture={(cameraTexture ? $"{cameraTexture.width}x{cameraTexture.height}" : "none")} "
             + $"display={style.display}");
         if (!mapCamera || !cameraTexture)
@@ -123,21 +111,25 @@ internal sealed class Minimap : VisualElement
         MapOverlayState.Active = true;
     }
 
-    // 地图相机未经过举图流程，需要手动俯视；使用世界向上，避免从地板背面取景。
+    // 只取当前楼层；否则所有楼层的 y=-5 副本会一起进入画面，看起来像整张地图叠在一起。
     private void FrameCamera()
     {
-        if (!mapCamera || !Map.Instance || !Map.Instance.OverLayerParent)
+        if (!hudCamera || !Map.Instance || !Map.Instance.OverLayerParent || mapCamera is not { } template)
             return;
-        var root = Map.Instance.OverLayerParent;
-        var renderers = Map.Instance.GetComponentsInChildren<Renderer>(true);
-        int mask = mapCamera.cullingMask;
+        var currentLayer = Map.Instance.Layers.FirstOrDefault(layer => layer.layer == Map.Instance.PlayerLayer);
+        var source = currentLayer ? currentLayer.transform : Map.Instance.transform;
+        var renderers = source.GetComponentsInChildren<Renderer>(true);
+        // 只渲染原版地图层，避免把真实地形、墙体和道具一起拍进去。
+        int mapMask = LayerMask.GetMask("DirtFinderMap");
+        int mask = mapMask != 0 ? mapMask : mapCamera?.cullingMask ?? 0;
+        hudCamera.cullingMask = mask;
         bool hasBounds = false;
         var bounds = default(Bounds);
         foreach (var renderer in renderers)
         {
-            if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
+            if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy
+                || (mask & (1 << renderer.gameObject.layer)) == 0)
                 continue;
-            mask |= 1 << renderer.gameObject.layer;
             if (!hasBounds)
             {
                 bounds = renderer.bounds;
@@ -146,85 +138,61 @@ internal sealed class Minimap : VisualElement
             else
                 bounds.Encapsulate(renderer.bounds);
         }
-        mapCamera.cullingMask = mask;
         if (!hasBounds)
             return;
 
         float extent = Mathf.Max(bounds.size.x, bounds.size.z);
-        Vector3 up = Mathf.Abs(Vector3.Dot(root.forward, Vector3.up)) > 0.99f
-            ? Vector3.forward
-            : root.forward;
-        mapCamera.orthographic = true;
-        mapCamera.orthographicSize = Mathf.Max(3f, extent * 0.55f);
-        mapCamera.transform.position = bounds.center + Vector3.up * (extent + 20f);
-        mapCamera.transform.rotation = Quaternion.LookRotation(Vector3.down, up);
-        mapCamera.nearClipPlane = 0.1f;
-        mapCamera.farClipPlane = extent * 4f + 50f;
+        // 原版地图是带俯角的 3D 视图；正上方正交会把竖直墙面压成一条线，看起来像没有墙。
+        var rotation = template.transform.rotation;
+        if (rotation == Quaternion.identity)
+            rotation = Quaternion.Euler(50f, 0f, 0f);
+        hudCamera.orthographic = template.orthographic;
+        hudCamera.transform.rotation = rotation;
+        float distance;
+        if (hudCamera.orthographic)
+        {
+            hudCamera.orthographicSize = Mathf.Max(3f, extent * 0.6f);
+            distance = extent * 1.5f;
+        }
+        else
+        {
+            hudCamera.fieldOfView = template.fieldOfView > 1f ? template.fieldOfView : 60f;
+            distance = extent / (2f * Mathf.Tan(hudCamera.fieldOfView * Mathf.Deg2Rad * 0.5f)) + extent;
+        }
+        hudCamera.transform.position = bounds.center - hudCamera.transform.forward * distance;
+        hudCamera.nearClipPlane = 0.1f;
+        hudCamera.farClipPlane = distance + extent * 2f;
     }
 
+    // HUD 使用独立相机，避免改动原版手持地图相机导致按 TAB 时错位。
     private RenderTexture? ConfigureCamera()
     {
         if (!mapCamera)
             return null;
-        if (!cameraConfigured)
-        {
-            cameraConfigured = true;
-            originalTarget = mapCamera.targetTexture;
-            originalEnabled = mapCamera.enabled;
-            originalActive = mapCamera.gameObject.activeSelf;
-            originalPosition = mapCamera.transform.position;
-            originalRotation = mapCamera.transform.rotation;
-            originalOrthographic = mapCamera.orthographic;
-            originalOrthoSize = mapCamera.orthographicSize;
-            originalCullingMask = mapCamera.cullingMask;
-            originalNear = mapCamera.nearClipPlane;
-            originalFar = mapCamera.farClipPlane;
-        }
-        if (!mapCamera.gameObject.activeSelf)
-            mapCamera.gameObject.SetActive(true);
-        if (!mapCamera.enabled)
-            mapCamera.enabled = true;
-
-        if (originalTarget)
-        {
-            if (mapCamera.targetTexture != originalTarget)
-                mapCamera.targetTexture = originalTarget;
-            replacedTarget = false;
-            return originalTarget;
-        }
-
         if (!texture)
             texture = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32)
             {
                 name = "RoomTools Native Map",
                 filterMode = FilterMode.Bilinear
             };
-        if (mapCamera.targetTexture != texture)
+        if (!hudCamera)
         {
-            mapCamera.targetTexture = texture;
-            replacedTarget = true;
+            var go = new GameObject("RoomTools Map Camera") { hideFlags = HideFlags.HideAndDontSave };
+            hudCamera = go.AddComponent<Camera>();
+            hudCamera.CopyFrom(mapCamera);
+            hudCamera.enabled = true;
         }
+        hudCamera.targetTexture = texture;
         return texture;
     }
 
     private void RestoreCamera()
     {
-        if (!cameraConfigured || !mapCamera)
-            return;
-        cameraConfigured = false;
-        if (replacedTarget)
-            mapCamera.targetTexture = originalTarget;
-        replacedTarget = false;
-        mapCamera.transform.position = originalPosition;
-        mapCamera.transform.rotation = originalRotation;
-        mapCamera.orthographic = originalOrthographic;
-        mapCamera.orthographicSize = originalOrthoSize;
-        mapCamera.cullingMask = originalCullingMask;
-        mapCamera.nearClipPlane = originalNear;
-        mapCamera.farClipPlane = originalFar;
-        mapCamera.enabled = originalEnabled;
-        if (!originalActive)
-            mapCamera.gameObject.SetActive(false);
+        if (hudCamera)
+        {
+            Object.Destroy(hudCamera.gameObject);
+            hudCamera = null;
+        }
     }
 
     private void LogState(string state)
