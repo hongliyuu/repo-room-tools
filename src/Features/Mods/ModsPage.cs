@@ -30,7 +30,6 @@ internal sealed class ModsPage : VisualElement
         this.text = text;
         style.flexGrow = 1;
         style.minHeight = 0;
-        Add(new WorkspaceHeader(text["modsTitle"]));
         var workspace = new SplitWorkspace();
         Add(workspace);
         // 模组配置说明较长，给右侧详情保留更多宽度，减少说明文字被迫换行。
@@ -64,7 +63,6 @@ internal sealed class ModsPage : VisualElement
             else
                 detailContent.Add(new PermissionHint(text["modsSelectHint"]));
 
-            AddRecommendedList(listContent);
             listContent.style.flexGrow = 1;
             listContent.style.minWidth = 0;
             listContent.style.flexShrink = 0;
@@ -83,26 +81,6 @@ internal sealed class ModsPage : VisualElement
             status.text = text["modsConfigFailed"];
             Debug.LogException(error);
         }
-    }
-
-    private void AddRecommendedList(VisualElement parent)
-    {
-        var recommended = new SectionCard(text["modsRecommended"]);
-        foreach (var mod in ModCatalog.Recommended)
-        {
-            var row = MakeControlRow(recommended.Body, mod.Name, first: recommended.Body.childCount == 0);
-            var installedLabel = MakeStatusBadge();
-            bool isInstalled = ModCatalog.IsInstalled(mod.PluginId);
-            installedLabel.text = isInstalled ? text["modsInstalledBadge"] : text["modsRecommendedBadge"];
-            installedLabel.style.color = isInstalled ? Positive : Muted;
-            row.Add(installedLabel);
-            var description = MakeLabel(mod.Description, SmallText, Muted);
-            description.style.whiteSpace = WhiteSpace.Normal;
-            description.style.flexGrow = 1;
-            row.Add(description);
-            row.Add(MakeButton(text["modsOpenLink"], () => Application.OpenURL(mod.Link)));
-        }
-        parent.Add(recommended);
     }
 
     private void BuildInstalledList(VisualElement parent, System.Collections.Generic.IReadOnlyList<LoadedMod> loaded)

@@ -189,7 +189,13 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["labelsAlways"], always), (text["labelsScan"], scan));
     });
 
-    internal void AddMods() => AddPage<ModsPage>("modsTitle", "cards", (text, _) => new ModsPage(text));
+    internal void AddMods() => AddPage<PageTabs>("modsTitle", "cards", (text, previous) =>
+    {
+        var mods = new ModsPage(text);
+        var recommended = new RecommendedModsPage(text);
+        return Tabs(text, "modsTitle", previous,
+            (text["modsInstalled"], mods), (text["modsRecommended"], recommended));
+    });
 
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {

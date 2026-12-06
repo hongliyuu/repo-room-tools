@@ -284,6 +284,7 @@ internal static class EnglishText
         ["modsTitle"] = "Mod manager",
         ["modsInstalled"] = "Loaded mods",
         ["modsRecommended"] = "Recommended mods",
+        ["modsRecommendedHint"] = "Install these optional mods when needed. RoomTools only provides the entry and links.",
         ["modsNoneInstalled"] = "No loaded mods were found.",
         ["modsInstalledBadge"] = "Installed",
         ["modsRecommendedBadge"] = "Recommended",

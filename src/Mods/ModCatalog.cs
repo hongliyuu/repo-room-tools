@@ -52,9 +52,9 @@ internal static class ModCatalog
 
     internal static IReadOnlyList<RecommendedMod> Recommended { get; } = new[]
     {
-        new RecommendedMod("CarryFriend", "背起队友功能由 CarryFriend 自己实现。", "zichen.carryfriend",
+        new RecommendedMod("CarryFriend", "背起队友。", "zichen.carryfriend",
             "https://thunderstore.io/c/repo/p/Zichen/CarryFriend/"),
-        new RecommendedMod("ShrinkCart", "购物车缩小功能由 ShrinkCart 自己实现。", "",
+        new RecommendedMod("ShrinkCart", "缩小购物车和撤离点物品。", "AngelcoMilk.ShrinkCart",
             "https://thunderstore.io/c/repo/p/AngelcoMilk/ShrinkCart/")
     };
 

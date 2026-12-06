@@ -284,6 +284,7 @@ internal static class ChineseText
         ["modsTitle"] = "模组管理",
         ["modsInstalled"] = "已加载模组",
         ["modsRecommended"] = "推荐模组",
+        ["modsRecommendedHint"] = "按需安装这些模组，RoomTools 只提供入口和链接。",
         ["modsNoneInstalled"] = "当前没有已加载的模组。",
         ["modsInstalledBadge"] = "已安装",
         ["modsRecommendedBadge"] = "推荐安装",

@@ -25,13 +25,20 @@ internal static class ToggleFields
         toggle.tooltip = caption;
 
         var input = toggle.Q(className: Toggle.inputUssClassName);
-        var label = input.Q<TextElement>(className: Toggle.textUssClassName);
-        label.style.flexGrow = 0;
-        label.style.marginLeft = label.style.marginRight = 0;
-        var track = input.Q(className: Toggle.checkmarkUssClassName);
-        track.style.marginLeft = 8;
-        track.style.marginRight = 0;
-        track.BringToFront();
+        if (input != null)
+        {
+            if (input.Q<TextElement>(className: Toggle.textUssClassName) is { } label)
+            {
+                label.style.flexGrow = 0;
+                label.style.marginLeft = label.style.marginRight = 0;
+            }
+            if (input.Q(className: Toggle.checkmarkUssClassName) is { } track)
+            {
+                track.style.marginLeft = 8;
+                track.style.marginRight = 0;
+                track.BringToFront();
+            }
+        }
         parent.Add(toggle);
         return toggle;
     }
