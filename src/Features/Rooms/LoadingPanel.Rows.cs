@@ -61,8 +61,8 @@ internal sealed partial class LoadingPanel : VisualElement
         row.Ping.text = ping is int milliseconds ? text.Format("playerMilliseconds", milliseconds) : "—";
 
         bool pending = player != null && loading.IsKickPending(player);
-        // 就绪与否只影响是否还需要等待，不应阻止房主踢人；不再用列表整体禁用吞掉点击。
-        bool canKick = Interactive && !pending && player != null && PlayerRoster.CanKick(player);
+        // 只有加载页允许踢人；局内按住快捷键展开的名单只用于查看状态。
+        bool canKick = displayedLoading && Interactive && !pending && player != null && PlayerRoster.CanKick(player);
         if (!canKick)
             ConfirmationOverlay.Dismiss(row.Kick);
         row.Kick.text = text[pending ? "loadKickPending" : "loadKick"];
@@ -88,27 +88,20 @@ internal sealed partial class LoadingPanel : VisualElement
     // 浮层可能跨帧打开，执行前确认名单、输入状态和被选玩家仍有效。
     private void AskKick(Row row)
     {
-        logger.LogInfo($"[Kick] click actor={row.Player?.ActorNumber}, interactive={Interactive}, "
-            + $"focused={Application.isFocused}, enabled={row.Kick.enabledInHierarchy}, "
-            + $"room={displayedRoom != null}, host={RoomControls.HostRoom != null}.");
         if (!Interactive || !Application.isFocused || !row.Kick.enabledInHierarchy
             || displayedRoom is not { } room || row.Player is not { } player)
             return;
         var entry = row.Entry;
         ConfirmationOverlay.Show(row.Kick, text["confirmKick"], () =>
         {
-            if (!Interactive || !Application.isFocused || !ReferenceEquals(row.Player, player))
-                return;
-            bool sent = loading.TryKick(room, player, entry, Time.unscaledTime);
-            logger.LogInfo($"[Kick] confirm actor={player.ActorNumber}, sent={sent}.");
-            if (!sent)
+            if (!Interactive || !Application.isFocused
+                || !ReferenceEquals(row.Player, player) || !loading.TryKick(room, player, entry, Time.unscaledTime))
                 return;
             row.Kick.text = text["loadKickPending"];
             row.Kick.style.backgroundColor = WindowBackground;
             row.Kick.style.color = Muted;
             SetControlEnabled(row.Kick, false);
         }, text.Format("kickPrompt", $"{row.Name.text} · #{player.ActorNumber}"));
-        logger.LogInfo($"[Kick] overlay open={HasOpenConfirmation}.");
     }
 
     internal bool ShortcutHeld()

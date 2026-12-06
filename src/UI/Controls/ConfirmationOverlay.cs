@@ -73,12 +73,6 @@ internal sealed class ConfirmationOverlay : VisualElement
             overlay.Dismiss();
     }
 
-    // 判断某个页面发起的确认是否仍然打开；按住展开的名单松键时用它保留面板和按钮。
-    internal static bool IsOpenFor(VisualElement scope) =>
-        scope.panel?.visualTree.Q<ConfirmationOverlay>() is { trigger: { } source } overlay
-        && overlay.style.display == DisplayStyle.Flex
-        && (source == scope || scope.Contains(source));
-
     internal bool ContainsPointer(Vector2 pointer) => trigger != null && card.worldBound.Contains(pointer);
 
     internal bool Dismiss()
