@@ -52,6 +52,7 @@ internal sealed partial class VehicleCargoRules
         harmony.PatchAll(typeof(CargoIntake.KeepHatchOpen));
         harmony.PatchAll(typeof(CargoCompletion));
         harmony.PatchAll(typeof(CargoFull));
+        harmony.PatchAll(typeof(SuppressSoftLockForCargo));
         instance = this;
         SceneItems.VehicleMoved += ForgetScan;
     }

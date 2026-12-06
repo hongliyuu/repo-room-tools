@@ -267,4 +267,22 @@ internal sealed partial class VehicleCargoRules
                 SetState?.Invoke(__instance, new object[] { ItemValuableBox.State.Idle });
         }
     }
+
+    [HarmonyPatch(typeof(ValuableDirector), "SoftLockExtractionCheck")]
+    private static class SuppressSoftLockForCargo
+    {
+        private static bool Prefix(ref bool __result)
+        {
+            // 货舱价值不参与原版软锁统计，吸货后会被误判成场上价值不足而补刷。
+            if (HostRules == null)
+                return true;
+            bool hasCargo = UnityEngine.Object
+                .FindObjectsByType<ItemValuableBox>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .Any(box => box && box.CurrentValue > 0f);
+            if (!hasCargo)
+                return true;
+            __result = false;
+            return false;
+        }
+    }
 }
