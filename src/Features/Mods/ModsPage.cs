@@ -46,42 +46,47 @@ internal sealed class ModsPage : VisualElement
         status.style.whiteSpace = WhiteSpace.Normal;
         Add(status);
         Refresh();
-        schedule.Execute(Refresh).Every(2000);
     }
 
     internal void Refresh()
     {
-        var loaded = ModCatalog.ReadLoaded();
-        if (selected != null)
-            selected = loaded.FirstOrDefault(mod => mod.Id == selected.Id);
-        modList.Clear();
-        configList.Clear();
-
-        var installed = new SectionCard(text["modsInstalled"]);
-        foreach (var mod in loaded)
+        var listContent = new VisualElement();
+        var detailContent = new VisualElement();
+        try
         {
-            var row = MakeControlRow(installed.Body, string.Empty, first: installed.Body.childCount == 0);
-            var button = MakeButton($"{mod.Name} · {mod.Version}", () =>
-            {
-                selected = mod;
-                Refresh();
-            });
-            button.style.flexGrow = 1;
-            button.style.minWidth = 160;
-            row.Add(button);
-            row.Add(MakeLabel(mod.Id, SmallText, Muted));
-            if (selected?.Id == mod.Id)
-                SetButtonSelected(button, true, Surface, AccentBackground);
+            var loaded = ModCatalog.ReadLoaded();
+            if (selected != null)
+                selected = loaded.FirstOrDefault(mod => mod.Id == selected.Id);
+
+            BuildInstalledList(listContent, loaded);
+            if (selected is { } current)
+                AddConfigCard(detailContent, current);
+            else
+                detailContent.Add(new PermissionHint(text["modsSelectHint"]));
+
+            AddRecommendedList(listContent);
+            listContent.style.flexGrow = 1;
+            listContent.style.minWidth = 0;
+            listContent.style.flexShrink = 0;
+            detailContent.style.flexGrow = 1;
+            detailContent.style.minWidth = 0;
+            detailContent.style.flexShrink = 0;
+
+            modList.Clear();
+            configList.Clear();
+            modList.Add(listContent);
+            configList.Add(detailContent);
+            status.text = selected == null ? text["modsSelectHint"] : text["modsConfigHint"];
         }
-        if (loaded.Count == 0)
-            installed.AddContent(MakeLabel(text["modsNoneInstalled"], BodyText, Muted));
-        modList.Add(installed);
+        catch (Exception error)
+        {
+            status.text = text["modsConfigFailed"];
+            Debug.LogException(error);
+        }
+    }
 
-        if (selected is { } current)
-            AddConfigCard(current);
-        else
-            configList.Add(new PermissionHint(text["modsSelectHint"]));
-
+    private void AddRecommendedList(VisualElement parent)
+    {
         var recommended = new SectionCard(text["modsRecommended"]);
         foreach (var mod in ModCatalog.Recommended)
         {
@@ -97,11 +102,32 @@ internal sealed class ModsPage : VisualElement
             row.Add(description);
             row.Add(MakeButton(text["modsOpenLink"], () => Application.OpenURL(mod.Link)));
         }
-        modList.Add(recommended);
-        status.text = selected == null ? text["modsSelectHint"] : text["modsConfigHint"];
+        parent.Add(recommended);
     }
 
-    private void AddConfigCard(LoadedMod mod)
+    private void BuildInstalledList(VisualElement parent, System.Collections.Generic.IReadOnlyList<LoadedMod> loaded)
+    {
+        var installed = new SectionCard(text["modsInstalled"]);
+        foreach (var mod in loaded)
+        {
+            var row = MakeControlRow(installed.Body, string.Empty, first: installed.Body.childCount == 0);
+            var button = MakeButton($"{mod.Name} · {mod.Version}", () =>
+            {
+                selected = mod;
+                Refresh();
+            });
+            button.style.flexGrow = 1;
+            button.style.minWidth = 160;
+            row.Add(button);
+            if (selected?.Id == mod.Id)
+                SetButtonSelected(button, true, Surface, AccentBackground);
+        }
+        if (loaded.Count == 0)
+            installed.AddContent(MakeLabel(text["modsNoneInstalled"], BodyText, Muted));
+        parent.Add(installed);
+    }
+
+    private void AddConfigCard(VisualElement parent, LoadedMod mod)
     {
         var card = new SectionCard(string.Format(CultureInfo.CurrentCulture, text["modsConfigTitle"], mod.Name));
         card.style.flexShrink = 0;
@@ -109,7 +135,7 @@ internal sealed class ModsPage : VisualElement
         if (mod.Config == null)
         {
             card.AddContent(MakeLabel(text["modsConfigUnavailable"], BodyText, Muted));
-            configList.Add(card);
+            parent.Add(card);
             return;
         }
 
@@ -129,7 +155,7 @@ internal sealed class ModsPage : VisualElement
         }
         if (entries.Length == 0)
             card.AddContent(MakeLabel(text["modsConfigEmpty"], BodyText, Muted));
-        configList.Add(card);
+        parent.Add(card);
     }
 
     private void AddEntry(VisualElement parent, ConfigEntryBase entry)

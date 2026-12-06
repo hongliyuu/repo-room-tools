@@ -292,6 +292,7 @@ internal static class ChineseText
         ["modsConfigTitle"] = "{0} 配置",
         ["modsConfigUnavailable"] = "该模组没有可读取的配置。",
         ["modsConfigEmpty"] = "该模组没有可编辑配置项。",
+        ["modsConfigFailed"] = "读取该模组配置失败，已保留当前页面。",
         ["modsReadOnly"] = "只读或暂不支持",
         ["modsOpenLink"] = "打开链接",
         ["modsSaved"] = "配置已保存。",

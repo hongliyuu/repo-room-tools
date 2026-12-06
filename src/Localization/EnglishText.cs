@@ -292,6 +292,7 @@ internal static class EnglishText
         ["modsConfigTitle"] = "{0} configuration",
         ["modsConfigUnavailable"] = "This mod has no readable configuration.",
         ["modsConfigEmpty"] = "This mod has no editable configuration entries.",
+        ["modsConfigFailed"] = "Could not read this mod's configuration. The current page was kept.",
         ["modsReadOnly"] = "Read-only or unsupported",
         ["modsOpenLink"] = "Open link",
         ["modsSaved"] = "Configuration saved.",
