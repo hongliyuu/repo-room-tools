@@ -44,8 +44,7 @@ internal sealed partial class LoadingPanel : VisualElement
 
         bool waiting = seconds.HasValue;
         bool unconfirmedGameplay = stage == LateJoining.GameplayUnconfirmedStage;
-        bool delayed = !unconfirmedGameplay && seconds >= LoadingStatus.DelayedAfterSeconds
-            && (entry == null || RoomControls.HostRoom != null || loading.HasHostProgress);
+        bool delayed = !unconfirmedGameplay && seconds >= LoadingStatus.DelayedAfterSeconds;
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
         row.Stage.tooltip = row.Stage.text;
