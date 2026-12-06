@@ -54,7 +54,7 @@ internal sealed partial class RoomPage
         host.text = room.GetPlayer(room.MasterClientId, false)?.NickName ?? text["roomUnknown"];
         region.text = RegionName(PhotonNetwork.CloudRegion);
         midRunSummary.text = MidRunText();
-        string status = $"{RoomStatusOverlay.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
+        string status = $"{MatchStatusHud.DescribeOccupancy(text, room)}  ·  {text[phaseKey]}  ·  {type}  ·  {text[joinStatus]}";
         accessStatus.text = text[joinStatus];
         var (foreground, background) = joinStatus switch
         {

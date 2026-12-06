@@ -40,7 +40,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private int buttonsPressedInWindow;
     private bool blocksMouseThisFrame;
 
-    public RoomToolsWindow(Transform parent, UiText text, LoadingPanel loading, VisualElement roomStatusOverlay,
+    public RoomToolsWindow(Transform parent, UiText text, LoadingPanel loading, VisualElement matchStatusHud,
         VisualElement worldLabels, VisualElement minimap, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, string Icon, VisualElement Page)[] pages)
     {
@@ -80,7 +80,7 @@ internal sealed class RoomToolsWindow : IDisposable
         root.style.color = Ink;
         root.style.fontSize = BodyText;
         root.Add(worldLabels);
-        root.Add(roomStatusOverlay);
+        root.Add(matchStatusHud);
         root.Add(minimap);
 
         panel = new VisualElement();

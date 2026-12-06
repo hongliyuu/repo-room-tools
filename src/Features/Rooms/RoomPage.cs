@@ -49,7 +49,7 @@ internal sealed partial class RoomPage : VisualElement
     internal PageTabs Tabs { get; }
 
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
-        RoomActivity activity, bool showRoomStatus, Action<bool> setRoomStatusDisplay, ShortcutCapture shortcutCapture,
+        RoomActivity activity, MatchStatusSettings matchStatus, ShortcutCapture shortcutCapture,
         ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)
     {
         this.text = text;
@@ -205,7 +205,6 @@ internal sealed partial class RoomPage : VisualElement
         });
 
         var display = AddJoinSection("roomInGameDisplay");
-        AddCompactSwitch(display.Body, text["roomHudToggle"], showRoomStatus, setRoomStatusDisplay);
 
         var shortcutField = shortcutCapture.CreateFixedField(text["roomRosterEnabled"], rosterShortcut, eitherAlt: true);
         var rosterRow = MakeActionRow();
@@ -225,7 +224,7 @@ internal sealed partial class RoomPage : VisualElement
         display.AddContent(rosterRow);
 
         Tabs = new PageTabs(text["room"], (text["roomOverview"], scroll), (text["midRunJoining"], midRun),
-            (text["saves"], saves));
+            (text["matchStatusTab"], new MatchStatusPage(text, matchStatus)), (text["saves"], saves));
         Add(Tabs);
 
         Refresh(null);

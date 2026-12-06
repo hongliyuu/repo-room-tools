@@ -45,7 +45,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly ConfigEntry<string> languagePreference;
     private readonly ConfigEntry<string> themePreference;
     private readonly ConfigEntry<int> interfaceScale;
-    private readonly ConfigEntry<bool> showRoomStatus;
+    private readonly MatchStatusSettings matchStatusSettings;
     private readonly List<Func<UiText, (string Caption, string Icon, VisualElement Page)>> pageFactories = new();
     private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
     private readonly List<PlayerSummary> roster = new();
@@ -57,7 +57,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private RoomPage roomPage = null!;
     private EnemiesPage enemiesPage = null!;
     private LoadingPanel loadingPanel = null!;
-    private RoomStatusOverlay roomStatusOverlay = null!;
+    private MatchStatusHud matchStatusHud = null!;
     private WorldLabels worldLabels = null!;
     private Minimap minimap = null!;
     private MenuPage? menuPage;
@@ -95,7 +95,7 @@ internal sealed class RoomToolsMenu : IDisposable
             "RoomTools interface color scheme.", new AcceptableValueList<string>(UiTheme.Keys)));
         interfaceScale = config.Bind("Interface", "ScalePercent", SettingsPage.DefaultScale, new ConfigDescription(
             "RoomTools interface scale in percent.", new AcceptableValueList<int>(SettingsPage.ScalePresets)));
-        showRoomStatus = config.Bind("Interface", "ShowRoomStatus", false, "Show room status and late join progress on screen.");
+        matchStatusSettings = new MatchStatusSettings(config);
     }
 
     internal UiText Text { get; private set; } = null!;
@@ -106,7 +106,7 @@ internal sealed class RoomToolsMenu : IDisposable
         AddPage<RoomPage>("room", "home", (text, previous) =>
     {
         var saves = new SaveSettingsPage(text, preventDeletion, restartAfterWipe);
-        roomPage = new RoomPage(text, logger, saves, lateJoining, activity, showRoomStatus.Value, SetRoomStatusDisplay,
+        roomPage = new RoomPage(text, logger, saves, lateJoining, activity, matchStatusSettings,
             shortcutCapture, rosterShortcut, rosterShortcutEnabled, Notify);
         roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
         return roomPage;
@@ -285,11 +285,11 @@ internal sealed class RoomToolsMenu : IDisposable
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
-        roomStatusOverlay = new RoomStatusOverlay(text);
+        matchStatusHud = new MatchStatusHud(text, matchStatusSettings);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         minimap = new Minimap(minimapSettings, logger);
         var pages = pageFactories.Select(build => build(text)).ToArray();
-        window = new RoomToolsWindow(parent, text, loadingPanel, roomStatusOverlay, worldLabels, minimap, layout,
+        window = new RoomToolsWindow(parent, text, loadingPanel, matchStatusHud, worldLabels, minimap, layout,
             interfaceScale.Value, pages);
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(logger, window.DiagnosticRoot);
@@ -312,7 +312,7 @@ internal sealed class RoomToolsMenu : IDisposable
     // 主窗口关闭时房间状态浮层仍需要更新。
     internal void Refresh(Room? room)
     {
-        RefreshRoomStatusOverlay();
+        RefreshMatchStatus();
         if (IsOpen)
             RefreshWindow(room);
     }
@@ -338,7 +338,7 @@ internal sealed class RoomToolsMenu : IDisposable
         string identity = RoomControls.HostRoom != null ? Text["statusHost"]
             : RoomAdmins.CanAdminRequest ? Text["statusAdmin"] : Text["statusPlayer"];
         string roomName = RoomControls.PublicRoomName(room) ?? Text["roomUnnamed"];
-        string roomState = $"{roomName} · {RoomStatusOverlay.DescribeOccupancy(Text, room)}";
+        string roomState = $"{roomName} · {MatchStatusHud.DescribeOccupancy(Text, room)}";
         string scene = Text[RoomControls.PhaseKey()];
         string sync = RoomControls.HostRoom != null ? Text["statusHostState"]
             : RoomStateSync.HasHostSettings ? Text["statusSynced"] : Text["statusWaitingSync"];
@@ -442,16 +442,10 @@ internal sealed class RoomToolsMenu : IDisposable
         minimap.Reset();
     }
 
-    private void SetRoomStatusDisplay(bool shown)
-    {
-        showRoomStatus.Value = shown;
-        RefreshRoomStatusOverlay();
-    }
-
-    private void RefreshRoomStatusOverlay()
+    private void RefreshMatchStatus()
     {
         var current = RoomControls.CurrentRoom;
-        roomStatusOverlay.Refresh(current, showRoomStatus.Value);
+        matchStatusHud.Refresh(current);
         UpdatePlayerPresence(current);
     }
 
@@ -477,14 +471,14 @@ internal sealed class RoomToolsMenu : IDisposable
             if (!knownPlayers.TryGetValue(player.ActorNumber, out var previous))
             {
                 knownPlayers[player.ActorNumber] = name;
-                roomStatusOverlay.ShowPlayerJoined(name);
+                matchStatusHud.ShowPlayerJoined(name);
             }
             else if (previous != name)
                 knownPlayers[player.ActorNumber] = name;
         }
         foreach (int actor in knownPlayers.Keys.Where(actor => !present.Contains(actor)).ToArray())
         {
-            roomStatusOverlay.ShowPlayerLeft(knownPlayers[actor]);
+            matchStatusHud.ShowPlayerLeft(knownPlayers[actor]);
             knownPlayers.Remove(actor);
         }
     }
