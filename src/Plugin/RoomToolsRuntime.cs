@@ -27,6 +27,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private OutOfBodyCamera outOfBody = null!;
     private PlayerBans playerBans = null!;
     private PlayerActions playerActions = null!;
+    private CrouchHealRules crouchHeal = null!;
     private RoomAdmins roomAdmins = null!;
     private RunCheckpoints checkpoints = null!;
     private ManualExtraction manualExtraction = null!;
@@ -34,6 +35,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private VehicleCargoRules vehicleCargoRules = null!;
     private ShopDrawRules shopDrawRules = null!;
     private LabelSettings labelSettings = null!;
+    private MinimapSettings minimapSettings = null!;
     private EnemyHealthSync enemyHealthSync = null!;
     private RoomStateSync roomStateSync = null!;
     private LateJoining? lateJoining;
@@ -68,6 +70,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     {
         var activity = new RoomActivity(logger);
         var reviveRules = new ReviveRules(config);
+        crouchHeal = new CrouchHealRules(config);
         playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
 
         var joins = ConfigureRoom(activity);
@@ -80,16 +83,16 @@ internal sealed class RoomToolsRuntime : IDisposable
         // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config, roomAdmins, joins);
         lifetime.Add(roomStateSync.Dispose);
-        menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, enemyHealthSync);
+        menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, minimapSettings, enemyHealthSync);
         lifetime.Add(menu.Dispose);
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
         menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, battery, station,
-            teamUpgrades, roomStateSync, reviveRules, activity);
+            teamUpgrades, roomStateSync, reviveRules, crouchHeal, activity);
         menu.AddEnemies(enemySpawnMultiplier, orbRules);
         menu.AddItems(itemProtection);
         menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
-        menu.AddLocal(thirdPerson, outOfBody, playerAbilities);
+        menu.AddLocal(thirdPerson, outOfBody, playerAbilities, minimapSettings);
         menu.AddMods();
         menu.AddSettings(voiceSetting, activity);
         menu.Initialize();
@@ -129,6 +132,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private ConfigEntry<int> ConfigureEnemies()
     {
         labelSettings = new LabelSettings(config);
+        minimapSettings = new MinimapSettings(config);
         enemyHealthSync = new EnemyHealthSync();
         lifetime.Add(enemyHealthSync.Dispose);
 
@@ -314,6 +318,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             nextRoomCheck = now + 0.5f;
             teamUpgrades.RefreshSession();
             teamUpgrades.RestoreRules();
+            teamUpgrades.RefreshPlayerState();
             menu.RefreshAppearance();
             roomStateSync.Refresh(now);
             playerAbilities.RefreshRoom(now);
@@ -325,6 +330,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             lateJoining?.RefreshAccess(now);
             lateJoining?.RefreshProgress(now);
             playerActions.PollAutomaticRevival();
+            crouchHeal.Tick(now);
             checkpoints.EnsureFirstCheckpoint();
             menu.Refresh(room);
         }

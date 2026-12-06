@@ -15,7 +15,7 @@ internal sealed partial class RoomStateSync : IDisposable
     private const string DoorProtocol = "hongliyuu.roomtools.lateJoinPoses.1";
     private static readonly HashSet<string> SharedSections = new(StringComparer.Ordinal)
     {
-        "LateJoining", "Revival", "Round", "Shop", "ShopDraw", "Enemies",
+        "LateJoining", "Revival", "CrouchHeal", "Round", "Shop", "ShopDraw", "Enemies",
         "Items", "ChargingStation", "Vehicles", "TeamUpgrades",
     };
     private static readonly HashSet<string> MigrationSections = new(StringComparer.Ordinal)

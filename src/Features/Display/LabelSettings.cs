@@ -89,6 +89,8 @@ internal sealed class LabelSettings
         Scan = new Mode(config, "Labels.Scan");
         ScanDuration = config.Bind("Labels.Scan", "Duration", 3,
             new ConfigDescription("How long scanned labels remain visible in seconds.", new AcceptableValueRange<int>(1, 15)));
+        ScanShareDiscovery = config.Bind("Labels.Scan", "ShareDiscovery", true,
+            "Mark a scanned valuable as discovered for the whole team so it appears on everyone's native map.");
         HeightOffset = config.Bind("Labels", "HeightOffset", 0,
             new ConfigDescription("Vertical label offset in centimetres.", new AcceptableValueRange<int>(-100, 200)));
         ScanShortcut = config.Bind("Input", "ScanLabels", new KeyboardShortcut(KeyCode.F),
@@ -98,6 +100,7 @@ internal sealed class LabelSettings
     internal Mode Always { get; }
     internal Mode Scan { get; }
     internal ConfigEntry<int> ScanDuration { get; }
+    internal ConfigEntry<bool> ScanShareDiscovery { get; }
     internal ConfigEntry<int> HeightOffset { get; }
     internal ConfigEntry<KeyboardShortcut> ScanShortcut { get; }
 }

@@ -52,6 +52,8 @@ internal sealed class LabelPage : VisualElement
         controlsCard.AddContent(filters);
         AddSwitch(filters, text["labelsHideTruckItems"], mode.HideTruckItems);
         AddSwitch(filters, text["labelsHideCartItems"], mode.HideCartItems);
+        if (scanning)
+            AddSwitch(filters, text["labelsShareDiscovery"], settings.ScanShareDiscovery);
 
         var heightRow = MakeActionRow();
         heightRow.style.marginTop = 4;

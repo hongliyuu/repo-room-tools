@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using HarmonyLib;
 using RoomTools.Features.Players;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -14,6 +16,7 @@ internal sealed partial class WorldLabels : VisualElement
     private const int LabelLimit = 36;
     private const float LabelWidth = 230;
     private const float LineHeight = 16;
+    private static readonly FieldInfo? Discovered = AccessTools.Field(typeof(ValuableObject), "discovered");
 
     private readonly struct Target
     {
@@ -59,6 +62,7 @@ internal sealed partial class WorldLabels : VisualElement
     private readonly Dictionary<Component, string> names = new();
     private readonly List<Component> staleNames = new();
     private readonly HashSet<Component> scanned = new();
+    private readonly Dictionary<ValuableObject, float> discoveredAt = new();
     private readonly List<(Target Target, Vector2 Position, float Distance, bool Always, bool Scan)> visibleTargets = new();
     private readonly List<(VisualElement Container, Label Name, Label Info)> labels = new(LabelLimit);
     private readonly List<string> details = new(5);
@@ -94,6 +98,7 @@ internal sealed partial class WorldLabels : VisualElement
         findGuestButtonAt = 0;
         guestDeliveryButton = null;
         scanned.Clear();
+        discoveredAt.Clear();
         names.Clear();
         targets.Clear();
         visibleTargets.Clear();
@@ -143,6 +148,7 @@ internal sealed partial class WorldLabels : VisualElement
                 if (target.Active && Matches(settings.Scan, target, eye, walls, Vector3.Distance(eye, target.Anchor.position)))
                     scanned.Add(target.Source);
             scanning = scanned.Count > 0;
+            ShareScanDiscoveries(now);
         }
 
         Rect hud = parent.contentRect;
@@ -189,6 +195,30 @@ internal sealed partial class WorldLabels : VisualElement
             LabelSettings.Kind.Truck => 1,
             _ => 0
         };
+    }
+
+    // 扫描命中的贵重物走原版发现流程：本地弹出贵重物提示，共享开启时由 DiscoverRPC
+    // 把已发现状态和地图黄点同步给所有客户端，包括没有安装 RoomTools 的队友。
+    private void ShareScanDiscoveries(float now)
+    {
+        foreach (var source in scanned)
+        {
+            if (source is not PhysGrabObject body || !body || body.dead
+                || !body.TryGetComponent<ValuableObject>(out var valuable) || !valuable)
+                continue;
+            if (discoveredAt.TryGetValue(valuable, out float next) && now < next)
+                continue;
+            discoveredAt[valuable] = now + 10f;
+
+            if (settings.ScanShareDiscovery.Value)
+            {
+                // Discover 内部会实例化发现提示，UI 尚未就绪时跳过本次以免空引用。
+                if (ValuableDiscover.instance && Discovered?.GetValue(valuable) is not true)
+                    valuable.Discover(ValuableDiscoverGraphic.State.Discover);
+            }
+            else if (ValuableDiscover.instance)
+                ValuableDiscover.instance.New(body, ValuableDiscoverGraphic.State.Discover);
+        }
     }
 
     private PhysGrabObject? FindDeliveryButton(float now)

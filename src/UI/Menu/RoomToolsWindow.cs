@@ -41,7 +41,7 @@ internal sealed class RoomToolsWindow : IDisposable
     private bool blocksMouseThisFrame;
 
     public RoomToolsWindow(Transform parent, UiText text, LoadingPanel loading, VisualElement roomStatusOverlay,
-        VisualElement worldLabels, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
+        VisualElement worldLabels, VisualElement minimap, (Vector2 Position, Vector2 Size, int Page)? layout, int scalePercent,
         params (string Caption, string Icon, VisualElement Page)[] pages)
     {
         this.loading = loading;
@@ -81,6 +81,7 @@ internal sealed class RoomToolsWindow : IDisposable
         root.style.fontSize = BodyText;
         root.Add(worldLabels);
         root.Add(roomStatusOverlay);
+        root.Add(minimap);
 
         panel = new VisualElement();
         panel.style.position = Position.Absolute;

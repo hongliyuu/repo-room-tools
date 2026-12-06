@@ -37,6 +37,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly LoadingStatus loadingStatus;
     private readonly LateJoining lateJoining;
     private readonly LabelSettings labelSettings;
+    private readonly MinimapSettings minimapSettings;
     private readonly EnemyHealthSync enemyHealthSync;
     private readonly ConfigEntry<KeyboardShortcut> toggleShortcut;
     private readonly ConfigEntry<KeyboardShortcut> rosterShortcut;
@@ -58,6 +59,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private LoadingPanel loadingPanel = null!;
     private RoomStatusOverlay roomStatusOverlay = null!;
     private WorldLabels worldLabels = null!;
+    private Minimap minimap = null!;
     private MenuPage? menuPage;
     private float nextRefresh;
     private bool wasCursorVisible;
@@ -70,7 +72,7 @@ internal sealed class RoomToolsMenu : IDisposable
 #endif
 
     internal RoomToolsMenu(ConfigFile config, ManualLogSource logger, Transform parent, LoadingStatus loadingStatus,
-        LateJoining lateJoining, LabelSettings labelSettings, EnemyHealthSync enemyHealthSync)
+        LateJoining lateJoining, LabelSettings labelSettings, MinimapSettings minimapSettings, EnemyHealthSync enemyHealthSync)
     {
         this.config = config;
         this.logger = logger;
@@ -78,6 +80,7 @@ internal sealed class RoomToolsMenu : IDisposable
         this.loadingStatus = loadingStatus;
         this.lateJoining = lateJoining;
         this.labelSettings = labelSettings;
+        this.minimapSettings = minimapSettings;
         this.enemyHealthSync = enemyHealthSync;
 
         toggleShortcut = config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
@@ -123,12 +126,13 @@ internal sealed class RoomToolsMenu : IDisposable
 
     internal void AddGameplay(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction,
         BatteryRules battery, ChargingStationRules station,
-        TeamUpgrades upgrades, RoomStateSync roomSync, ReviveRules reviveRules, RoomActivity activity) =>
+        TeamUpgrades upgrades, RoomStateSync roomSync, ReviveRules reviveRules, CrouchHealRules crouchHeal,
+        RoomActivity activity) =>
         AddPage<PageTabs>("gameplay", "store", (text, previous) =>
         {
             var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
             var upgradePage = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
-            var revivePage = new PlayerAbilitiesPage(text, reviveRules);
+            var revivePage = new PlayerAbilitiesPage(text, reviveRules, crouchHeal);
             var powerPage = ItemRulesPage.Power(text, battery, station);
             Watch(round, round.Refresh, round.Reset);
             Watch(upgradePage, upgradePage.Refresh);
@@ -175,18 +179,20 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["spawnVehicles"], vehicleSpawn), (text["vehicleSettings"], vehicleSettings));
     });
 
-    internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody, PlayerAbilities abilities) =>
+    internal void AddLocal(ThirdPersonCamera camera, OutOfBodyCamera outOfBody, PlayerAbilities abilities,
+        MinimapSettings minimapSettings) =>
         AddPage<PageTabs>("local", "shirt", (text, previous) =>
     {
         var localAbilities = new LocalAbilitiesPage(text, abilities, shortcutCapture, Notify);
         var appearance = new AppearancePage(text, camera, outOfBody, shortcutCapture);
         var always = new LabelPage(text, labelSettings, shortcutCapture, scanning: false);
         var scan = new LabelPage(text, labelSettings, shortcutCapture, scanning: true);
+        var minimapPage = new MinimapPage(text, minimapSettings);
         Watch(always, close: always.CloseColorPickers);
         Watch(scan, close: scan.CloseColorPickers);
         return Tabs(text, "local", previous,
             (text["localAbilities"], localAbilities), (text["appearancePage"], appearance),
-            (text["labelsAlways"], always), (text["labelsScan"], scan));
+            (text["labelsAlways"], always), (text["labelsScan"], scan), (text["minimapPage"], minimapPage));
     });
 
     internal void AddMods() => AddPage<PageTabs>("modsTitle", "cards", (text, previous) =>
@@ -281,8 +287,9 @@ internal sealed class RoomToolsMenu : IDisposable
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         roomStatusOverlay = new RoomStatusOverlay(text);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
+        minimap = new Minimap(text, minimapSettings, labelSettings);
         var pages = pageFactories.Select(build => build(text)).ToArray();
-        window = new RoomToolsWindow(parent, text, loadingPanel, roomStatusOverlay, worldLabels, layout,
+        window = new RoomToolsWindow(parent, text, loadingPanel, roomStatusOverlay, worldLabels, minimap, layout,
             interfaceScale.Value, pages);
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
         mouseDiagnostics = new MouseDiagnostics(logger, window.DiagnosticRoot);
@@ -362,7 +369,8 @@ internal sealed class RoomToolsMenu : IDisposable
             && lateJoining.Progress.Exists(entry => entry.Stage == "midRunAwaitOutro");
         bool expandRoster = (gameplay || waitingForOutro) && rosterShortcutEnabled.Value && loadingPanel.ShortcutHeld()
             && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
-        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen && !page,
+        // 加载看板独立于原版页面接管输入；只避开主窗口打开和失焦，避免点击被整列禁用。
+        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen,
             refreshRoom);
         UpdateLoadingCursor(loadingPanel.Interactive);
 
@@ -371,7 +379,11 @@ internal sealed class RoomToolsMenu : IDisposable
         return (gameplay, acceptsGameplayInput);
     }
 
-    internal void RefreshWorldLabels(bool gameplay, bool scanPressed) => worldLabels.Refresh(gameplay, scanPressed);
+    internal void RefreshWorldLabels(bool gameplay, bool scanPressed)
+    {
+        worldLabels.Refresh(gameplay, scanPressed);
+        minimap.Refresh(gameplay);
+    }
 
     // 处理主窗口的鼠标与 Esc，只有玩家名单页可见时才轮询名单。
     internal void FinishFrame()
@@ -425,6 +437,7 @@ internal sealed class RoomToolsMenu : IDisposable
         roster.Clear();
         playersPage.SetPlayers(roster);
         worldLabels.Reset();
+        minimap.Reset();
     }
 
     private void SetRoomStatusDisplay(bool shown)
