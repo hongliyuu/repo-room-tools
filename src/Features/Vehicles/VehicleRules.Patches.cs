@@ -61,7 +61,10 @@ internal sealed partial class VehicleRules
 
         private static void Postfix(ItemVehicle __instance)
         {
-            if (HostRules is { } rules && __instance.rb && rules.hoverStates.TryGetValue(__instance.rb, out var state))
+            if (HostRules is not { } rules)
+                return;
+            rules.ApplyAutoRight(__instance);
+            if (__instance.rb && rules.hoverStates.TryGetValue(__instance.rb, out var state))
                 rules.ApplyHover(__instance.rb, state);
         }
     }

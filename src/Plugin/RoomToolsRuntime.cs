@@ -343,6 +343,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         // 先确认菜单或加载看板是否接管输入，再处理飞行、载具升降等对局快捷键。
         var (gameplay, acceptsGameplayInput) = menu.UpdateInput(page, refreshRoom);
         vehicleRules.LiftInput.Read(Application.isFocused && acceptsGameplayInput);
+        vehicleRules.ApplyCameraHeight();
         playerAbilities.Refresh(acceptsGameplayInput);
         if (acceptsGameplayInput && ShortcutPressed(playerAbilities.FlightShortcut.Value))
             playerAbilities.ToggleFlight();

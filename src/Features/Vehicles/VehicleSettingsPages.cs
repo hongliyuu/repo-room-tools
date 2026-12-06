@@ -24,6 +24,11 @@ internal static class VehicleSettingsPages
         AddOption(driving.Body, text["itemVehicleUnlimitedBattery"], battery.Vehicles, () => battery.CanConfigure);
         AddOption(driving.Body, text["vehicleLift"], rules.DrivingLift, () => rules.CanConfigure);
         AddHint(driving.Body, text["vehicleLiftHint"]);
+        AddOption(driving.Body, text["itemVehicleAutoRight"], rules.AutoRight, () => rules.CanConfigure);
+        AddHint(driving.Body, text["itemVehicleAutoRightHint"]);
+        AddSliderRow(driving.Body, text["itemVehicleCameraHeight"], rules.CameraHeight.Value, -100, 200,
+            value => $"{value} cm", value => rules.CameraHeight.Value = value);
+        AddHint(driving.Body, text["itemVehicleCameraHeightHint"]);
 
         var cargo = new SectionCard(text["itemCargo"]);
         cargo.style.flexShrink = 0;
