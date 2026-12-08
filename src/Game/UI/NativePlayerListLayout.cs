@@ -16,12 +16,14 @@ internal sealed class NativePlayerListLayout
     private static readonly FieldInfo? MenuHeader = AccessTools.Field(typeof(MenuPage), "menuHeader");
     private static readonly FieldInfo? RoomName = AccessTools.Field(typeof(MenuPageLobby), "roomNameText");
     private static readonly FieldInfo? PlayerAvatarField = AccessTools.Field(typeof(MenuPlayerListed), "playerAvatar");
+    private static readonly FieldInfo? PlayerNameField = AccessTools.Field(typeof(MenuPlayerListed), "playerName");
     private readonly Dictionary<RectTransform, (Vector3 Position, Vector3 Scale)> resized = new();
     private readonly Dictionary<MenuPlayerListed, ColumnSlot> placements = new();
     private readonly Dictionary<MenuPlayerListed, Vector3> rowScales = new();
     private Component? rightPanel;
     private const float ColumnGap = 8f;
     private float lineSpacing = 32f;
+    private float rowScale = 1f;
     private readonly List<RectTransform> rows = new();
     private MenuPage? lastPage;
     private float nextUpdate;
@@ -138,17 +140,15 @@ internal sealed class NativePlayerListLayout
             return;
 
         // 行高固定，用间距把左列铺满黑色面板；房主在第一行，从左上往下。
-        int lines = Mathf.Min(10, players.Count);
+        // 两列都按最多 10 行排，行距按可用高度反算；一行的高度不够时整行等比缩小，保证最后一行不压到按钮上。
+        int rows = Mathf.Max(Mathf.Min(10, players.Count), players.Count - 10);
         float scale = Mathf.Max(0.01f, Mathf.Abs(list.lossyScale.y));
         float available = Mathf.Max(0f, upper - lower);
-        lineSpacing = lines > 1
-            ? Mathf.Clamp(available / (lines - 1) / scale, 32f, 76f)
-            : 32f;
-        if (players[0].transform is RectTransform firstRow)
-        {
-            float rowTop = firstRow.position.y + firstRow.rect.yMax * firstRow.lossyScale.y;
-            Resize(list, rowTop, 1f, upper - rowTop);
-        }
+        lineSpacing = Mathf.Clamp(available / scale / rows, 16f, 76f);
+        rowScale = Mathf.Min(1f, lineSpacing * 0.85f / ContentHeight(players[0]));
+        // 用列表矩形顶边对齐，不能读行的世界坐标：原版每帧会把行放回自己的位置，读到的值不是最终行位。
+        float listTop = list.position.y + list.rect.yMax * list.lossyScale.y;
+        Resize(list, list.position.y, 1f, upper - listTop);
         EnsureRightPanel(list, players.Count);
 
         void ReserveHeader(Component? label)
@@ -157,6 +157,12 @@ internal sealed class NativePlayerListLayout
                 upper = Mathf.Min(upper, rect.TransformPoint(0, rect.rect.yMin, 0).y - gap);
         }
     }
+
+    // 行的可见高度（行底板）；行矩形本身有 200 高，上方大半是空白，不能拿来当行高。
+    private static float ContentHeight(MenuPlayerListed player) =>
+        player.transform.Find("Panel") is RectTransform panel
+            ? panel.rect.height * panel.localScale.y
+            : 32f;
 
     private static (float Factor, float Offset) Fit(float bottom, float top, float lower, float upper, float anchor)
     {
@@ -183,6 +189,7 @@ internal sealed class NativePlayerListLayout
         placements.Clear();
         DestroyRightPanel();
         lineSpacing = 32f;
+        rowScale = 1f;
     }
 
     private void Resize(RectTransform rect, float anchor, float factor, float offset)
@@ -277,11 +284,17 @@ internal sealed class NativePlayerListLayout
         float gap = ColumnGap;
         float columnWidth = Mathf.Max(120f, (width - gap) * 0.5f);
         float nativeWidth = player.transform is RectTransform rect ? rect.rect.width : 0f;
+        // 行矩形高 200 但内容全挤在 pivot 附近，拿名字条顶边当行的视觉上沿；pivot 在底边时 local 0 是面板底。
+        float contentTop = 0f;
+        if (PlayerNameField?.GetValue(player) is Component name && name.transform is RectTransform nameRect)
+            contentTop = (nameRect.localPosition.y + nameRect.rect.yMax * nameRect.localScale.y) * rowScale;
+        float listTop = parent ? parent.rect.yMax : 0f;
         float x = slot.Column * (columnWidth + gap);
-        float y = -slot.Line * lineSpacing;
+        float y = listTop - contentTop - slot.Line * lineSpacing;
         player.transform.localPosition = new Vector3(x, y, 0f);
         var scale = player.transform.localScale;
         scale.x = nativeWidth > 1f ? columnWidth / nativeWidth : 0.5f;
+        scale.y = rowScale;
         player.transform.localScale = scale;
     }
 
