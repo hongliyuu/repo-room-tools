@@ -380,6 +380,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             (labelSettings.Always.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)
              || labelSettings.Scan.Includes(LabelSettings.Kind.Enemy, LabelSettings.Detail.Health)));
         menu.RefreshWorldLabels(gameplay, scanPressed);
+        PlayerNameReveal.Tick(now, MapOverlayState.Active);
         menu.FinishFrame();
     }
 
