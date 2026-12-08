@@ -13,6 +13,7 @@ namespace RoomTools.Features.Items;
 internal sealed class SceneObjectRow : VisualElement
 {
     private readonly UiText text;
+    private readonly bool vehicles;
     private readonly SceneItemProtection? protection;
     private readonly Button move;
     private readonly Button movePlayer;
@@ -32,8 +33,9 @@ internal sealed class SceneObjectRow : VisualElement
         Action<PhysGrabObject, Func<PhysGrabObject, string?>, string> run, bool vehicles, int actionWidth)
     {
         this.text = text;
+        this.vehicles = vehicles;
         this.protection = protection;
-        Cells = MakeColumns(text, vehicles, actionWidth, heading: false);
+        Cells = MakeColumns(text, actionWidth, heading: false);
         Cells.style.flexGrow = 1;
         Add(Cells);
         move = AddAction("sceneItemMove", () =>
@@ -139,7 +141,8 @@ internal sealed class SceneObjectRow : VisualElement
         Distance.text = origin is { } position
             ? text.Format("sceneItemDistance", Mathf.RoundToInt(Vector3.Distance(position, target.transform.position))) : "—";
         if (Value is { } value)
-            value.text = value.tooltip = SceneItems.ReadValue(target) is int dollars
+            value.text = value.tooltip = (vehicles
+                ? SceneItems.ReadStoredValue(target) : SceneItems.ReadValue(target)) is int dollars
                 ? "$" + SemiFunc.DollarGetString(dollars) : "—";
         SetAvailability(move, SceneItems.MoveToHostBlockReason(target));
         SetAvailability(movePlayer, PlayerRoster.CanMoveNear(target) || RoomAdmins.Instance?.CanRequest == true
@@ -182,11 +185,11 @@ internal sealed class SceneObjectRow : VisualElement
         button.tooltip = (blocked ?? help) is { } key ? text[key] : button.text;
     }
 
-    // 表头和数据行使用相同的读数列，车辆省去货值列。
-    internal static ObjectListColumns MakeColumns(UiText text, bool vehicles, int actionWidth, bool heading)
+    // 表头和数据行使用相同的读数列：距离、货值。
+    internal static ObjectListColumns MakeColumns(UiText text, int actionWidth, bool heading)
     {
         var distance = (65, heading ? text["sceneObjectDistance"] : string.Empty);
-        var metrics = vehicles ? new[] { distance } : new[] { distance, (76, heading ? text["sceneObjectValue"] : "") };
+        var metrics = new[] { distance, (76, heading ? text["sceneObjectValue"] : "") };
         return new ObjectListColumns(actionWidth, heading, heading ? text["sceneObjectName"] : "",
             heading ? text["sceneObjectActions"] : "", metrics);
     }

@@ -45,7 +45,11 @@ internal static partial class SceneItems
         if (obj.TryGetComponent<ItemVehicle>(out var vehicle))
             return vehicle.valuableBox ? Mathf.RoundToInt(vehicle.valuableBox.CurrentValue) : null;
         if (obj.TryGetComponent<PhysGrabCart>(out var cart))
-            return ObjectsIn(cart).Sum(item => ReadValue(item) ?? 0);
+        {
+            // 空车内没有可换算的贵重物，返回 null 让界面留空，不显示 $0。
+            var values = ObjectsIn(cart).Select(ReadValue).Where(value => value.HasValue).ToList();
+            return values.Count == 0 ? null : values.Sum(value => value!.Value);
+        }
         return null;
     }
 

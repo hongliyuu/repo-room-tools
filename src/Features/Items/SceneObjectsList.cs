@@ -106,7 +106,7 @@ internal sealed class SceneObjectsList : VisualElement
         count.style.marginBottom = 6;
         card.AddContent(count);
 
-        var header = SceneObjectRow.MakeColumns(text, showVehicles, ActionWidth, heading: true);
+        var header = SceneObjectRow.MakeColumns(text, ActionWidth, heading: true);
         card.AddContent(header);
         list = new ListView
         {
@@ -123,7 +123,8 @@ internal sealed class SceneObjectsList : VisualElement
         StyleListView(list);
         card.AddContent(list);
 
-        header.FitToList(list, ActionWidth + (showVehicles ? 180 : 260), stacked =>
+        // 载具与物品现在共用同一组读数列，宽度预算一致。
+        header.FitToList(list, ActionWidth + 260, stacked =>
         {
             compact = stacked;
             foreach (var row in visibleRows)
