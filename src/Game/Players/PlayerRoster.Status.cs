@@ -221,11 +221,21 @@ internal static partial class PlayerRoster
 
     internal static (int Current, int Max)? TryReadHealth(PlayerAvatar? avatar)
     {
-        if (!avatar || !avatar.playerHealth || HealthSet?.GetValue(avatar.playerHealth) is not true
-            || Health?.GetValue(avatar.playerHealth) is not int current
-            || MaxHealth?.GetValue(avatar.playerHealth) is not int maximum || maximum <= 0)
+        if (!avatar)
             return null;
-        return (current, maximum);
+        if (avatar.playerHealth && HealthSet?.GetValue(avatar.playerHealth) is true
+            && Health?.GetValue(avatar.playerHealth) is int current
+            && MaxHealth?.GetValue(avatar.playerHealth) is int maximum && maximum > 0)
+            return (current, maximum);
+        // 商店不生成关卡，血量初始化协程不会完成，改读存档血量。
+        if (!SemiFunc.RunIsShop() || !StatsManager.instance)
+            return null;
+        string steamId = SemiFunc.PlayerGetSteamID(avatar);
+        int saved = StatsManager.instance.GetPlayerHealth(steamId);
+        if (saved <= 0)
+            return null;
+        int limit = 100 + StatsManager.instance.GetPlayerMaxHealth(steamId);
+        return (Mathf.Clamp(saved, 0, limit), limit);
     }
 
     internal static PlayerLife GetLife(PlayerAvatar? avatar)
