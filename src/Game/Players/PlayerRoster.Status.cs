@@ -179,8 +179,9 @@ internal static partial class PlayerRoster
         return (distance, ReadPing(avatar));
     }
 
+    // 商店和中途加入时 avatar 可能尚未完成出生定位，距离只按存活判断，不依赖 spawned。
     private static bool HasDistancePosition(PlayerAvatar? avatar) =>
-        avatar && Spawned?.GetValue(avatar) is true && GetLife(avatar) == PlayerLife.Alive;
+        avatar && GetLife(avatar) == PlayerLife.Alive;
 
     private static int? ReadPing(PlayerAvatar? avatar) =>
         avatar && PlayerPing?.GetValue(avatar) is int ms && ms > 0 ? ms : null;
