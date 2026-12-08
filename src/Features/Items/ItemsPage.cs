@@ -25,7 +25,10 @@ internal sealed class ItemsPage : VisualElement
         var category = config.Bind("SceneItemFilters", "Category", 0,
             new ConfigDescription("Category shown in the scene item list.",
                 new AcceptableValueRange<int>(0, SceneObjectsList.MaximumCategoryIndex)));
-        SceneList = new SceneObjectsList(text, logger, notify, protection, category);
+        var kind = config.Bind("SceneItemFilters", "Kind", 0,
+            new ConfigDescription("Scene item tab: 0 equipment, 1 valuables.",
+                new AcceptableValueRange<int>(0, 1)));
+        SceneList = new SceneObjectsList(text, logger, notify, protection, category, kind);
         Protection = ItemRulesPage.Protection(text, protection);
         Spawn = new SpawnPage(text, previous?.Spawn.Kind ?? SpawnCatalog.Kind.Equipment, logger, notify);
         Tabs = new PageTabs(text["items"],

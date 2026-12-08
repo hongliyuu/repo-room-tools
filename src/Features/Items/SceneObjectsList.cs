@@ -18,29 +18,21 @@ namespace RoomTools.Features.Items;
 
 internal sealed class SceneObjectsList : VisualElement
 {
-    private static readonly (string? Key, string Caption)[] Categories =
+    // 装备与贵重物分成两个页签，下拉只列当前页签下的细分。
+    private static readonly string[] EquipmentKinds =
     {
-        (null, "spawnAll"),
-        ("sceneItemsEquipment", "sceneItemsEquipment"),
-        ("sceneItemsValuables", "sceneItemsValuables"),
-        ("sceneItemsOrbs", "sceneItemsOrbs"),
-        ("sceneItemsCosmetics", "sceneItemsCosmetics"),
-        ("spawnGuns", "spawnGuns"),
-        ("spawnMelee", "spawnMelee"),
-        ("spawnLaunchers", "spawnLaunchers"),
-        ("spawnGrenades", "spawnGrenades"),
-        ("spawnMines", "spawnMines"),
-        ("spawnMedical", "spawnMedical"),
-        ("itemBatteryTools", "itemBatteryTools"),
-        ("spawnUpgrades", "spawnUpgrades"),
-        ("itemBatteryDrones", "itemBatteryDrones"),
-        ("spawnPower", "spawnPower")
+        "spawnGuns", "spawnMelee", "spawnLaunchers", "spawnGrenades", "spawnMines",
+        "spawnMedical", "itemBatteryTools", "spawnUpgrades", "itemBatteryDrones", "spawnPower"
     };
+
+    private static readonly string[] ValuableKinds = { "sceneItemsValuables", "sceneItemsOrbs", "sceneItemsCosmetics" };
 
     private readonly UiText text;
     private readonly ManualLogSource logger;
     private readonly Action<string, bool> notify;
     private readonly bool showVehicles;
+    private readonly ConfigEntry<int>? categorySetting;
+    private readonly ConfigEntry<int>? kindSetting;
     private readonly TextField search;
     private readonly DropdownField? category;
     private readonly Label count;
@@ -50,28 +42,33 @@ internal sealed class SceneObjectsList : VisualElement
     private readonly List<(SceneItems.Entry Item, string Name)> filtered = new();
     private readonly HashSet<SceneObjectRow> visibleRows = new();
     private bool compact;
+    private bool valuables;
+    private int kindTotal;
+    private string[] subCategories = EquipmentKinds;
     private Vector3? origin;
     private int ActionWidth => (showVehicles ? 3 : 4) * ObjectListColumns.ActionSlotWidth;
-    internal static int MaximumCategoryIndex => Categories.Length - 1;
+    internal static int MaximumCategoryIndex => Math.Max(EquipmentKinds.Length, ValuableKinds.Length);
 
     internal SceneObjectsList(UiText text, ManualLogSource logger, Action<string, bool> notify,
-        SceneItemProtection protection, ConfigEntry<int> categorySetting)
-        : this(text, logger, notify, vehicles: false, protection, categorySetting)
+        SceneItemProtection protection, ConfigEntry<int> categorySetting, ConfigEntry<int> kindSetting)
+        : this(text, logger, notify, vehicles: false, protection, categorySetting, kindSetting)
     {
     }
 
     internal SceneObjectsList(UiText text, ManualLogSource logger, Action<string, bool> notify)
-        : this(text, logger, notify, vehicles: true, protection: null, categorySetting: null)
+        : this(text, logger, notify, vehicles: true, protection: null, categorySetting: null, kindSetting: null)
     {
     }
 
     private SceneObjectsList(UiText text, ManualLogSource logger, Action<string, bool> notify, bool vehicles,
-        SceneItemProtection? protection, ConfigEntry<int>? categorySetting)
+        SceneItemProtection? protection, ConfigEntry<int>? categorySetting, ConfigEntry<int>? kindSetting)
     {
         this.text = text;
         this.logger = logger;
         this.notify = notify;
-        showVehicles = vehicles;
+        this.showVehicles = vehicles;
+        this.categorySetting = categorySetting;
+        this.kindSetting = kindSetting;
         style.flexGrow = 1;
         style.minHeight = 0;
 
@@ -92,8 +89,15 @@ internal sealed class SceneObjectsList : VisualElement
         }
         else
         {
+            valuables = kindSetting!.Value == 1;
+            subCategories = valuables ? ValuableKinds : EquipmentKinds;
             (search, category) = AddSearchAndCategory(toolbar, text["sceneItemSearch"], text["spawnCategory"],
-                Categories.Select(entry => text[entry.Caption]).ToList(), categorySetting.Value);
+                Choices(), Math.Clamp(categorySetting.Value, 0, subCategories.Length));
+            var kinds = new TabStrip(valuables ? 1 : 0, index => SwitchKind(index == 1),
+                text["sceneItemsEquipment"], text["sceneItemsValuables"]);
+            kinds.style.marginRight = 8;
+            kinds.style.marginBottom = 4;
+            toolbar.Insert(0, kinds);
             category.RegisterValueChangedCallback(_ =>
             {
                 categorySetting.Value = Math.Max(0, category.index);
@@ -177,10 +181,34 @@ internal sealed class SceneObjectsList : VisualElement
         list.Q<ScrollView>().scrollOffset = Vector2.zero;
     }
 
+    // 页签切换后下拉重建为对应子类，避免「装备」页签里出现贵重物分类。
+    private void SwitchKind(bool value)
+    {
+        if (valuables == value)
+            return;
+        valuables = value;
+        subCategories = value ? ValuableKinds : EquipmentKinds;
+        if (kindSetting != null)
+            kindSetting.Value = value ? 1 : 0;
+        if (category != null)
+        {
+            category.choices = Choices();
+            category.SetValueWithoutNotify(category.choices[0]);
+        }
+        if (categorySetting != null)
+            categorySetting.Value = 0;
+        ApplyFilter();
+    }
+
+    private List<string> Choices() => new[] { text["spawnAll"] }
+        .Concat(subCategories.Select(key => text[key])).ToList();
+
+    private bool InKind(SceneItems.Entry item) => valuables
+        ? item.Category is SceneItems.Kind.Valuable or SceneItems.Kind.Orb or SceneItems.Kind.CosmeticBox
+        : item.Category == SceneItems.Kind.Equipment;
+
     private static bool MatchesCategory(SceneItems.Entry item, string key)
     {
-        if (key == "sceneItemsEquipment")
-            return item.Category == SceneItems.Kind.Equipment;
         if (key == "sceneItemsValuables")
             return item.Category == SceneItems.Kind.Valuable;
         if (key == "sceneItemsOrbs")
@@ -208,11 +236,16 @@ internal sealed class SceneObjectsList : VisualElement
     private void Filter()
     {
         string query = search.value?.Trim() ?? string.Empty;
-        string? filter = category is { index: > 0 } ? Categories[category.index].Key : null;
+        string? filter = category is { index: > 0 } && category.index <= subCategories.Length
+            ? subCategories[category.index - 1] : null;
         var matches = new List<(SceneItems.Entry Item, string Name)>(objects.Count);
+        kindTotal = 0;
         foreach (var item in objects)
         {
-            if (!item.Object || (filter != null && !MatchesCategory(item, filter)))
+            if (!item.Object || !InKind(item))
+                continue;
+            kindTotal++;
+            if (filter != null && !MatchesCategory(item, filter))
                 continue;
             string name = text.SceneItemName(item);
             if (query.Length == 0 || name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
@@ -241,7 +274,8 @@ internal sealed class SceneObjectsList : VisualElement
 
     private void UpdateCount() => count.text = !SceneItems.CanRead ? text["sceneItemsOutside"]
         : filtered.Count == 0 ? text[showVehicles ? "sceneVehiclesEmpty" : "sceneItemsEmpty"]
-        : text.Format(showVehicles ? "sceneVehiclesCount" : "sceneItemsCount", filtered.Count, objects.Count);
+        : text.Format(showVehicles ? "sceneVehiclesCount" : "sceneItemsCount", filtered.Count,
+            showVehicles ? objects.Count : kindTotal);
 
     // 重新绑定时先更新目标。按钮回调始终从行读取当前物品。
     private void BindRow(VisualElement element, int index)
