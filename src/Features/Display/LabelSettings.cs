@@ -68,7 +68,8 @@ internal sealed class LabelSettings
                     (Detail.Value, false)),
                 new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D", distance,
                     (Detail.Health, true)),
-                new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6", distance, battery),
+                new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6", distance, battery,
+                    (Detail.Value, true)),
                 new Category(config, section, "Extraction", "extractionPoints", "#D5AEFF", distance, status),
                 new Category(config, section, "Truck", "roomTruck", "#F5EDC3", distance)
             };

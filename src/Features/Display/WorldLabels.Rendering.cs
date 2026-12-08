@@ -89,9 +89,13 @@ internal sealed partial class WorldLabels
             else if (target.Health is { } enemyHealth && enemyHealthSync.Read(enemyHealth) is { } enemyHp)
                 details.Add(text.Format("labelsHealthValue", enemyHp.Current, enemyHp.Max));
         }
-        if (Shows(LabelSettings.Detail.Value) && target.Source is PhysGrabObject obj
-            && SceneItems.ReadValue(obj) is { } value)
-            details.Add("$" + SemiFunc.DollarGetString(value));
+        if (Shows(LabelSettings.Detail.Value))
+        {
+            if (target.StoredValue is { } stored)
+                details.Add("$" + SemiFunc.DollarGetString(stored));
+            else if (target.Source is PhysGrabObject obj && SceneItems.ReadValue(obj) is { } value)
+                details.Add("$" + SemiFunc.DollarGetString(value));
+        }
         if (Shows(LabelSettings.Detail.Battery) && target.Source is PhysGrabObject item
             && item.TryGetComponent<ItemBattery>(out var battery))
             details.Add(text.Format("labelsBatteryValue", Mathf.RoundToInt(battery.batteryLife)));

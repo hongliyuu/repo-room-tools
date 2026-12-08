@@ -39,6 +39,16 @@ internal static partial class SceneItems
     internal static Transform? GetCartVolume(PhysGrabCart cart) =>
         CartVolume?.GetValue(cart) is Transform volume && volume ? volume : null;
 
+    // 载具显示车里存了多少钱：货舱车读货舱价值，推车累加车内贵重物当前价值。
+    internal static int? ReadStoredValue(PhysGrabObject obj)
+    {
+        if (obj.TryGetComponent<ItemVehicle>(out var vehicle))
+            return vehicle.valuableBox ? Mathf.RoundToInt(vehicle.valuableBox.CurrentValue) : null;
+        if (obj.TryGetComponent<PhysGrabCart>(out var cart))
+            return ObjectsIn(cart).Sum(item => ReadValue(item) ?? 0);
+        return null;
+    }
+
     internal static bool IsInPhysicalCart(PhysGrabObject obj) =>
         Object.FindObjectsByType<PhysGrabCart>(FindObjectsSortMode.None).Any(cart => ObjectsIn(cart).Contains(obj));
 

@@ -22,7 +22,7 @@ internal sealed partial class WorldLabels : VisualElement
     {
         internal Target(Component source, Transform anchor, float height, LabelSettings.Kind kind, string name,
             string? status = null, EnemyHealth? enemyHealth = null, bool inTruck = false, bool inCart = false,
-            PlayerLife life = PlayerLife.Unknown)
+            PlayerLife life = PlayerLife.Unknown, int? storedValue = null)
         {
             Source = source;
             Anchor = anchor;
@@ -34,6 +34,7 @@ internal sealed partial class WorldLabels : VisualElement
             InTruck = inTruck;
             InCart = inCart;
             Life = life;
+            StoredValue = storedValue;
         }
 
         internal readonly Component Source;
@@ -46,6 +47,7 @@ internal sealed partial class WorldLabels : VisualElement
         internal readonly bool InTruck;
         internal readonly bool InCart;
         internal readonly PlayerLife Life;
+        internal readonly int? StoredValue;
         internal bool Active => Source && Anchor && Anchor.gameObject.activeInHierarchy
             && Source is not PhysGrabObject { dead: true };
     }
@@ -337,7 +339,9 @@ internal sealed partial class WorldLabels : VisualElement
                     ? Mathf.Max(0.25f, bounds.max.y - obj.transform.position.y + 0.16f) : 0.35f;
                 bool inTruck = hideTruckItems && SceneItems.IsInTruck(obj);
                 bool inCart = kind != LabelSettings.Kind.Vehicle && cartContents?.Contains(obj) == true;
-                targets.Add(new Target(obj, obj.transform, height, kind, name, inTruck: inTruck, inCart: inCart));
+                int? stored = kind == LabelSettings.Kind.Vehicle ? SceneItems.ReadStoredValue(obj) : null;
+                targets.Add(new Target(obj, obj.transform, height, kind, name, inTruck: inTruck, inCart: inCart,
+                    storedValue: stored));
             }
         }
 
