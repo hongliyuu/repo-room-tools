@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Photon.Realtime;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -7,13 +8,15 @@ using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Rooms;
 
-// 底部锚定的对局状态：提示在上，房间信息在下；提示出现时整块向上长，底部行不移动。
+// 底部锚定的对局状态：提示在上，房间信息和玩家列表在下；提示出现时整块向上长，底部行不移动。
 internal sealed class MatchStatusHud : VisualElement
 {
     private readonly UiText text;
     private readonly MatchStatusSettings settings;
     private readonly Label notice;
     private readonly Label room;
+    private readonly Label players;
+    private readonly List<PlayerSummary> roster = new();
     private string? noticeText;
     private float noticeStarted;
 
@@ -39,6 +42,12 @@ internal sealed class MatchStatusHud : VisualElement
         room.style.textShadow = Shadow;
         room.style.whiteSpace = WhiteSpace.Normal;
         Add(room);
+
+        players = MakeLabel(string.Empty, 14, Color.white);
+        players.style.textShadow = Shadow;
+        players.style.whiteSpace = WhiteSpace.Normal;
+        players.style.marginTop = 4;
+        Add(players);
 
         style.left = 16;
     }
@@ -67,7 +76,37 @@ internal sealed class MatchStatusHud : VisualElement
             room.text = DescribeRoomName(current!, status);
         }
 
-        style.display = enabled && (hasNotice || hasRoom) ? DisplayStyle.Flex : DisplayStyle.None;
+        string? playerList = enabled && settings.Players.Value ? DescribePlayers() : null;
+        bool hasPlayers = playerList != null;
+        players.style.display = hasPlayers ? DisplayStyle.Flex : DisplayStyle.None;
+        if (hasPlayers)
+            players.text = playerList!;
+
+        style.display = enabled && (hasNotice || hasRoom || hasPlayers) ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    // 每行一个玩家：名字后跟当前血量（100HP），倒地/死亡显示状态。
+    private string? DescribePlayers()
+    {
+        roster.Clear();
+        PlayerRoster.ReadInto(roster);
+        if (roster.Count == 0)
+            return null;
+
+        bool showHealth = settings.PlayerHealth.Value;
+        var lines = new List<string>(roster.Count);
+        foreach (var player in roster)
+        {
+            if (player.Life == PlayerLife.Dead)
+                lines.Add(text.Format("matchStatusPlayerDead", player.Name));
+            else if (player.Life == PlayerLife.Dying)
+                lines.Add(text.Format("matchStatusPlayerDown", player.Name));
+            else if (showHealth && player.Health is { } hp)
+                lines.Add(text.Format("matchStatusPlayerHealth", player.Name, hp.Current));
+            else
+                lines.Add(player.Name);
+        }
+        return string.Join("\n", lines);
     }
 
     private void ShowNotice(string message)
