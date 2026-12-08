@@ -24,6 +24,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private readonly LoadingStatus loadingStatus = new();
     private RoomToolsMenu? menu;
     private ConfigEntry<bool> loadingPerformanceLog = null!;
+    private ConfigEntry<bool> loadingPanelLog = null!;
     private PlayerAbilities playerAbilities = null!;
     private ThirdPersonCamera thirdPerson = null!;
     private OutOfBodyCamera outOfBody = null!;
@@ -73,6 +74,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     {
         var activity = new RoomActivity(logger);
         loadingPerformanceLog = config.Bind("Diagnostics", "LoadingPerformance", false, "Log loading performance events on the host.");
+        loadingPanelLog = config.Bind("Diagnostics", "LoadingPanel", false, "Log loading panel visibility changes and blockers.");
         var reviveRules = new ReviveRules(config);
         crouchHeal = new CrouchHealRules(config);
         playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
@@ -98,7 +100,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
         menu.AddLocal(thirdPerson, outOfBody, playerAbilities, minimapSettings);
         menu.AddMods();
-        menu.AddSettings(voiceSetting, activity, loadingPerformanceLog);
+        menu.AddSettings(voiceSetting, activity, loadingPerformanceLog, loadingPanelLog);
         menu.Initialize();
 
         InstallMenuPatches();
@@ -345,6 +347,7 @@ internal sealed class RoomToolsRuntime : IDisposable
 
         var page = NativeMenu.GetCurrentPage();
         NativePlayerListLayout.Instance?.Refresh(page);
+        loadingStatus.LogPanelState(loadingPanelLog.Value ? writeDiagnostic : null);
         // 先确认菜单或加载看板是否接管输入，再处理飞行、载具升降等对局快捷键。
         var (gameplay, acceptsGameplayInput) = menu.UpdateInput(page, refreshRoom);
         vehicleRules.LiftInput.Read(Application.isFocused && acceptsGameplayInput);

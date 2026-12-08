@@ -21,7 +21,7 @@ internal sealed class ActivityPage : VisualElement
     private readonly ScrollView rows;
     private int revision = -1;
 
-    internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog)
+    internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog, ConfigEntry<bool> loadingPanelLog)
     {
         this.text = text;
         this.activity = activity;
@@ -31,8 +31,13 @@ internal sealed class ActivityPage : VisualElement
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         Add(card);
-        AddCompactSwitch(card.Body, text["loadPerformanceLog"], loadingPerformanceLog.Value,
+        var diagnostics = MakeActionRow();
+        diagnostics.style.marginBottom = 8;
+        card.AddContent(diagnostics);
+        AddCompactSwitch(diagnostics, text["loadPerformanceLog"], loadingPerformanceLog.Value,
             enabled => loadingPerformanceLog.Value = enabled).tooltip = text["loadPerformanceLogHint"];
+        AddCompactSwitch(diagnostics, text["loadPanelLog"], loadingPanelLog.Value,
+            enabled => loadingPanelLog.Value = enabled).tooltip = text["loadPanelLogHint"];
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];

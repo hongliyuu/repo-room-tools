@@ -56,8 +56,7 @@ internal sealed partial class LoadingStatus
     internal int ReadyCount { get; private set; }
     internal bool HasHostProgress { get; private set; }
     // 加载期间即使全员就绪也继续显示最后一次状态，等 LevelGenerator 真正离开加载阶段再收起。
-    internal bool CanShow => Roster.Count > 0 && generator && ReferenceEquals(observedRoom, RoomControls.CurrentRoom)
-        && (!generator.Generated || generator == ActiveGenerator());
+    internal bool CanShow => Roster.Count > 0 && ReadPanelBlockers(RoomControls.CurrentRoom) == PanelBlocker.None;
 
     internal static LevelGenerator? ActiveGenerator()
     {

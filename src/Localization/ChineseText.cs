@@ -597,6 +597,8 @@ internal static class ChineseText
         ["loadBottleneckHint"] = "当前阶段停留时间较长，可能影响整体加载。",
         ["loadPerformanceLog"] = "加载性能日志",
         ["loadPerformanceLogHint"] = "作为房主时，把阶段变化、超时和疑似瓶颈记录到 BepInEx 日志。",
+        ["loadPanelLog"] = "加载面板日志",
+        ["loadPanelLogHint"] = "在面板显示条件变化时，把状态和失败原因记录到 BepInEx 日志。",
         ["loadReady"] = "确认生成",
         ["loadLocalReady"] = "本机出生",
         ["loadEnemies"] = "确认敌人",

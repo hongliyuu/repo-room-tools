@@ -597,6 +597,8 @@ internal static class EnglishText
         ["loadBottleneckHint"] = "This player has spent longer in this stage and may be slowing down loading.",
         ["loadPerformanceLog"] = "Loading performance log",
         ["loadPerformanceLogHint"] = "As host, write stage changes, delays and suspected bottlenecks to the BepInEx log.",
+        ["loadPanelLog"] = "Loading panel log",
+        ["loadPanelLogHint"] = "Write visibility changes and blockers to the BepInEx log.",
         ["loadReady"] = "Spawned",
         ["loadLocalReady"] = "Local spawn",
         ["loadEnemies"] = "Enemies",
