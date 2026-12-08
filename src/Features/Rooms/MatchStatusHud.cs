@@ -11,11 +11,14 @@ namespace RoomTools.Features.Rooms;
 // 底部锚定的对局状态：提示在上，房间信息和玩家列表在下；提示出现时整块向上长，底部行不移动。
 internal sealed class MatchStatusHud : VisualElement
 {
+    // 倒地与死亡共用的提示色，叠在场景上比菜单里的深红更亮。
+    private static readonly Color DownColor = new Color32(255, 92, 92, 255);
     private readonly UiText text;
     private readonly MatchStatusSettings settings;
     private readonly Label notice;
     private readonly Label room;
-    private readonly Label players;
+    private readonly VisualElement playerList;
+    private readonly List<Label> rows = new();
     private readonly List<PlayerSummary> roster = new();
     private string? noticeText;
     private float noticeStarted;
@@ -43,11 +46,11 @@ internal sealed class MatchStatusHud : VisualElement
         room.style.whiteSpace = WhiteSpace.Normal;
         Add(room);
 
-        players = MakeLabel(string.Empty, 14, Color.white);
-        players.style.textShadow = Shadow;
-        players.style.whiteSpace = WhiteSpace.Normal;
-        players.style.marginTop = 4;
-        Add(players);
+        playerList = new VisualElement { pickingMode = PickingMode.Ignore };
+        playerList.style.flexDirection = FlexDirection.Column;
+        playerList.style.marginTop = 4;
+        playerList.style.display = DisplayStyle.None;
+        Add(playerList);
 
         style.left = 16;
     }
@@ -76,47 +79,64 @@ internal sealed class MatchStatusHud : VisualElement
             room.text = DescribeRoomName(current!, status);
         }
 
-        string? playerList = enabled && settings.Players.Value ? DescribePlayers() : null;
-        bool hasPlayers = playerList != null;
-        players.style.display = hasPlayers ? DisplayStyle.Flex : DisplayStyle.None;
-        if (hasPlayers)
-            players.text = playerList!;
+        bool hasPlayers = enabled && settings.Players.Value && ShowPlayers();
+        playerList.style.display = hasPlayers ? DisplayStyle.Flex : DisplayStyle.None;
 
         style.display = enabled && (hasNotice || hasRoom || hasPlayers) ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
-    // 每行一个玩家：名字后跟当前血量（100HP）和距本机距离，倒地/死亡显示状态。
-    private string? DescribePlayers()
+    // 每行一个玩家：名字后跟当前血量（100HP）和距本机距离，倒地/死亡显示状态并整行变色。
+    private bool ShowPlayers()
     {
         roster.Clear();
         PlayerRoster.ReadInto(roster);
-        if (roster.Count == 0)
-            return null;
-
+        SetRowCount(roster.Count);
         bool showHealth = settings.PlayerHealth.Value;
         bool showDistance = settings.PlayerDistance.Value;
-        var lines = new List<string>(roster.Count);
-        foreach (var player in roster)
+        for (int i = 0; i < roster.Count; i++)
         {
-            if (player.Life == PlayerLife.Dead)
-            {
-                lines.Add(text.Format("matchStatusPlayerDead", player.Name));
-                continue;
-            }
-            if (player.Life == PlayerLife.Dying)
-            {
-                lines.Add(text.Format("matchStatusPlayerDown", player.Name));
-                continue;
-            }
-
-            string line = showHealth && player.Health is { } hp
-                ? text.Format("matchStatusPlayerHealth", player.Name, hp.Current)
-                : player.Name;
-            if (showDistance && player.Distance is float meters)
-                line += "  " + text.Format("matchStatusPlayerDistance", Mathf.RoundToInt(meters));
-            lines.Add(line);
+            var player = roster[i];
+            bool down = player.Life == PlayerLife.Dead || player.Life == PlayerLife.Dying;
+            rows[i].text = DescribePlayer(player, showHealth, showDistance);
+            if (down)
+                rows[i].style.color = DownColor;
+            else
+                rows[i].style.color = Color.white;
         }
-        return string.Join("\n", lines);
+        return roster.Count > 0;
+    }
+
+    private string DescribePlayer(PlayerSummary player, bool showHealth, bool showDistance)
+    {
+        if (player.Life == PlayerLife.Dead)
+            return text.Format("matchStatusPlayerDead", player.Name);
+        if (player.Life == PlayerLife.Dying)
+            return text.Format("matchStatusPlayerDown", player.Name);
+
+        string line = showHealth && player.Health is { } hp
+            ? text.Format("matchStatusPlayerHealth", player.Name, hp.Current)
+            : player.Name;
+        if (showDistance && player.Distance is float meters)
+            line += "  " + text.Format("matchStatusPlayerDistance", Mathf.RoundToInt(meters));
+        return line;
+    }
+
+    // 行元素按人数复用，避免每次刷新重建。
+    private void SetRowCount(int count)
+    {
+        while (rows.Count < count)
+        {
+            var row = MakeLabel(string.Empty, 14, Color.white);
+            row.style.textShadow = Shadow;
+            row.style.whiteSpace = WhiteSpace.Normal;
+            rows.Add(row);
+            playerList.Add(row);
+        }
+        for (int i = rows.Count - 1; i >= count; i--)
+        {
+            playerList.Remove(rows[i]);
+            rows.RemoveAt(i);
+        }
     }
 
     private void ShowNotice(string message)
