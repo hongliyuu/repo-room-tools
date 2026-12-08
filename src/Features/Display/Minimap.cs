@@ -1,5 +1,4 @@
 using System.Reflection;
-using BepInEx.Logging;
 using HarmonyLib;
 using RoomTools.Game;
 using UnityEngine;
@@ -8,23 +7,23 @@ using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Display;
 
-// 和 Dig Minimap 相同：强制原版地图保持激活，直接显示地图相机的 activeTexture。
-// 不移动、不替换、不启用或禁用原版相机，因此不会影响按 TAB 的手持地图。
+// 常显小地图：复制原版地图相机渲染到自建纹理，原相机与它那张 200 像素纹理一个像素不动。
 internal sealed class Minimap : VisualElement
 {
     private const string MapCameraName = "Dirt Finder Map Camera";
+    // 45 米见方的地图铺满 1024 像素约 4.4 厘米一像素，比原版 200 像素清晰五倍，也覆盖得住最大 600 像素的界面尺寸。
+    private const int HudTextureSize = 1024;
     private static readonly FieldInfo? ToolActive = AccessTools.Field(typeof(MapToolController), "Active");
     private readonly MinimapSettings settings;
-    private readonly ManualLogSource logger;
     private Camera? mapCamera;
+    private Camera? renderCamera;
+    private RenderTexture? hudTexture;
     private float nextCameraSearch;
     private bool forcedActive;
-    private string? lastState;
 
-    internal Minimap(MinimapSettings settings, ManualLogSource logger)
+    internal Minimap(MinimapSettings settings)
     {
         this.settings = settings;
-        this.logger = logger;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
         style.overflow = Overflow.Hidden;
@@ -35,8 +34,9 @@ internal sealed class Minimap : VisualElement
 
     internal void Reset()
     {
-        lastState = null;
         Disable(restoreMap: true);
+        // 换关后原相机会随场景销毁，自建相机与纹理也一并释放，下次启用时重建。
+        ReleaseRenderCamera();
     }
 
     internal void Refresh(bool gameplay)
@@ -45,61 +45,109 @@ internal sealed class Minimap : VisualElement
             || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main
             || !LevelGenerator.Instance)
         {
-            LogState($"off enabled={settings.Enabled.Value} gameplay={gameplay} level={SemiFunc.RunIsLevel()}");
             Disable(restoreMap: true);
             return;
         }
 
         // 玩家自己打开原版地图时让位，画面由原版相机和屏幕负责。
-        bool toolActive = MapToolController.instance
-            && ToolActive?.GetValue(MapToolController.instance) is true;
-        if (toolActive)
+        if (MapToolController.instance && ToolActive?.GetValue(MapToolController.instance) is true)
         {
-            LogState("native-tab");
             Disable(restoreMap: false);
             return;
         }
 
         if (!Map.Instance)
         {
-            LogState("no-map");
             Disable(restoreMap: true);
             return;
         }
-        // 原版相机只有在地图激活时才渲染；和 Dig Minimap 一样只保持 Active。
+
+        // 地图只有处于激活状态才渲染，模型的分层归位也只在激活时执行，所以面板显示期间要一直保持激活。
         if (!Map.Instance.Active)
         {
             Map.Instance.ActiveSet(true);
             forcedActive = true;
         }
-        if (SemiFunc.PlayerAvatarLocal() is { } avatar)
-            Map.Instance.PlayerLayer = Map.Instance.GetLayerParent(avatar.transform.position.y + 0.01f).layer;
 
         EnsureCamera();
-        var texture = DisplayTexture() ?? (mapCamera ? mapCamera.activeTexture : null);
-        LogState($"map camera={mapCamera?.name ?? "none"} active={Map.Instance.Active} "
-            + $"texture={(texture ? $"{texture.name} {texture.width}x{texture.height}" : "none")} "
-            + $"display={style.display}");
-        if (!mapCamera || !texture)
+        if (!EnsureRenderCamera())
         {
-            // 保持地图激活并继续等相机出画面，不要在这里收回 Active，否则相机会停。
-            style.display = DisplayStyle.None;
-            style.backgroundImage = StyleKeyword.None;
-            MapOverlayState.Active = forcedActive;
+            // 相机还没就绪时保持地图激活继续等，这里收回 Active 会让画面停住。
+            HideHud();
             return;
         }
 
+        SyncRenderCamera();
         ApplyLayout();
-        style.backgroundImage = new StyleBackground(Background.FromRenderTexture(texture));
+        style.backgroundImage = new StyleBackground(Background.FromRenderTexture(hudTexture!));
         style.display = DisplayStyle.Flex;
         MapOverlayState.Active = true;
     }
 
-    private static RenderTexture? DisplayTexture()
+    // 复制原版地图相机：视野、剔除层、裁剪距离全部继承，只把渲染目标换成自己的高分辨率纹理。
+    private bool EnsureRenderCamera()
     {
-        var tool = MapToolController.instance;
-        var material = tool && tool.DisplayMesh ? tool.DisplayMesh.material : null;
-        return material && material.mainTexture is RenderTexture texture ? texture : null;
+        if (!mapCamera)
+            return false;
+        if (renderCamera && hudTexture)
+            return true;
+        ReleaseRenderCamera();
+
+        var clone = Object.Instantiate(mapCamera.gameObject);
+        clone.name = "RoomTools Map Camera";
+        // 原相机若带 MainCamera 标签，复制后会让 Camera.main 指向不确定；AudioListener 复制后会导致音频被禁用。
+        clone.tag = "Untagged";
+        foreach (var component in clone.GetComponents<Component>())
+            if (component && component.GetType().Name == "AudioListener")
+                Object.DestroyImmediate(component);
+        clone.transform.SetParent(null, true);
+        clone.SetActive(true);
+
+        hudTexture = new RenderTexture(HudTextureSize, HudTextureSize, 24)
+        {
+            name = "RoomTools Map Texture",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            antiAliasing = 1,
+        };
+        hudTexture.Create();
+
+        renderCamera = clone.GetComponent<Camera>();
+        renderCamera.targetTexture = hudTexture;
+        // 原相机的清屏色 alpha 是 0，几何又用加法混合不写 alpha，整张纹理除精灵外全透明；
+        // 界面严格按 alpha 混合，会把它当成没画。改成不透明黑底后，背景与几何的 alpha 都是 1。
+        renderCamera.clearFlags = CameraClearFlags.SolidColor;
+        renderCamera.backgroundColor = new Color(0f, 0f, 0f, 1f);
+        // 渲染必须交给管线：URP 的相机由 pipeline 驱动，自己调 Camera.Render() 只会出空白或部分 pass。
+        renderCamera.enabled = true;
+        return true;
+    }
+
+    // 复制出来的相机不会自己跟着原相机走，位置和朝向必须每帧对齐，否则画面会停在创建那一刻的地方。
+    private void SyncRenderCamera()
+    {
+        if (!renderCamera || !mapCamera)
+            return;
+        renderCamera.transform.SetPositionAndRotation(
+            mapCamera.transform.position, mapCamera.transform.rotation);
+        if (!renderCamera.enabled)
+            renderCamera.enabled = true;
+    }
+
+    private void ReleaseRenderCamera()
+    {
+        if (renderCamera)
+        {
+            renderCamera.targetTexture = null;
+            Object.DestroyImmediate(renderCamera.gameObject);
+        }
+        renderCamera = null;
+        if (hudTexture)
+        {
+            hudTexture.Release();
+            Object.DestroyImmediate(hudTexture);
+        }
+        hudTexture = null;
     }
 
     private void EnsureCamera()
@@ -127,28 +175,27 @@ internal sealed class Minimap : VisualElement
         style.opacity = Mathf.Clamp(settings.Opacity.Value, 25, 100) / 100f;
     }
 
-    private void Disable(bool restoreMap)
+    private void HideHud()
     {
         style.display = DisplayStyle.None;
         style.backgroundImage = StyleKeyword.None;
+        if (renderCamera)
+            renderCamera.enabled = false;
         MapOverlayState.Active = false;
+    }
+
+    private void Disable(bool restoreMap)
+    {
+        HideHud();
         if (!restoreMap || !forcedActive)
         {
             forcedActive = false;
             return;
         }
         forcedActive = false;
-        // 玩家正举着地图时保留原版状态；只收回 HUD 强制激活的那次。
+        // 玩家正举着地图时保留原版状态，只收回 HUD 强制激活的那次。
         if (Map.Instance && !(MapToolController.instance
                 && ToolActive?.GetValue(MapToolController.instance) is true))
             Map.Instance.ActiveSet(false);
-    }
-
-    private void LogState(string state)
-    {
-        if (state == lastState)
-            return;
-        lastState = state;
-        logger.LogInfo($"[Minimap] {state}.");
     }
 }

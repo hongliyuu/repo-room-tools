@@ -21,7 +21,8 @@ internal sealed class ActivityPage : VisualElement
     private readonly ScrollView rows;
     private int revision = -1;
 
-    internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog, ConfigEntry<bool> loadingPanelLog)
+    internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
+        ConfigEntry<bool> loadingPanelLog)
     {
         this.text = text;
         this.activity = activity;

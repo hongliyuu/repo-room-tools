@@ -292,7 +292,7 @@ internal sealed class RoomToolsMenu : IDisposable
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         matchStatusHud = new MatchStatusHud(text, matchStatusSettings);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
-        minimap = new Minimap(minimapSettings, logger);
+        minimap = new Minimap(minimapSettings);
         var pages = pageFactories.Select(build => build(text)).ToArray();
         window = new RoomToolsWindow(parent, text, loadingPanel, matchStatusHud, worldLabels, minimap, layout,
             interfaceScale.Value, pages);
