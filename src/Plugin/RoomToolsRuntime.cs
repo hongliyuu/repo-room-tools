@@ -34,6 +34,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private RoomAdmins roomAdmins = null!;
     private RunCheckpoints checkpoints = null!;
     private ManualExtraction manualExtraction = null!;
+    private DepartureGate departureGate = null!;
     private VehicleRules vehicleRules = null!;
     private VehicleCargoRules vehicleCargoRules = null!;
     private ShopDrawRules shopDrawRules = null!;
@@ -93,7 +94,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         lifetime.Add(menu.Dispose);
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);
-        menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, battery, station,
+        menu.AddGameplay(shopStockPercentage, shopDrawRules, manualExtraction, departureGate, battery, station,
             teamUpgrades, roomStateSync, reviveRules, crouchHeal, activity);
         menu.AddEnemies(enemySpawnMultiplier, orbRules);
         menu.AddItems(itemProtection);
@@ -188,6 +189,8 @@ internal sealed class RoomToolsRuntime : IDisposable
     {
         manualExtraction = new ManualExtraction(config, logger, activity);
         lifetime.Install("extraction", manualExtraction.Install, manualExtraction.Uninstall);
+        departureGate = new DepartureGate(config, MenuText);
+        lifetime.Install("departure", departureGate.Install, departureGate.Uninstall);
         var shopStockPercentage = config.Bind("Shop", "StockPercentage", ShopStock.PercentPerMultiplier, new ConfigDescription(
             "Stock targets for the next generated shop, in steps of 100%. Values are rounded to the nearest step.",
             new AcceptableValueRange<int>(ShopStock.PercentPerMultiplier, ShopStock.MaximumMultiplier * ShopStock.PercentPerMultiplier)));

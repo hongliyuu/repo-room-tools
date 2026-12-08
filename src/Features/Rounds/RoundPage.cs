@@ -26,7 +26,9 @@ internal sealed partial class RoundPage : VisualElement
     private readonly Label extractionProgress;
     private readonly Toggle manualExtractionToggle;
     private readonly Toggle unlimitedBoxesToggle;
+    private readonly Toggle hostOnlyDepartureToggle;
     private readonly ManualExtraction manualExtraction;
+    private readonly DepartureGate departureGate;
     private readonly RoomActivity activity;
     private readonly Action<string, bool> notify;
     private readonly VisualElement extractionRows;
@@ -44,12 +46,13 @@ internal sealed partial class RoundPage : VisualElement
     internal PageTabs Tabs { get; }
 
     internal RoundPage(UiText text, ManualLogSource logger, ShopPage shop, ManualExtraction manualExtraction,
-        RoomActivity activity, Action<string, bool> notify)
+        DepartureGate departureGate, RoomActivity activity, Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
         this.shop = shop;
         this.manualExtraction = manualExtraction;
+        this.departureGate = departureGate;
         this.activity = activity;
         this.notify = notify;
         style.flexGrow = 1;
@@ -91,6 +94,23 @@ internal sealed partial class RoundPage : VisualElement
         AddTransition("roundRestart", "confirmRoundRestart", "roundRestartPrompt", () => RoundControls.CanRestart, RoundControls.TryRestart, "roomLevel");
         AddTransition("roundSkip", "confirmRoundSkip", "roundSkipPrompt", () => RoundControls.CanSkip, RoundControls.TrySkip, "roomShop");
         AddTransition("roundReturnLobby", "confirmReturnLobby", "roundReturnLobbyPrompt", () => RoundControls.CanReturnToLobby, RoundControls.TryReturnToLobby, "roomLobby");
+
+        var departureCard = new SectionCard(text["departureRules"]);
+        departureCard.style.flexShrink = 0;
+        scroll.Add(departureCard);
+        var departureRow = MakeActionRow();
+        departureCard.AddContent(departureRow);
+        hostOnlyDepartureToggle = AddCompactSwitch(departureRow, text["hostOnlyDeparture"],
+            departureGate.HostOnlyDeparture.Value, enabled =>
+            {
+                if (departureGate.BlockReason == null)
+                    departureGate.HostOnlyDeparture.Value = enabled;
+                Refresh();
+            });
+        var departureHint = MakeLabel(text["departureDenied"], SmallText, Muted);
+        departureHint.style.whiteSpace = WhiteSpace.Normal;
+        departureHint.style.marginTop = 4;
+        departureCard.AddContent(departureHint);
 
         var manualCard = new SectionCard();
         manualCard.style.flexShrink = 0;
@@ -216,6 +236,7 @@ internal sealed partial class RoundPage : VisualElement
 
         RoundControls.ReadExtractionPoints(points);
         RefreshManualExtraction();
+        RefreshDepartureRule();
         bool canOpen = RoundControls.CanGoToShop || RoomAdmins.CanAdminRequest;
         // 传送按钮只移动本地玩家，客机在原版房主下也应可用；开启/取消点位仍按房主权限。
         bool canTeleport = PlayerRoster.CanMoveLocalPlayer;
@@ -237,6 +258,17 @@ internal sealed partial class RoundPage : VisualElement
         transitionOrigin = null;
         displayedPoints.Clear();
         RenderPoints();
+    }
+
+    // 开关回填房主的实际值，写入权限由 BlockReason 决定。
+    private void RefreshDepartureRule()
+    {
+        string? blocked = departureGate.BlockReason;
+        bool? value = RoomStateSync.Read(departureGate.HostOnlyDeparture);
+        SetSwitchValue(hostOnlyDepartureToggle, value);
+        SetControlEnabled(hostOnlyDepartureToggle, blocked == null && value.HasValue);
+        hostOnlyDepartureToggle.tooltip = text[blocked == "midRunHostOnly" && !value.HasValue
+            ? "roomSettingsPending" : blocked ?? "departureDenied"];
     }
 
     // 二次确认绑定原关卡和目标地图，操作入口执行时再次校验场景与权限。

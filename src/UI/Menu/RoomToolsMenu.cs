@@ -128,12 +128,13 @@ internal sealed class RoomToolsMenu : IDisposable
     });
 
     internal void AddGameplay(ConfigEntry<int> stock, ShopDrawRules draw, ManualExtraction extraction,
+        DepartureGate departure,
         BatteryRules battery, ChargingStationRules station,
         TeamUpgrades upgrades, RoomStateSync roomSync, ReviveRules reviveRules, CrouchHealRules crouchHeal,
         RoomActivity activity) =>
         AddPage<PageTabs>("gameplay", "store", (text, previous) =>
         {
-            var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, activity, Notify);
+            var round = new RoundPage(text, logger, new ShopPage(text, logger, stock, draw, activity, Notify), extraction, departure, activity, Notify);
             var upgradePage = new UpgradesPage(text, upgrades, roomSync, logger, activity, Notify);
             var revivePage = new PlayerAbilitiesPage(text, reviveRules, crouchHeal);
             var powerPage = ItemRulesPage.Power(text, battery, station);
