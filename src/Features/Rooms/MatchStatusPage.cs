@@ -43,8 +43,15 @@ internal sealed class MatchStatusPage : VisualElement
             value => settings.Players.Value = value);
         var playerHealth = AddCompactSwitch(playersRow, text["matchStatusPlayerHealthToggle"],
             settings.PlayerHealth.Value, value => settings.PlayerHealth.Value = value);
+        var playerDistance = AddCompactSwitch(playersRow, text["matchStatusPlayerDistanceToggle"],
+            settings.PlayerDistance.Value, value => settings.PlayerDistance.Value = value);
         SetControlEnabled(playerHealth, settings.Players.Value);
-        playerList.RegisterValueChangedCallback(evt => SetControlEnabled(playerHealth, evt.newValue));
+        SetControlEnabled(playerDistance, settings.Players.Value);
+        playerList.RegisterValueChangedCallback(evt =>
+        {
+            SetControlEnabled(playerHealth, evt.newValue);
+            SetControlEnabled(playerDistance, evt.newValue);
+        });
         var noticeRow = MakeActionRow();
         noticeRow.style.flexWrap = Wrap.Wrap;
         body.Add(noticeRow);

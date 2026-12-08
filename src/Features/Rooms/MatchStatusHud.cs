@@ -85,7 +85,7 @@ internal sealed class MatchStatusHud : VisualElement
         style.display = enabled && (hasNotice || hasRoom || hasPlayers) ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
-    // 每行一个玩家：名字后跟当前血量（100HP），倒地/死亡显示状态。
+    // 每行一个玩家：名字后跟当前血量（100HP）和距本机距离，倒地/死亡显示状态。
     private string? DescribePlayers()
     {
         roster.Clear();
@@ -94,17 +94,27 @@ internal sealed class MatchStatusHud : VisualElement
             return null;
 
         bool showHealth = settings.PlayerHealth.Value;
+        bool showDistance = settings.PlayerDistance.Value;
         var lines = new List<string>(roster.Count);
         foreach (var player in roster)
         {
             if (player.Life == PlayerLife.Dead)
+            {
                 lines.Add(text.Format("matchStatusPlayerDead", player.Name));
-            else if (player.Life == PlayerLife.Dying)
+                continue;
+            }
+            if (player.Life == PlayerLife.Dying)
+            {
                 lines.Add(text.Format("matchStatusPlayerDown", player.Name));
-            else if (showHealth && player.Health is { } hp)
-                lines.Add(text.Format("matchStatusPlayerHealth", player.Name, hp.Current));
-            else
-                lines.Add(player.Name);
+                continue;
+            }
+
+            string line = showHealth && player.Health is { } hp
+                ? text.Format("matchStatusPlayerHealth", player.Name, hp.Current)
+                : player.Name;
+            if (showDistance && player.Distance is float meters)
+                line += "  " + text.Format("matchStatusPlayerDistance", Mathf.RoundToInt(meters));
+            lines.Add(line);
         }
         return string.Join("\n", lines);
     }

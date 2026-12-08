@@ -19,6 +19,8 @@ internal sealed class MatchStatusSettings
         Room = config.Bind("MatchStatus", "Room", true, "Show room name, occupancy and join status.");
         Players = config.Bind("MatchStatus", "Players", true, "Show the player list with health or life state.");
         PlayerHealth = config.Bind("MatchStatus", "PlayerHealth", true, "Show each player's current HP in the player list.");
+        PlayerDistance = config.Bind("MatchStatus", "PlayerDistance", true,
+            "Show each player's distance from you in the player list.");
         Notices = config.Bind("MatchStatus", "Notices", true, "Show player join and leave notices.");
         NoticeSeconds = config.Bind("MatchStatus", "NoticeSeconds", 10,
             new ConfigDescription("How long join and leave notices stay visible, in seconds.",
@@ -30,6 +32,7 @@ internal sealed class MatchStatusSettings
     internal ConfigEntry<bool> Room { get; }
     internal ConfigEntry<bool> Players { get; }
     internal ConfigEntry<bool> PlayerHealth { get; }
+    internal ConfigEntry<bool> PlayerDistance { get; }
     internal ConfigEntry<bool> Notices { get; }
     internal ConfigEntry<int> NoticeSeconds { get; }
 }

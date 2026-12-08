@@ -198,6 +198,8 @@ internal static class ChineseText
         ["matchStatusRoom"] = "房间信息",
         ["matchStatusPlayersToggle"] = "玩家列表",
         ["matchStatusPlayerHealthToggle"] = "玩家血量",
+        ["matchStatusPlayerDistanceToggle"] = "玩家距离",
+        ["matchStatusPlayerDistance"] = "{0}m",
         ["matchStatusPlayerHealth"] = "{0}  {1}HP",
         ["matchStatusPlayerDown"] = "{0}  倒下",
         ["matchStatusPlayerDead"] = "{0}  死亡",

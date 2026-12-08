@@ -33,7 +33,7 @@ internal readonly struct PlayerSummary
 {
     internal PlayerSummary(int actorNumber, int avatarId, string name, bool isHost, PlayerLife life, bool canRevive,
         bool deathHeadSeen, bool deathHeadAppearing,
-        int? ping, (int Current, int Max)? health, string? accountId)
+        int? ping, (int Current, int Max)? health, string? accountId, float? distance)
     {
         ActorNumber = actorNumber;
         AvatarId = avatarId;
@@ -46,6 +46,7 @@ internal readonly struct PlayerSummary
         Ping = ping;
         Health = health;
         AccountId = accountId;
+        Distance = distance;
     }
 
     internal int ActorNumber { get; }
@@ -59,5 +60,7 @@ internal readonly struct PlayerSummary
     internal int? Ping { get; }
     internal (int Current, int Max)? Health { get; }
     internal string? AccountId { get; }
+    // 与本机的水平距离（米）；只有双方都在场且存活时有值。
+    internal float? Distance { get; }
     internal bool NeedsHealing => Life == PlayerLife.Alive && Health is { } hp && hp.Current < hp.Max;
 }

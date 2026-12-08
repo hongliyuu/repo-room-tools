@@ -195,7 +195,19 @@ internal static partial class PlayerRoster
         bool canRevive = inRound && life == PlayerLife.Dead && !appearing;
         bool seen = canRevive && DeathHead?.GetValue(avatar) is PlayerDeathHead head && HeadSeen?.GetValue(head) is true;
         return new PlayerSummary(actor, avatar ? avatar.GetInstanceID() : 0, name, isHost, life, canRevive, seen,
-            appearing, ping, hp, accountId);
+            appearing, ping, hp, accountId, ReadDistance(avatar));
+    }
+
+    // 死亡后身体位置不再代表玩家所在，因此只在双方存活且已生成时读距离。
+    private static float? ReadDistance(PlayerAvatar? avatar)
+    {
+        var local = SemiFunc.PlayerAvatarLocal();
+        if (!HasDistancePosition(avatar) || !HasDistancePosition(local))
+            return null;
+        if (avatar == local)
+            return 0f;
+        float meters = Vector3.Distance(local!.transform.position, avatar!.transform.position);
+        return float.IsFinite(meters) ? meters : null;
     }
 
     private static bool IsDeathHeadAppearing(PlayerAvatar avatar) =>

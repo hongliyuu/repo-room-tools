@@ -198,6 +198,8 @@ internal static class EnglishText
         ["matchStatusRoom"] = "Room info",
         ["matchStatusPlayersToggle"] = "Player list",
         ["matchStatusPlayerHealthToggle"] = "Player HP",
+        ["matchStatusPlayerDistanceToggle"] = "Player distance",
+        ["matchStatusPlayerDistance"] = "{0}m",
         ["matchStatusPlayerHealth"] = "{0}  {1}HP",
         ["matchStatusPlayerDown"] = "{0}  down",
         ["matchStatusPlayerDead"] = "{0}  dead",
