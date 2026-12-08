@@ -196,8 +196,6 @@ internal static class EnglishText
         ["matchStatusBottomLeft"] = "Bottom left",
         ["matchStatusBottomRight"] = "Bottom right",
         ["matchStatusRoom"] = "Room info",
-        ["matchStatusHaulToggle"] = "Level collection",
-        ["matchStatusHaul"] = "Collected ${0} / ${1} ({2}%) · Lost ${3}",
         ["matchStatusNotices"] = "Join/leave notices",
         ["matchStatusNoticeSeconds"] = "Notice duration",
         ["midRunHostOnly"] = "Only the host can change these controls.",

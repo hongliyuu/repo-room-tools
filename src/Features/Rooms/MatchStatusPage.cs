@@ -36,7 +36,6 @@ internal sealed class MatchStatusPage : VisualElement
         positionRow.Add(position);
 
         AddCompactSwitch(body, text["matchStatusRoom"], settings.Room.Value, value => settings.Room.Value = value);
-        AddCompactSwitch(body, text["matchStatusHaulToggle"], settings.Haul.Value, value => settings.Haul.Value = value);
         var noticeRow = MakeActionRow();
         noticeRow.style.flexWrap = Wrap.Wrap;
         body.Add(noticeRow);

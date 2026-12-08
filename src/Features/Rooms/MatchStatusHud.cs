@@ -1,4 +1,3 @@
-using System.Globalization;
 using Photon.Realtime;
 using RoomTools.Game;
 using RoomTools.Localization;
@@ -8,14 +7,13 @@ using static RoomTools.UI.Styling.UiStyle;
 
 namespace RoomTools.Features.Rooms;
 
-// 底部锚定的对局状态：提示在上，房间和收集信息在下；提示出现时整块向上长，底部行不移动。
+// 底部锚定的对局状态：提示在上，房间信息在下；提示出现时整块向上长，底部行不移动。
 internal sealed class MatchStatusHud : VisualElement
 {
     private readonly UiText text;
     private readonly MatchStatusSettings settings;
     private readonly Label notice;
     private readonly Label room;
-    private readonly Label haul;
     private string? noticeText;
     private float noticeStarted;
 
@@ -42,11 +40,6 @@ internal sealed class MatchStatusHud : VisualElement
         room.style.whiteSpace = WhiteSpace.Normal;
         Add(room);
 
-        haul = MakeLabel(string.Empty, 14, Color.white);
-        haul.style.textShadow = Shadow;
-        haul.style.whiteSpace = WhiteSpace.Normal;
-        Add(haul);
-
         style.left = 16;
     }
 
@@ -59,9 +52,6 @@ internal sealed class MatchStatusHud : VisualElement
         bool enabled = settings.Enabled.Value;
         ApplyCorner();
 
-        bool inLevel = SemiFunc.RunIsLevel()
-            && GameDirector.instance
-            && GameDirector.instance.currentState == GameDirector.gameState.Main;
         bool hasNotice = enabled && settings.Notices.Value && noticeText != null
             && Time.unscaledTime - noticeStarted < settings.NoticeSeconds.Value;
         if (!hasNotice)
@@ -77,19 +67,7 @@ internal sealed class MatchStatusHud : VisualElement
             room.text = DescribeRoomName(current!, status);
         }
 
-        var progress = inLevel && settings.Haul.Value ? RunHaul.Read() : default;
-        bool hasHaul = enabled && settings.Haul.Value && progress.Total > 0;
-        haul.style.display = hasHaul ? DisplayStyle.Flex : DisplayStyle.None;
-        if (hasHaul)
-        {
-            int percent = Mathf.Clamp(progress.Collected * 100 / progress.Total, 0, 100);
-            haul.text = string.Format(CultureInfo.CurrentCulture, text["matchStatusHaul"],
-                progress.Collected.ToString("N0", CultureInfo.InvariantCulture),
-                progress.Total.ToString("N0", CultureInfo.InvariantCulture), percent,
-                progress.Lost.ToString("N0", CultureInfo.InvariantCulture));
-        }
-
-        style.display = enabled && (hasNotice || hasRoom || hasHaul) ? DisplayStyle.Flex : DisplayStyle.None;
+        style.display = enabled && (hasNotice || hasRoom) ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private void ShowNotice(string message)

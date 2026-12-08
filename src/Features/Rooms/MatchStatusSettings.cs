@@ -17,7 +17,6 @@ internal sealed class MatchStatusSettings
         Corner = config.Bind("MatchStatus", "Corner", MatchStatusCorner.BottomLeft,
             "Screen corner for the match status HUD.");
         Room = config.Bind("MatchStatus", "Room", true, "Show room name, occupancy and join status.");
-        Haul = config.Bind("MatchStatus", "Haul", true, "Show collected value and the level's total valuable value.");
         Notices = config.Bind("MatchStatus", "Notices", true, "Show player join and leave notices.");
         NoticeSeconds = config.Bind("MatchStatus", "NoticeSeconds", 10,
             new ConfigDescription("How long join and leave notices stay visible, in seconds.",
@@ -27,7 +26,6 @@ internal sealed class MatchStatusSettings
     internal ConfigEntry<bool> Enabled { get; }
     internal ConfigEntry<MatchStatusCorner> Corner { get; }
     internal ConfigEntry<bool> Room { get; }
-    internal ConfigEntry<bool> Haul { get; }
     internal ConfigEntry<bool> Notices { get; }
     internal ConfigEntry<int> NoticeSeconds { get; }
 }
