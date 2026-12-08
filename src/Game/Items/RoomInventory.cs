@@ -44,6 +44,7 @@ internal sealed class RoomInventory
         var changed = new HarmonyMethod(typeof(RoomInventory), nameof(OnLifeChanged));
         harmony.Patch(AccessTools.Method(typeof(PlayerAvatar), nameof(PlayerAvatar.PlayerDeathRPC)), postfix: changed);
         harmony.Patch(AccessTools.Method(typeof(PlayerAvatar), nameof(PlayerAvatar.ReviveRPC)), postfix: changed);
+        EquipDiagnostics.Install(harmony);
     }
 
     internal bool DropOnLeave => dropOnLeave.Value;
