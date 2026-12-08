@@ -6,16 +6,17 @@ using UnityEngine.SceneManagement;
 
 namespace RoomTools;
 
-[BepInPlugin(PluginId, "RoomTools", "0.0.1")]
+[BepInPlugin(PluginId, "RoomTools", PluginVersion)]
 public sealed class RoomToolsPlugin : BaseUnityPlugin
 {
     private const string PluginId = "hongliyuu.roomtools";
+    private const string PluginVersion = "0.0.1";
     private RoomToolsRuntime? runtime;
 
     // BepInEx 创建插件后启动 RoomTools，再把 Unity 场景事件转给运行模块。
     private void Awake()
     {
-        runtime = RoomToolsRuntime.Start(Config, Logger, transform, PluginId);
+        runtime = RoomToolsRuntime.Start(Config, Logger, transform, PluginId, PluginVersion);
         SceneManager.activeSceneChanged += OnSceneChanged;
     }
 

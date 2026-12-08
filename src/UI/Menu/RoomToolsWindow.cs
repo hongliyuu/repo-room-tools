@@ -194,6 +194,8 @@ internal sealed class RoomToolsWindow : IDisposable
     internal bool IsEditingText => root.focusController?.focusedElement is VisualElement focus
         && (focus is TextField || focus.GetFirstAncestorOfType<TextField>() != null);
 
+    internal void SetNavigationBadge(int index, bool visible) => navigation.SetBadge(index, visible);
+
     internal void SetStatusBar(string? identity, string? room, string? scene, string? sync) =>
         statusBar.SetValues(identity, room, scene, sync);
 

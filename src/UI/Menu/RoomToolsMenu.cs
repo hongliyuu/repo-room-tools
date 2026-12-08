@@ -6,6 +6,7 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Pun;
 using Photon.Realtime;
+using RoomTools.Features.Changelog;
 using RoomTools.Features.Display;
 using RoomTools.Features.Enemies;
 using RoomTools.Features.Items;
@@ -47,6 +48,9 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly ConfigEntry<int> interfaceScale;
     private readonly ConfigEntry<int> roomCapacity;
     private readonly MatchStatusSettings matchStatusSettings;
+    private readonly ChangelogDocument changelog;
+    private readonly ChangelogUpdateCheck updateCheck;
+    private readonly ConfigEntry<string> seenChangelogVersion;
     private readonly List<Func<UiText, (string Caption, string Icon, VisualElement Page)>> pageFactories = new();
     private readonly List<(VisualElement Element, Action? Refresh, Action? Reset, Action? Close)> watchedPages = new();
     private readonly List<PlayerSummary> roster = new();
@@ -68,12 +72,15 @@ internal sealed class RoomToolsMenu : IDisposable
     private bool loadingCursor;
     private bool capturedInput;
     private string? settingsSaveFailure;
+    private int settingsIndex = -1;
+    private bool announcedChangelog;
 #if ROOMTOOLS_MOUSE_DIAGNOSTICS
     private MouseDiagnostics? mouseDiagnostics;
 #endif
 
     internal RoomToolsMenu(ConfigFile config, ManualLogSource logger, Transform parent, LoadingStatus loadingStatus,
-        LateJoining lateJoining, LabelSettings labelSettings, MinimapSettings minimapSettings, EnemyHealthSync enemyHealthSync)
+        LateJoining lateJoining, LabelSettings labelSettings, MinimapSettings minimapSettings, EnemyHealthSync enemyHealthSync,
+        ChangelogDocument changelog)
     {
         this.config = config;
         this.logger = logger;
@@ -83,6 +90,8 @@ internal sealed class RoomToolsMenu : IDisposable
         this.labelSettings = labelSettings;
         this.minimapSettings = minimapSettings;
         this.enemyHealthSync = enemyHealthSync;
+        this.changelog = changelog;
+        updateCheck = new ChangelogUpdateCheck(changelog.CurrentVersion);
 
         toggleShortcut = config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
             "Keyboard shortcut to open or close RoomTools.");
@@ -99,6 +108,11 @@ internal sealed class RoomToolsMenu : IDisposable
         roomCapacity = config.Bind("Room", "Capacity", 6, new ConfigDescription(
             "Saved room player limit.", new AcceptableValueRange<int>(1, 20)));
         matchStatusSettings = new MatchStatusSettings(config);
+        seenChangelogVersion = config.Bind("Changelog", "SeenVersion", string.Empty,
+            "Last plugin version whose changelog was opened; empty means no read version yet.");
+        // 首次安装没有已读版本，直接记下当前版本作为基线，之后的版本升级才会提示。
+        if (seenChangelogVersion.Value.Length == 0)
+            seenChangelogVersion.Value = changelog.CurrentVersion;
     }
 
     internal UiText Text { get; private set; } = null!;
@@ -207,15 +221,30 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["modsInstalled"], mods), (text["modsRecommended"], recommended));
     });
 
-    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
-        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
+    // 打开页面即记住当前版本，侧栏提示随之收起，重启后不再重复提示。
+    private void MarkChangelogRead()
     {
-        var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
-            percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
-        var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog);
-        Watch(log, log.Refresh);
-        return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
-    });
+        if (ChangelogDocument.IsUnread(seenChangelogVersion.Value, changelog.CurrentVersion))
+            seenChangelogVersion.Value = changelog.CurrentVersion;
+        window?.SetNavigationBadge(settingsIndex, false);
+    }
+
+    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
+        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog)
+    {
+        settingsIndex = pageFactories.Count;
+        AddPage<PageTabs>("settings", "settings", (text, previous) =>
+        {
+            var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
+                percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
+            var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog);
+            var changelogPage = new ChangelogPage(text, changelog, updateCheck, MarkChangelogRead);
+            Watch(log, log.Refresh);
+            Watch(changelogPage, changelogPage.Refresh);
+            return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log),
+                (text["changelogTitle"], changelogPage));
+        });
+    }
 
     // 恢复配置后重建菜单，让语言、主题、快捷键和各页面立即读取新值。
     private void RestoreDefaults()
@@ -302,6 +331,9 @@ internal sealed class RoomToolsMenu : IDisposable
 #endif
         window.Closed += OnWindowClosed;
         NativeMenu.Window = window;
+        if (settingsIndex >= 0)
+            window.SetNavigationBadge(settingsIndex,
+                ChangelogDocument.IsUnread(seenChangelogVersion.Value, changelog.CurrentVersion));
         if (reopen)
             OpenWindow();
     }
@@ -539,6 +571,12 @@ internal sealed class RoomToolsMenu : IDisposable
         NativeMenu.OwnsGameplayInput = !menuPage;
         window!.Open();
         logger.LogDebug($"RoomTools opened from {(menuPage ? menuPage.menuPageIndex.ToString() : "gameplay")}.");
+        updateCheck.Request();
+        if (!announcedChangelog && ChangelogDocument.IsUnread(seenChangelogVersion.Value, changelog.CurrentVersion))
+        {
+            announcedChangelog = true;
+            window.Notify(Text["changelogUnread"], true);
+        }
     }
 
     // 清理操作确认和快捷键录制，再把光标交回游戏。

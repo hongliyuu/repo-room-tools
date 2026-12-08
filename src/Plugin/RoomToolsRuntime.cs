@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using Photon.Realtime;
+using RoomTools.Features.Changelog;
 using RoomTools.Features.Display;
 using RoomTools.Features.Items;
 using RoomTools.Features.Players;
@@ -19,6 +20,7 @@ internal sealed class RoomToolsRuntime : IDisposable
 {
     private readonly ConfigFile config;
     private readonly ManualLogSource logger;
+    private readonly string pluginVersion;
     private readonly Action<string> writeDiagnostic;
     private readonly PluginLifetime lifetime;
     private readonly LoadingStatus loadingStatus = new();
@@ -48,18 +50,20 @@ internal sealed class RoomToolsRuntime : IDisposable
     private Room? activeRoom;
     private float nextRoomCheck;
 
-    private RoomToolsRuntime(ConfigFile config, ManualLogSource logger, string pluginId)
+    private RoomToolsRuntime(ConfigFile config, ManualLogSource logger, string pluginId, string pluginVersion)
     {
         this.config = config;
         this.logger = logger;
+        this.pluginVersion = pluginVersion;
         writeDiagnostic = message => logger.LogInfo(message);
         lifetime = new PluginLifetime(pluginId, logger);
     }
 
     // 启动完成后，由 BepInEx 入口接入 Unity 生命周期。启动中断时清理已经安装的模块。
-    internal static RoomToolsRuntime Start(ConfigFile config, ManualLogSource logger, Transform parent, string pluginId)
+    internal static RoomToolsRuntime Start(ConfigFile config, ManualLogSource logger, Transform parent, string pluginId,
+        string pluginVersion)
     {
-        var runtime = new RoomToolsRuntime(config, logger, pluginId);
+        var runtime = new RoomToolsRuntime(config, logger, pluginId, pluginVersion);
         try
         {
             runtime.Initialize(parent);
@@ -93,7 +97,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config, roomAdmins, joins);
         lifetime.Add(roomStateSync.Dispose);
-        menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, minimapSettings, enemyHealthSync);
+        menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, minimapSettings, enemyHealthSync,
+            new ChangelogDocument(pluginVersion));
         lifetime.Add(menu.Dispose);
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);

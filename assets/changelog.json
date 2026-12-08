@@ -1,0 +1,31 @@
+{
+  "entries": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-08",
+      "sections": [
+        {
+          "kind": "added",
+          "items": [
+            {
+              "zh": "房间工具：容量、权限、名单与准入控制。",
+              "en": "Room tools: capacity, permissions, roster and admission control."
+            },
+            {
+              "zh": "玩家工具：复活、禁入、能力开关与对局状态面板。",
+              "en": "Player tools: revive, bans, ability switches and the match status panel."
+            },
+            {
+              "zh": "显示：透视标签、小地图与场上物品和载具列表。",
+              "en": "Display: world labels, minimap, and on-field item and vehicle lists."
+            },
+            {
+              "zh": "加载与中途加入诊断，结果写入 BepInEx 本地日志。",
+              "en": "Loading and late-join diagnostics written to the local BepInEx log."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

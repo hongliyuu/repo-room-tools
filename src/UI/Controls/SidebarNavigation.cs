@@ -15,7 +15,8 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
     private const int IconSize = 16;
     private const int IconGap = 8;
     private const int ScrollbarWidth = 4;
-    private readonly (Button Button, Image Icon, Label Caption, bool Hovered, bool Focused)[] items;
+    private readonly (Button Button, Image Icon, Label Caption, VisualElement Badge, bool Hovered, bool Focused)[] items;
+    private readonly bool[] badges;
     private float expandedWidth = MaximumExpandedWidth;
     private int selectedIndex = -1;
     private bool compact;
@@ -39,7 +40,8 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
         scroll.contentContainer.style.paddingTop = scroll.contentContainer.style.paddingBottom = ListPadding;
         Add(scroll);
 
-        items = new (Button, Image, Label, bool, bool)[entries.Length];
+        items = new (Button, Image, Label, VisualElement, bool, bool)[entries.Length];
+        badges = new bool[entries.Length];
         for (int index = 0; index < entries.Length; index++)
         {
             int itemIndex = index;
@@ -71,8 +73,19 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
             label.style.unityTextAlign = TextAnchor.MiddleLeft;
             Truncate(label);
             button.Add(label);
+
+            // 未读提示在展开时跟在文案右侧，收起时隐藏，不影响图标居中。用方块而非字符，避免字体缺字。
+            var badge = new VisualElement { pickingMode = PickingMode.Ignore };
+            badge.style.width = badge.style.height = 7;
+            badge.style.marginLeft = 5;
+            badge.style.flexShrink = 0;
+            badge.style.backgroundColor = Accent;
+            badge.style.display = DisplayStyle.None;
+            Round(badge, 4);
+            button.Add(badge);
+
             scroll.Add(button);
-            items[index] = (button, icon, label, false, false);
+            items[index] = (button, icon, label, badge, false, false);
 
             button.RegisterCallback<PointerEnterEvent>(_ => SetHover(itemIndex, true));
             button.RegisterCallback<PointerLeaveEvent>(_ => SetHover(itemIndex, false));
@@ -91,7 +104,7 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
             return;
 
         float longestCaption = 0;
-        foreach (var (_, _, caption, _, _) in items)
+        foreach (var (_, _, caption, _, _, _) in items)
         {
             float width = caption.MeasureTextSize(caption.text, 0, MeasureMode.Undefined, 0, MeasureMode.Undefined).x;
             longestCaption = Mathf.Max(longestCaption, width);
@@ -113,6 +126,12 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
         Paint(index);
     }
 
+    internal void SetBadge(int index, bool visible)
+    {
+        badges[index] = visible;
+        items[index].Badge.style.display = visible && !compact ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
     // 缩窄时保留同一组按钮和键盘焦点，只收起菜单文字。
     internal void SetCompact(bool value)
     {
@@ -123,8 +142,9 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
 
         for (int index = 0; index < items.Length; index++)
         {
-            var (button, _, caption, _, _) = items[index];
+            var (button, _, caption, badge, _, _) = items[index];
             caption.style.display = compact ? DisplayStyle.None : DisplayStyle.Flex;
+            badge.style.display = compact || !badges[index] ? DisplayStyle.None : DisplayStyle.Flex;
             button.style.justifyContent = compact ? Justify.Center : Justify.FlexStart;
             button.style.paddingLeft = button.style.paddingRight = compact ? 0 : ItemPadding;
             Paint(index);
@@ -146,7 +166,7 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
     // 描边跟随当前页，键盘焦点用更深的主题色单独标记。
     private void Paint(int index)
     {
-        var (button, icon, caption, hovered, focused) = items[index];
+        var (button, icon, caption, _, hovered, focused) = items[index];
         bool active = index == selectedIndex;
         button.style.backgroundColor = active ? AccentBackground : hovered ? SidebarBackground : Surface;
         var border = compact ? Color.clear : Divider;
@@ -182,7 +202,7 @@ internal sealed class SidebarNavigation : VisualElement, IDisposable
     // 切换语言或主题会重建窗口，旧侧栏释放自己的纹理。
     public void Dispose()
     {
-        foreach (var (_, icon, _, _, _) in items)
+        foreach (var (_, icon, _, _, _, _) in items)
             UnityEngine.Object.Destroy(icon.image);
     }
 }
