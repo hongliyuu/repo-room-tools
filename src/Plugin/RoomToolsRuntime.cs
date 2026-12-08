@@ -198,6 +198,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         {
             harmony.PatchAll(typeof(ShopStock));
             harmony.PatchAll(typeof(ShopFloorStock));
+            harmony.PatchAll(typeof(PurchasedItemCarry));
             ShopStock.Percentage = shopStockPercentage;
         }, () => ShopStock.Percentage = null);
         shopDrawRules = new ShopDrawRules(config, MenuText,
