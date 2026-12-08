@@ -7,7 +7,7 @@ namespace RoomTools.Features.Display;
 
 internal sealed class LabelSettings
 {
-    internal enum Kind { Teammate, Equipment, Valuable, Enemy, Vehicle, Extraction, Truck }
+    internal enum Kind { Teammate, Equipment, Valuable, Cosmetics, Enemy, Vehicle, Extraction, Truck }
     internal enum Detail { Distance, Health, Status, Value, Battery }
 
     internal sealed class Category
@@ -66,6 +66,7 @@ internal sealed class LabelSettings
                 new Category(config, section, "Equipment", "sceneItemsEquipment", "#90C9FF", distance, battery),
                 new Category(config, section, "Valuables", "sceneItemsValuables", "#FFD16B", distance,
                     (Detail.Value, false)),
+                new Category(config, section, "Cosmetics", "sceneItemsCosmetics", "#FF9FF3", distance),
                 new Category(config, section, "Enemies", "spawnEnemies", "#FF4D4D", distance,
                     (Detail.Health, true)),
                 new Category(config, section, "Vehicles", "sceneItemsVehicles", "#79E4E6", distance, battery,

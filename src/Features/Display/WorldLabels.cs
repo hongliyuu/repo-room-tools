@@ -303,7 +303,8 @@ internal sealed partial class WorldLabels : VisualElement
             }
         }
 
-        if (Includes(LabelSettings.Kind.Equipment) || Includes(LabelSettings.Kind.Valuable) || Includes(LabelSettings.Kind.Vehicle))
+        if (Includes(LabelSettings.Kind.Equipment) || Includes(LabelSettings.Kind.Valuable)
+            || Includes(LabelSettings.Kind.Vehicle) || Includes(LabelSettings.Kind.Cosmetics))
         {
             bool hideValuables = RoundControls.AllPointsCompleted;
             bool hideTruckItems = settings.Always.Enabled.Value && settings.Always.HideTruckItems.Value
@@ -318,9 +319,11 @@ internal sealed partial class WorldLabels : VisualElement
                 {
                     SceneItems.Kind.Equipment => LabelSettings.Kind.Equipment,
                     SceneItems.Kind.Vehicle => LabelSettings.Kind.Vehicle,
+                    SceneItems.Kind.CosmeticBox => LabelSettings.Kind.Cosmetics,
                     _ => LabelSettings.Kind.Valuable
                 };
-                if (kind == LabelSettings.Kind.Valuable && hideValuables)
+                // 提取点全部完成后，贵重物和装饰箱都没有结算价值，一起隐藏。
+                if (hideValuables && kind is LabelSettings.Kind.Valuable or LabelSettings.Kind.Cosmetics)
                     continue;
                 var obj = item.Object;
                 if (!Includes(kind) || !obj || obj.dead)
