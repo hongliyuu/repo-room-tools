@@ -19,9 +19,11 @@ internal sealed class RoomToolsRuntime : IDisposable
 {
     private readonly ConfigFile config;
     private readonly ManualLogSource logger;
+    private readonly Action<string> writeDiagnostic;
     private readonly PluginLifetime lifetime;
     private readonly LoadingStatus loadingStatus = new();
     private RoomToolsMenu? menu;
+    private ConfigEntry<bool> loadingPerformanceLog = null!;
     private PlayerAbilities playerAbilities = null!;
     private ThirdPersonCamera thirdPerson = null!;
     private OutOfBodyCamera outOfBody = null!;
@@ -47,6 +49,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     {
         this.config = config;
         this.logger = logger;
+        writeDiagnostic = message => logger.LogInfo(message);
         lifetime = new PluginLifetime(pluginId, logger);
     }
 
@@ -69,6 +72,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private void Initialize(Transform parent)
     {
         var activity = new RoomActivity(logger);
+        loadingPerformanceLog = config.Bind("Diagnostics", "LoadingPerformance", false, "Log loading performance events on the host.");
         var reviveRules = new ReviveRules(config);
         crouchHeal = new CrouchHealRules(config);
         playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
@@ -94,7 +98,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
         menu.AddLocal(thirdPerson, outOfBody, playerAbilities, minimapSettings);
         menu.AddMods();
-        menu.AddSettings(voiceSetting, activity);
+        menu.AddSettings(voiceSetting, activity, loadingPerformanceLog);
         menu.Initialize();
 
         InstallMenuPatches();
@@ -334,7 +338,7 @@ internal sealed class RoomToolsRuntime : IDisposable
             menu.Refresh(room);
         }
         // 加载状态每帧刷新，避免面板状态慢半拍；其他房间检查仍按 0.5 秒节流。
-        loadingStatus.Refresh(now, roomStateSync.Loading);
+        loadingStatus.Refresh(now, roomStateSync.Loading, loadingPerformanceLog.Value ? writeDiagnostic : null);
 
         LateJoinWorldState.Tick();
         manualExtraction.Refresh();

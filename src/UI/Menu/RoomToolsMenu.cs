@@ -206,11 +206,11 @@ internal sealed class RoomToolsMenu : IDisposable
             (text["modsInstalled"], mods), (text["modsRecommended"], recommended));
     });
 
-    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
+    internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {
         var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
             percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
-        var log = new ActivityPage(text, activity);
+        var log = new ActivityPage(text, activity, loadingPerformanceLog);
         Watch(log, log.Refresh);
         return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
     });

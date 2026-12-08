@@ -152,12 +152,15 @@ internal sealed partial class LoadingPanel : VisualElement
         title.text = text[loadingNow ? "loadingDiagnostics" : "loadRoomPlayers"];
         bool confirmedProgress = host || loading.HasHostProgress;
         track.style.display = loadingNow && confirmedProgress ? DisplayStyle.Flex : DisplayStyle.None;
+        count.style.color = loadingNow && loading.SharedDelay ? Warning : Positive;
 
         if (loadingNow)
         {
             int total = loading.Roster.Count;
             SetHeight(total);
-            count.text = confirmedProgress ? text.Format("loadProgress", loading.ReadyCount, total) : text.Format("loadObserved", total);
+            count.text = confirmedProgress
+                ? text.Format(loading.SharedDelay ? "loadSharedDelay" : "loadProgress", loading.ReadyCount, total)
+                : text.Format("loadObserved", total);
             if (confirmedProgress)
                 fill.style.width = Length.Percent(100f * loading.ReadyCount / total);
             for (int index = 0; index < total; index++)

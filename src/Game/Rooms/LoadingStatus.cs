@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using Photon.Realtime;
@@ -27,17 +28,21 @@ internal sealed partial class LoadingStatus
         internal Player Player { get; }
         internal float Started { get; }
         internal float StageStarted;
+        internal Stage ObservedPhase;
         internal Stage Phase;
         internal string StageKey => StageKeys[(int)Phase];
         internal int Seconds;
         internal bool Ready => Phase is Stage.Ready or Stage.LocalReady;
         internal bool ReportedDelay;
+        internal bool LoggedStageDelay;
+        internal bool SuspectedBottleneck;
         internal string KickStatus = "";
 
-        internal Entry(Player player, float started)
+        internal Entry(Player player, float started, Stage phase)
         {
             Player = player;
             Started = StageStarted = started;
+            ObservedPhase = phase;
         }
     }
 
@@ -62,10 +67,12 @@ internal sealed partial class LoadingStatus
     }
 
     // 根据原版加载确认推断阶段。客机拿到完整的房主进度后，用它替换本地推断。
-    internal void Refresh(float now, IReadOnlyDictionary<int, (Stage Phase, int Seconds)>? hostProgress = null)
+    internal void Refresh(float now, IReadOnlyDictionary<int, (Stage Phase, int Seconds)>? hostProgress, Action<string>? logPerformance)
     {
         var room = RoomControls.CurrentRoom;
         bool isHost = RoomControls.HostRoom != null;
+        if (!isHost)
+            logPerformance = null;
         RefreshKicks(now);
         var current = ActiveGenerator();
         if (!ReferenceEquals(room, observedRoom))
@@ -101,7 +108,10 @@ internal sealed partial class LoadingStatus
         ReadyCount = 0;
         HasHostProgress = false;
         if (room == null || !current)
+        {
+            UpdateBottlenecks(false, logPerformance);
             return;
+        }
 
         rosterIsHost = isHost;
         var network = NetworkManager.instance;
@@ -125,8 +135,6 @@ internal sealed partial class LoadingStatus
         {
             if (player.IsInactive)
                 continue;
-            if (!players.TryGetValue(player.ActorNumber, out var entry) || !ReferenceEquals(entry.Player, player))
-                players[player.ActorNumber] = entry = new Entry(player, now);
             var phase = introReady != null ? (introReady.Contains(player.ActorNumber) ? Stage.Ready : Stage.Intro)
                 : spawn?.Contains(player) == true ? Stage.Ready
                 : player.IsLocal && localSpawned ? Stage.LocalReady
@@ -134,11 +142,16 @@ internal sealed partial class LoadingStatus
                 : modules?.Contains(player) == true ? Stage.Rooms
                 : avatars?.Contains(player) == true ? Stage.Avatar
                 : Stage.Pending;
-            if (entry.Phase != phase)
+            if (!players.TryGetValue(player.ActorNumber, out var entry) || !ReferenceEquals(entry.Player, player))
+                players[player.ActorNumber] = entry = new Entry(player, now, phase);
+            else if (entry.ObservedPhase != phase)
             {
-                entry.Phase = phase;
+                logPerformance?.Invoke($"[Loading Perf] event=stage actor={player.ActorNumber} from={entry.ObservedPhase} to={phase} stageSeconds={Mathf.FloorToInt(now - entry.StageStarted)} totalSeconds={Mathf.FloorToInt(now - entry.Started)}");
+                entry.ObservedPhase = phase;
                 entry.StageStarted = now;
+                entry.LoggedStageDelay = false;
             }
+            entry.Phase = phase;
             entry.Seconds = Mathf.FloorToInt(now - entry.StageStarted);
             Roster.Add(entry);
             if (entry.Ready)
@@ -147,7 +160,14 @@ internal sealed partial class LoadingStatus
                 continue;
             }
 
-            if (isHost && !entry.ReportedDelay && entry.Seconds >= DelayedAfterSeconds)
+            if (entry.Seconds < DelayedAfterSeconds)
+                continue;
+            if (logPerformance != null && !entry.LoggedStageDelay)
+            {
+                entry.LoggedStageDelay = true;
+                logPerformance($"[Loading Perf] event=delay actor={player.ActorNumber} stage={phase} stageSeconds={entry.Seconds} totalSeconds={Mathf.FloorToInt(now - entry.Started)}");
+            }
+            if (isHost && !entry.ReportedDelay)
             {
                 entry.ReportedDelay = true;
                 Activity?.Add("activityLoadDelay", player.NickName, PlayerBans.Account(player),
@@ -166,6 +186,7 @@ internal sealed partial class LoadingStatus
                     ReadyCount++;
             }
         }
+        UpdateBottlenecks(isHost || HasHostProgress, logPerformance);
         Roster.Sort(ComparePlayers);
     }
 

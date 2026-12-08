@@ -46,13 +46,15 @@ internal sealed partial class LoadingPanel : VisualElement
         bool unconfirmedGameplay = stage == LateJoining.GameplayUnconfirmedStage;
         bool delayed = !unconfirmedGameplay && seconds >= LoadingStatus.DelayedAfterSeconds;
         bool unconfirmed = waiting && entry?.KickStatus == "loadKickUnconfirmed";
+        bool suspected = delayed && !unconfirmed && entry?.SuspectedBottleneck == true;
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
         row.Stage.tooltip = row.Stage.text;
         row.Stage.style.color = unconfirmed || delayed ? Danger : waiting ? Muted : Positive;
         row.Stage.style.backgroundColor = unconfirmed || delayed ? DangerBackground
             : waiting ? WindowBackground : AccentBackground;
-        row.Time.text = delayed && seconds is int elapsed ? text.Format("loadWaitLong", elapsed) : "";
-        row.Time.style.color = Danger;
+        row.Time.text = delayed && seconds is int elapsed ? text.Format(suspected ? "loadBottleneck" : "loadWaitLong", elapsed) : "";
+        row.Time.tooltip = suspected ? text["loadBottleneckHint"] : row.Time.text;
+        row.Time.style.color = suspected ? Warning : Danger;
         row.Time.style.display = delayed ? DisplayStyle.Flex : DisplayStyle.None;
 
         var (distance, ping) = PlayerRoster.ReadDistanceAndPing(player);

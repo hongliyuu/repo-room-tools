@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using BepInEx.Configuration;
 using RoomTools.Game;
 using RoomTools.Localization;
 using RoomTools.UI.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static RoomTools.UI.Controls.Fields.TextFields;
+using static RoomTools.UI.Controls.Fields.ToggleFields;
 using static RoomTools.UI.Controls.ListControls;
 using static RoomTools.UI.Styling.UiStyle;
 
@@ -19,7 +21,7 @@ internal sealed class ActivityPage : VisualElement
     private readonly ScrollView rows;
     private int revision = -1;
 
-    internal ActivityPage(UiText text, RoomActivity activity)
+    internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog)
     {
         this.text = text;
         this.activity = activity;
@@ -29,6 +31,8 @@ internal sealed class ActivityPage : VisualElement
         card.style.flexGrow = 1;
         card.style.minHeight = 0;
         Add(card);
+        AddCompactSwitch(card.Body, text["loadPerformanceLog"], loadingPerformanceLog.Value,
+            enabled => loadingPerformanceLog.Value = enabled).tooltip = text["loadPerformanceLogHint"];
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];
