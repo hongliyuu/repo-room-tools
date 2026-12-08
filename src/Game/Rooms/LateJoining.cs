@@ -64,6 +64,8 @@ internal sealed partial class LateJoining
     private string? lastAccessError;
 
     internal static LateJoining? Instance { get; set; }
+    // 阶段诊断由 Diagnostics/LateJoin 开关控制；警告和错误始终输出。
+    internal bool Verbose { private get; set; }
     internal bool Enabled => enabled.Value;
     internal bool? DisplayEnabled => RoomStateSync.Read(enabled);
     internal ConfigEntry<bool> PrefixPublicRoomName { get; }
@@ -92,6 +94,12 @@ internal sealed partial class LateJoining
 
     internal bool Allows(Stage stage) => allowedStages[stage].Value;
     internal bool? DisplayAllows(Stage stage) => RoomStateSync.Read(allowedStages[stage]);
+
+    internal void Diag(string message)
+    {
+        if (Verbose)
+            logger.LogInfo(message);
+    }
 
     private static Stage? GetStage(Level level)
     {

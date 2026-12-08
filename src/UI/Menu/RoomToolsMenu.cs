@@ -208,11 +208,11 @@ internal sealed class RoomToolsMenu : IDisposable
     });
 
     internal void AddSettings(ConfigEntry<bool> musicMode, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
-        ConfigEntry<bool> loadingPanelLog) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
+        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog) => AddPage<PageTabs>("settings", "settings", (text, previous) =>
     {
         var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
             percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
-        var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog);
+        var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog);
         Watch(log, log.Refresh);
         return Tabs(text, "settings", previous, (text["settingsGeneral"], settings), (text["activity"], log));
     });

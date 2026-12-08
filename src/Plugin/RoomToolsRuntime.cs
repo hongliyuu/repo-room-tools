@@ -25,6 +25,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private RoomToolsMenu? menu;
     private ConfigEntry<bool> loadingPerformanceLog = null!;
     private ConfigEntry<bool> loadingPanelLog = null!;
+    private ConfigEntry<bool> lateJoinLog = null!;
     private PlayerAbilities playerAbilities = null!;
     private ThirdPersonCamera thirdPerson = null!;
     private OutOfBodyCamera outOfBody = null!;
@@ -76,6 +77,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         var activity = new RoomActivity(logger);
         loadingPerformanceLog = config.Bind("Diagnostics", "LoadingPerformance", false, "Log loading performance events on the host.");
         loadingPanelLog = config.Bind("Diagnostics", "LoadingPanel", false, "Log loading panel visibility changes and blockers.");
+        lateJoinLog = config.Bind("Diagnostics", "LateJoin", false,
+            "Log late-join access, arrival stages, world sync and intro waits.");
         var reviveRules = new ReviveRules(config);
         crouchHeal = new CrouchHealRules(config);
         playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
@@ -101,7 +104,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         menu.AddVehicles(vehicleRules, vehicleCargoRules, battery);
         menu.AddLocal(thirdPerson, outOfBody, playerAbilities, minimapSettings);
         menu.AddMods();
-        menu.AddSettings(voiceSetting, activity, loadingPerformanceLog, loadingPanelLog);
+        menu.AddSettings(voiceSetting, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog);
         menu.Initialize();
 
         InstallMenuPatches();
@@ -346,6 +349,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         // 加载状态每帧刷新，避免面板状态慢半拍；其他房间检查仍按 0.5 秒节流。
         loadingStatus.Refresh(now, roomStateSync.Loading, loadingPerformanceLog.Value ? writeDiagnostic : null);
 
+        if (lateJoining != null)
+            lateJoining.Verbose = lateJoinLog.Value;
         LateJoinWorldState.Tick();
         manualExtraction.Refresh();
 

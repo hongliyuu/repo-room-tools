@@ -20,6 +20,7 @@ internal sealed partial class TeamUpgrades
             return;
         PreparePlayer(avatar);
         var view = PunManager.instance.GetComponent<PhotonView>();
+        int sent = 0;
         for (int i = 0; i < Attributes.Length; i++)
         {
             // 共享升级开启时，即使某个属性没有单独编辑过，也要把 PreparePlayer 算出的队内等级补发给后来者。
@@ -29,9 +30,11 @@ internal sealed partial class TeamUpgrades
             var attribute = Attributes[i];
             int level = attribute.Levels(StatsManager.instance).GetValueOrDefault(id);
             view.RPC(nameof(PunManager.UpdateStatRPC), player, attribute.Stat, id, level);
+            sent++;
         }
         ApplyCachedUpgrades(avatar, id);
-        logger.LogInfo($"Team upgrade sync: actor={player.ActorNumber}, shared={Shared}, attributes={Attributes.Length}.");
+        LateJoining.Instance?.Diag($"Late join upgrade sync: actor={player.ActorNumber}, shared={Shared}, "
+            + $"sent={sent}, attributes={Attributes.Length}.");
     }
 
     // 到达者完成生成后持续核对生命上限和缓存升级；属性 RPC 已经只发过一次。

@@ -26,7 +26,7 @@ internal sealed partial class LateJoining
             return;
 
         arrivals.Add(new Arrival(player, scene!, Time.unscaledTime));
-        logger.LogInfo($"Late join entered: actor={player.ActorNumber}, phase={RoomControls.PhaseKey()}.");
+        Diag($"Late join entered: actor={player.ActorNumber}, phase={RoomControls.PhaseKey()}.");
     }
 
     private Arrival? FindArrival(LevelGenerator scene, Player? player) =>
@@ -66,7 +66,7 @@ internal sealed partial class LateJoining
         LinkVoice(arrival);
         LateJoinVouch.SendTo(arrival.Player);
         QueueVoiceFollowup(arrival);
-        logger.LogInfo($"Late join gameplay confirmed: actor={sender}, elapsed={Mathf.FloorToInt(Time.unscaledTime - arrival.Started)}s.");
+        Diag($"Late join gameplay confirmed: actor={sender}, elapsed={Mathf.FloorToInt(Time.unscaledTime - arrival.Started)}s.");
     }
 
     // 补发后来者的语音链接；失败时由下一轮开场重发继续尝试。
@@ -163,14 +163,14 @@ internal sealed partial class LateJoining
         arrival.LastIntroSentAt = Time.unscaledTime;
         arrival.IntroSends++;
         if (first || arrival.IntroSends % 10 == 0)
-            logger.LogInfo($"Late join intro attempt: actor={arrival.Player.ActorNumber}, sends={arrival.IntroSends}.");
+            Diag($"Late join intro attempt: actor={arrival.Player.ActorNumber}, sends={arrival.IntroSends}.");
         try
         {
             int vouched = LateJoinVouch.SendTo(arrival.Player);
             if (first)
             {
                 if (vouched > 0)
-                    logger.LogInfo($"Late join vouch: actor={arrival.Player.ActorNumber}, avatars={vouched}.");
+                    Diag($"Late join vouch: actor={arrival.Player.ActorNumber}, avatars={vouched}.");
                 else
                     logger.LogWarning($"Late join vouch found no avatars: actor={arrival.Player.ActorNumber}.");
             }

@@ -41,7 +41,7 @@ internal sealed partial class LateJoining
                     Activity?.Add("activityLoadInterrupted", arrival.Player.NickName, PlayerBans.Account(arrival.Player),
                         stage: arrival.Stage, seconds: seconds);
                 }
-                logger.LogInfo($"Late join interrupted: actor={arrival.Player.ActorNumber}, stage={arrival.Stage}, elapsed={seconds}s.");
+                Diag($"Late join interrupted: actor={arrival.Player.ActorNumber}, stage={arrival.Stage}, elapsed={seconds}s.");
                 arrivals.RemoveAt(i);
                 continue;
             }
@@ -69,7 +69,7 @@ internal sealed partial class LateJoining
                         LateJoinVouch.SendTo(arrival.Player);
                         QueueVoiceFollowup(arrival);
                     }
-                    logger.LogInfo($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s, "
+                    Diag($"Late join entered gameplay: actor={arrival.Player.ActorNumber}, elapsed={seconds}s, "
                         + $"source={(arrival.GameplayConfirmed ? "confirm" : "movement")}.");
                     arrivals.RemoveAt(i);
                     continue;
@@ -138,7 +138,7 @@ internal sealed partial class LateJoining
                         arrival.Scene.PhotonView.RPC("GenerateDone", arrival.Player);
                         arrival.SceneStartSentAt = now;
                         arrival.Stage = "midRunAwaitIntro";
-                        logger.LogInfo($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
+                        Diag($"Late join spawn confirmed and scene start sent: actor={arrival.Player.ActorNumber}, elapsed={seconds}s.");
                         Progress.Add((arrival.Player, arrival.Stage, seconds));
                         continue;
                     }
@@ -150,9 +150,13 @@ internal sealed partial class LateJoining
                 }
             }
 
+            // 提取进行中会暂停装备与开场同步，单独用一个阶段说明卡在哪里。
+            bool blockedByExtraction = arrival.SpawnSent && arrival.Scene
+                && GetStage(arrival.Scene.Level) == Stage.Level && !LateJoinLevel.CanSyncExtraction;
             string stage = arrival switch
             {
                 { PreparationFailed: true } => "midRunPreparationFailed",
+                { SpawnSent: true } when blockedByExtraction => "midRunAwaitExtraction",
                 { SpawnSent: true } => "midRunAwaitSpawn",
                 _ when avatar && modules?.Contains(arrival.Player) == true
                     && arrival.AwaitingIdentity => "midRunAwaitIdentity",
@@ -170,7 +174,7 @@ internal sealed partial class LateJoining
         if (arrival.Stage != stage)
         {
             arrival.Stage = stage;
-            logger.LogInfo($"Late join progress: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
+            Diag($"Late join progress: actor={arrival.Player.ActorNumber}, stage={stage}, elapsed={seconds}s.");
         }
         if (!arrival.ReportedDelay && delayed)
         {

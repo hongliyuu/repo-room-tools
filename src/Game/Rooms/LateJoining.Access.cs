@@ -65,7 +65,7 @@ internal sealed partial class LateJoining
 
         // 手动应用人数时记录关闭原因所需的条件，避免每次轮询写日志。
         if (immediate && !current.IsOpen)
-            logger.LogInfo($"Room remains closed after capacity change: players={current.PlayerCount}/{current.MaxPlayers}, "
+            Diag($"Room remains closed after capacity change: players={current.PlayerCount}/{current.MaxPlayers}, "
                 + $"state={blocked ?? lastAccessError ?? "none"}.");
     }
 
@@ -94,7 +94,7 @@ internal sealed partial class LateJoining
                 else
                 {
                     if (admissionScene != openScene || !current.IsOpen)
-                        logger.LogInfo($"Late joining opened: {GetStage(openScene!.Level)}, type={RoomControls.RoomTypeKey(current)}.");
+                        Diag($"Late joining opened: {GetStage(openScene!.Level)}, type={RoomControls.RoomTypeKey(current)}.");
                     managesAccess = true;
                     admissionScene = openScene;
                     if (!string.IsNullOrWhiteSpace(RoomControls.PublicRoomName(current)))
@@ -258,7 +258,7 @@ internal sealed partial class LateJoining
             sourceScene = SceneManager.GetActiveScene();
             cachedLevel = run.levelCurrent;
             cachePreparationFailed = false;
-            logger.LogInfo($"Late join scene cache prepared: {cachedLevel.name}.");
+            Diag($"Late join scene cache prepared: {cachedLevel.name}.");
         }
         catch (Exception error)
         {

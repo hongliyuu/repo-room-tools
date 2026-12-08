@@ -22,7 +22,7 @@ internal sealed class ActivityPage : VisualElement
     private int revision = -1;
 
     internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
-        ConfigEntry<bool> loadingPanelLog)
+        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog)
     {
         this.text = text;
         this.activity = activity;
@@ -34,11 +34,14 @@ internal sealed class ActivityPage : VisualElement
         Add(card);
         var diagnostics = MakeActionRow();
         diagnostics.style.marginBottom = 8;
+        diagnostics.style.flexWrap = Wrap.Wrap;
         card.AddContent(diagnostics);
         AddCompactSwitch(diagnostics, text["loadPerformanceLog"], loadingPerformanceLog.Value,
             enabled => loadingPerformanceLog.Value = enabled).tooltip = text["loadPerformanceLogHint"];
         AddCompactSwitch(diagnostics, text["loadPanelLog"], loadingPanelLog.Value,
             enabled => loadingPanelLog.Value = enabled).tooltip = text["loadPanelLogHint"];
+        AddCompactSwitch(diagnostics, text["lateJoinLog"], lateJoinLog.Value,
+            enabled => lateJoinLog.Value = enabled).tooltip = text["lateJoinLogHint"];
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];

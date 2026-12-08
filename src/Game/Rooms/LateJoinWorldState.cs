@@ -41,11 +41,14 @@ internal static class LateJoinWorldState
         internal readonly Player Player;
         internal readonly Scene Scene;
         internal readonly Queue<Action> Actions = new();
+        internal readonly float Started;
+        internal int Calls;
 
         internal Job(Player player, Scene scene)
         {
             Player = player;
             Scene = scene;
+            Started = Time.unscaledTime;
         }
     }
 
@@ -76,9 +79,18 @@ internal static class LateJoinWorldState
         for (int count = 0; count < ActionsPerFrame && Jobs.Count > 0; count++)
         {
             var job = Jobs.Peek();
-            if (!Valid(job) || job.Actions.Count == 0)
+            if (!Valid(job))
             {
                 Jobs.Dequeue();
+                LateJoining.Instance?.Diag($"Late join world sync dropped: actor={job.Player?.ActorNumber ?? 0}, "
+                    + $"calls={job.Calls}, elapsed={Seconds(job)}s.");
+                continue;
+            }
+            if (job.Actions.Count == 0)
+            {
+                Jobs.Dequeue();
+                LateJoining.Instance?.Diag($"Late join world sync sent: actor={job.Player.ActorNumber}, "
+                    + $"calls={job.Calls}, elapsed={Seconds(job)}s.");
                 continue;
             }
 
@@ -86,6 +98,7 @@ internal static class LateJoinWorldState
             try
             {
                 action();
+                job.Calls++;
             }
             catch (Exception error)
             {
@@ -94,6 +107,8 @@ internal static class LateJoinWorldState
             }
         }
     }
+
+    private static int Seconds(Job job) => Mathf.FloorToInt(Time.unscaledTime - job.Started);
 
     private static bool Valid(Job job) =>
         job.Player != null && !job.Player.IsInactive && job.Scene.IsValid() && job.Scene.isLoaded

@@ -15,6 +15,8 @@ internal static class LateJoinIntro
     private static readonly FieldInfo? AnimationCompleted =
         AccessTools.Field(typeof(LoadingUI), "levelAnimationCompleted");
     private static (Room Room, LevelGenerator Scene, int Host)? pending;
+    private static float waitStarted;
+    private static float lastWaitLog;
 
     internal static void Install(Harmony harmony)
     {
@@ -39,6 +41,8 @@ internal static class LateJoinIntro
                 return;
             }
             pending = (room, scene, sender);
+            waitStarted = Time.unscaledTime;
+            lastWaitLog = 0f;
             Debug.Log($"RoomTools late join intro received: view={viewId}.");
         }
     }
@@ -60,14 +64,35 @@ internal static class LateJoinIntro
 
             var director = GameDirector.instance;
             if (!intro.Scene.Generated || !director || AnimationStarted?.GetValue(__instance) is not true)
+            {
+                ReportWait(intro, __instance, director);
                 return;
+            }
 
             var avatar = SemiFunc.PlayerAvatarLocal();
             if (director.currentState == GameDirector.gameState.Start
                 && AnimationCompleted?.GetValue(__instance) is false && avatar && avatar.photonView
                 && avatar.photonView.Owner == PhotonNetwork.LocalPlayer && OwnAnimationCompleted(avatar))
+            {
                 AnimationCompleted.SetValue(__instance, true);
+                return;
+            }
+            ReportWait(intro, __instance, director);
         }
+    }
+
+    // 收到确认后仍停在加载界面时，记录客机侧缺的是场景、动画还是状态切换。
+    private static void ReportWait((Room Room, LevelGenerator Scene, int Host) intro, LoadingUI ui, GameDirector? director)
+    {
+        float now = Time.unscaledTime;
+        if (now - waitStarted < 10f || now - lastWaitLog < 10f)
+            return;
+        lastWaitLog = now;
+        var avatar = SemiFunc.PlayerAvatarLocal();
+        LateJoining.Instance?.Diag($"Late join intro waiting: view={(intro.Scene.PhotonView ? intro.Scene.PhotonView.ViewID : 0)}, "
+            + $"seconds={Mathf.FloorToInt(now - waitStarted)}, generated={intro.Scene.Generated}, "
+            + $"animStarted={AnimationStarted?.GetValue(ui) is true}, animDone={AnimationCompleted?.GetValue(ui) is true}, "
+            + $"state={(director ? director.currentState.ToString() : "none")}, avatar={avatar && avatar.photonView}.");
     }
 
     // 原版进入 Main 前会停用 LoadingUI，因此从 GameDirector 回报这次开始已完成。
