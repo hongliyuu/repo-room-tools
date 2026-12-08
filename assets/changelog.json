@@ -1,8 +1,109 @@
 {
   "entries": [
     {
-      "version": "0.0.1",
+      "version": "0.1.0",
       "date": "2026-12-08",
+      "sections": [
+        {
+          "kind": "added",
+          "items": [
+            {
+              "zh": "更新日志页签：按版本查看改动，雷霆商店有新版本时页内提示。",
+              "en": "Changelog tab listing changes per version, with a notice when Thunderstore has a newer build."
+            },
+            {
+              "zh": "左下角对局状态面板：玩家名单，可分别开关血量和距本机距离。",
+              "en": "Match status panel in the lower-left: player roster with separate health and distance toggles."
+            },
+            {
+              "zh": "场上载具列表与载具标签显示车上存放的金额。",
+              "en": "Vehicle lists and labels show the value stored in each vehicle."
+            },
+            {
+              "zh": "场上物品列表按「装备」和「贵重物」分成两个页签。",
+              "en": "On-field item list split into Equipment and Valuables tabs."
+            },
+            {
+              "zh": "透视中的装饰箱可以单独开关，并单独配色。",
+              "en": "Cosmetic crates get their own ESP toggle and colour."
+            },
+            {
+              "zh": "小地图改用原版相机渲染到高清纹理，画面更清晰。",
+              "en": "Minimap now renders through the game camera at higher resolution."
+            },
+            {
+              "zh": "设置里可以恢复默认配置。",
+              "en": "Restore defaults from the settings page."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "zh": "面板重做：侧栏工作区、统一卡片与底部状态栏。",
+              "en": "Menu rebuilt around sidebar workspaces, unified cards and a status bar."
+            },
+            {
+              "zh": "大厅玩家名单改为全屏双列，人多时自动缩小行距，不再压字。",
+              "en": "Lobby roster is now a full-screen two-column list that scales line spacing for large lobbies."
+            },
+            {
+              "zh": "左下角不再显示金额与收集进度，改为玩家名单。",
+              "en": "The haul total and progress readout is replaced by the player roster."
+            },
+            {
+              "zh": "发车、踢人等操作按角色放开；管理员请求与抽奖增加频率限制。",
+              "en": "Depart and kick follow the player role; admin requests and draws are rate limited."
+            },
+            {
+              "zh": "不再代为运行第三方模组，只保留加载列表、配置编辑与安装建议。",
+              "en": "Third-party mods are no longer driven by RoomTools; only listing, config editing and install suggestions remain."
+            },
+            {
+              "zh": "第三人称与灵魂出窍的快捷键受各自开关控制。",
+              "en": "Third-person and out-of-body shortcuts now follow their own toggles."
+            }
+          ]
+        },
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "zh": "商店买下的物品按实际数量带进对局，不再只带一件。",
+              "en": "Purchased items carry into the run at the purchased count instead of a single unit."
+            },
+            {
+              "zh": "商店与中途加入阶段不显示玩家血量和距离。",
+              "en": "Player health and distance now show in the shop and for late joins."
+            },
+            {
+              "zh": "灵魂出窍时本体跟着视角扭头。",
+              "en": "The body no longer turns with the camera while out of body."
+            },
+            {
+              "zh": "中途加入失败后房间被关闭。",
+              "en": "A failed late join no longer closes the room."
+            },
+            {
+              "zh": "手推车跨坑下坠、坑口升降不同步、下车后僵直。",
+              "en": "Fixed carts dropping across pits, desynced dock lifts and post-exit stagger."
+            },
+            {
+              "zh": "货舱吸货触发软锁补刷。",
+              "en": "Cargo intake no longer triggers a soft-lock respawn."
+            },
+            {
+              "zh": "大厅名单跑出面板或被遮挡。",
+              "en": "The lobby roster no longer overflows or gets clipped."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.0.1",
+      "date": "2026-12-04",
       "sections": [
         {
           "kind": "added",
@@ -12,8 +113,8 @@
               "en": "Room tools: capacity, permissions, roster and admission control."
             },
             {
-              "zh": "玩家工具：复活、禁入、能力开关与对局状态面板。",
-              "en": "Player tools: revive, bans, ability switches and the match status panel."
+              "zh": "玩家工具：复活、禁入、能力开关与管理员操作。",
+              "en": "Player tools: revive, bans, ability switches and admin actions."
             },
             {
               "zh": "显示：透视标签、小地图与场上物品和载具列表。",
