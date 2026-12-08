@@ -45,6 +45,8 @@ internal sealed class OutOfBodyCamera
             prefix: new HarmonyMethod(typeof(OutOfBodyCamera), nameof(BeforeAimUpdate)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerLocalCamera), "LateUpdate"),
             postfix: new HarmonyMethod(typeof(OutOfBodyCamera), nameof(AfterLocalCamera)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(PlayerVisionTarget), "Update"),
+            postfix: new HarmonyMethod(typeof(OutOfBodyCamera), nameof(AfterVisionTarget)));
         overrideTimer = AccessTools.FieldRefAccess<CameraPosition, float>("overridePositionTimer");
         instance = this;
     }
@@ -202,9 +204,6 @@ internal sealed class OutOfBodyCamera
         CameraPosition.instance!.OverridePosition(position, 0.05f);
         if (Camera.main)
             Camera.main.transform.rotation = rotation;
-        // 本地相机/视觉目标保持出窍瞬间的朝向，自由视角只作用于渲染相机，避免本体扭头。
-        if (avatar.localCamera)
-            avatar.localCamera.transform.rotation = cameraRotation;
         if (avatar.playerAvatarVisuals)
             avatar.playerAvatarVisuals.ShowSelfOverride(0.15f);
 
@@ -245,6 +244,17 @@ internal sealed class OutOfBodyCamera
         __instance.transform.rotation = camera.cameraRotation;
         if (Camera.main)
             Camera.main.transform.rotation = camera.Rotation;
+    }
+
+    // 视觉目标原本跟随 Camera.main，自由视角一转本体就扭头；出窍期间锁定在出窍瞬间的朝向。
+    private static void AfterVisionTarget(PlayerVisionTarget __instance)
+    {
+        if (instance is not { Active: true } camera)
+            return;
+        var avatar = PlayerAvatar.instance;
+        if (!avatar || __instance.transform != avatar.transform || !__instance.VisionTransform)
+            return;
+        __instance.VisionTransform.rotation = camera.cameraRotation;
     }
 
     private Quaternion Rotation => Quaternion.Euler(pitch, yaw, 0f);
