@@ -7,6 +7,7 @@ using RoomTools.Features.Changelog;
 using RoomTools.Features.Display;
 using RoomTools.Features.Items;
 using RoomTools.Features.Players;
+using RoomTools.Features.Rooms;
 using RoomTools.Features.Saves;
 using RoomTools.Features.Vehicles;
 using RoomTools.Game;
@@ -266,6 +267,16 @@ internal sealed class RoomToolsRuntime : IDisposable
     private void InstallMenuPatches()
     {
         lifetime.Install("menu-input", ModalInputPatches.Install);
+        lifetime.Install("presence", harmony =>
+        {
+            PlayerPresence.Install(harmony);
+            PlayerPresence.Joined += OnPlayerJoined;
+            PlayerPresence.Left += OnPlayerLeft;
+        }, () =>
+        {
+            PlayerPresence.Joined -= OnPlayerJoined;
+            PlayerPresence.Left -= OnPlayerLeft;
+        });
         var playerList = new NativePlayerListLayout();
         lifetime.Install("player-list", harmony =>
         {
@@ -280,6 +291,10 @@ internal sealed class RoomToolsRuntime : IDisposable
             }
         });
     }
+
+    private void OnPlayerJoined(string name) => menu?.ShowPlayerJoined(name);
+
+    private void OnPlayerLeft(string name) => menu?.ShowPlayerLeft(name);
 
     private void InstallLateJoining(LateJoining joins)
     {

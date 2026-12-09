@@ -34,6 +34,7 @@ internal sealed class MatchStatusHud : VisualElement
     private readonly List<PlayerSummary> roster = new();
     private string? noticeText;
     private float noticeStarted;
+    private Room? lastRoom;
 
     internal MatchStatusHud(UiText text, MatchStatusSettings settings, ConfigEntry<KeyboardShortcut> toggleShortcut)
     {
@@ -76,12 +77,16 @@ internal sealed class MatchStatusHud : VisualElement
         style.left = 16;
     }
 
-    internal void ShowPlayerJoined(string name) => ShowNotice(text.Format("playerJoinedNotice", name));
+    internal void ShowPlayerJoined(string name) => ShowNotice(text.Format("playerJoinedNotice", NoticeName(name)));
 
-    internal void ShowPlayerLeft(string name) => ShowNotice(text.Format("playerLeftNotice", name));
+    internal void ShowPlayerLeft(string name) => ShowNotice(text.Format("playerLeftNotice", NoticeName(name)));
+
+    // 昵称缺失时用占位名，避免提示只剩「加入了房间」。
+    private string NoticeName(string name) => string.IsNullOrWhiteSpace(name) ? text["unnamed"] : name;
 
     internal void Refresh(Room? current)
     {
+        lastRoom = current;
         bool enabled = settings.Enabled.Value;
         ApplyCorner();
 
@@ -89,6 +94,7 @@ internal sealed class MatchStatusHud : VisualElement
             && Time.unscaledTime - noticeStarted < settings.NoticeSeconds.Value;
         if (!hasNotice)
             noticeText = null;
+        notice.text = noticeText ?? string.Empty;
         notice.style.display = hasNotice ? DisplayStyle.Flex : DisplayStyle.None;
 
         bool hasRoom = enabled && settings.Room.Value && current != null;
@@ -188,6 +194,8 @@ internal sealed class MatchStatusHud : VisualElement
             return;
         noticeText = message;
         noticeStarted = Time.unscaledTime;
+        // 事件随时可能到达，立即刷新一次，不必等下一轮房间检查。
+        Refresh(lastRoom);
     }
 
     private void ApplyCorner()
