@@ -616,6 +616,8 @@ internal static class EnglishText
         ["loadPanelLogHint"] = "Write visibility changes and blockers to the BepInEx log.",
         ["lateJoinLog"] = "Late join log",
         ["lateJoinLogHint"] = "Write late-join access, stage changes, world sync and intro waits to the BepInEx log; warnings and errors always show.",
+        ["minimapLog"] = "Minimap log",
+        ["minimapLogHint"] = "Write minimap visibility decisions and camera state changes to the BepInEx log.",
         ["loadReady"] = "Spawned",
         ["loadLocalReady"] = "Local spawn",
         ["loadEnemies"] = "Enemies",

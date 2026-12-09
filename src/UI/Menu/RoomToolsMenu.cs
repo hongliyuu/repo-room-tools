@@ -39,6 +39,7 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly LateJoining lateJoining;
     private readonly LabelSettings labelSettings;
     private readonly MinimapSettings minimapSettings;
+    private readonly ConfigEntry<bool> minimapLog;
     private readonly EnemyHealthSync enemyHealthSync;
     private readonly ConfigEntry<KeyboardShortcut> toggleShortcut;
     private readonly ConfigEntry<KeyboardShortcut> rosterShortcut;
@@ -78,7 +79,7 @@ internal sealed class RoomToolsMenu : IDisposable
 
     internal RoomToolsMenu(ConfigFile config, ManualLogSource logger, Transform parent, LoadingStatus loadingStatus,
         LateJoining lateJoining, LabelSettings labelSettings, MinimapSettings minimapSettings, EnemyHealthSync enemyHealthSync,
-        ChangelogDocument changelog)
+        ConfigEntry<bool> minimapLog, ChangelogDocument changelog)
     {
         this.config = config;
         this.logger = logger;
@@ -87,6 +88,7 @@ internal sealed class RoomToolsMenu : IDisposable
         this.lateJoining = lateJoining;
         this.labelSettings = labelSettings;
         this.minimapSettings = minimapSettings;
+        this.minimapLog = minimapLog;
         this.enemyHealthSync = enemyHealthSync;
         this.changelog = changelog;
         updateCheck = new ChangelogUpdateCheck(changelog.CurrentVersion);
@@ -235,7 +237,7 @@ internal sealed class RoomToolsMenu : IDisposable
         {
             var settings = new SettingsPage(text, toggleShortcut, shortcutCapture, languagePreference, themePreference, interfaceScale, musicMode,
                 percent => window?.SetScale(percent), key => settingsSaveFailure = key, RestoreDefaults);
-            var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog);
+            var log = new ActivityPage(text, activity, loadingPerformanceLog, loadingPanelLog, lateJoinLog, minimapLog);
             var changelogPage = new ChangelogPage(text, changelog, updateCheck, MarkChangelogRead);
             Watch(log, log.Refresh);
             Watch(changelogPage, changelogPage.Refresh);
@@ -319,7 +321,7 @@ internal sealed class RoomToolsMenu : IDisposable
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
         matchStatusHud = new MatchStatusHud(text, matchStatusSettings, toggleShortcut);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
-        minimap = new Minimap(minimapSettings);
+        minimap = new Minimap(minimapSettings, minimapLog, msg => logger.LogInfo(msg));
         var pages = pageFactories.Select(build => build(text)).ToArray();
         window = new RoomToolsWindow(parent, text, loadingPanel, matchStatusHud, worldLabels, minimap, layout,
             interfaceScale.Value, pages);

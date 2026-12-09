@@ -1,4 +1,5 @@
 using System.Reflection;
+using BepInEx.Configuration;
 using HarmonyLib;
 using RoomTools.Game;
 using UnityEngine;
@@ -15,15 +16,21 @@ internal sealed class Minimap : VisualElement
     private const int HudTextureSize = 1024;
     private static readonly FieldInfo? ToolActive = AccessTools.Field(typeof(MapToolController), "Active");
     private readonly MinimapSettings settings;
+    private readonly ConfigEntry<bool> logEnabled;
+    private readonly System.Action<string> log;
     private Camera? mapCamera;
     private Camera? renderCamera;
     private RenderTexture? hudTexture;
     private float nextCameraSearch;
     private bool forcedActive;
+    private bool lastGameplay;
+    private string? lastDiag;
 
-    internal Minimap(MinimapSettings settings)
+    internal Minimap(MinimapSettings settings, ConfigEntry<bool> logEnabled, System.Action<string> log)
     {
         this.settings = settings;
+        this.logEnabled = logEnabled;
+        this.log = log;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
         style.overflow = Overflow.Hidden;
@@ -41,11 +48,13 @@ internal sealed class Minimap : VisualElement
 
     internal void Refresh(bool gameplay)
     {
+        lastGameplay = gameplay;
         if (!settings.Enabled.Value || !gameplay || !SemiFunc.RunIsLevel()
             || !GameDirector.instance || GameDirector.instance.currentState != GameDirector.gameState.Main
             || !LevelGenerator.Instance)
         {
             Disable(restoreMap: true);
+            Diag("gate");
             return;
         }
 
@@ -53,12 +62,14 @@ internal sealed class Minimap : VisualElement
         if (MapToolController.instance && ToolActive?.GetValue(MapToolController.instance) is true)
         {
             Disable(restoreMap: false);
+            Diag("mapTool");
             return;
         }
 
         if (!Map.Instance)
         {
             Disable(restoreMap: true);
+            Diag("noMap");
             return;
         }
 
@@ -74,6 +85,7 @@ internal sealed class Minimap : VisualElement
         {
             // 相机还没就绪时保持地图激活继续等，这里收回 Active 会让画面停住。
             HideHud();
+            Diag("noRenderCamera");
             return;
         }
 
@@ -82,6 +94,26 @@ internal sealed class Minimap : VisualElement
         style.backgroundImage = new StyleBackground(Background.FromRenderTexture(hudTexture!));
         style.display = DisplayStyle.Flex;
         MapOverlayState.Active = true;
+        Diag("shown");
+    }
+
+    // 只在判定结果变化时打一条，把全部条件值带上，便于定位关卡内为何不显示。
+    private void Diag(string reason)
+    {
+        if (!logEnabled.Value)
+        {
+            lastDiag = null;
+            return;
+        }
+        if (lastDiag == reason)
+            return;
+        lastDiag = reason;
+        var director = GameDirector.instance;
+        var tool = MapToolController.instance;
+        log($"[Minimap] stop={reason} enabled={settings.Enabled.Value} gameplay={lastGameplay} "
+            + $"level={SemiFunc.RunIsLevel()} state={(director ? director.currentState.ToString() : "none")} "
+            + $"gen={(bool)LevelGenerator.Instance} tool={(tool && ToolActive?.GetValue(tool) is true)} "
+            + $"map={(bool)Map.Instance} cam={(bool)mapCamera} render={(bool)renderCamera}");
     }
 
     // 复制原版地图相机：视野、剔除层、裁剪距离全部继承，只把渲染目标换成自己的高分辨率纹理。

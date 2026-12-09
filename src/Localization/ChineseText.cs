@@ -616,6 +616,8 @@ internal static class ChineseText
         ["loadPanelLogHint"] = "在面板显示条件变化时，把状态和失败原因记录到 BepInEx 日志。",
         ["lateJoinLog"] = "中途加入日志",
         ["lateJoinLogHint"] = "把中途加入的准入、阶段变化、世界同步和开场等待记录到 BepInEx 日志；警告和错误始终输出。",
+        ["minimapLog"] = "小地图日志",
+        ["minimapLogHint"] = "把小地图显示判定与相机状态变化记录到 BepInEx 日志。",
         ["loadReady"] = "确认生成",
         ["loadLocalReady"] = "本机出生",
         ["loadEnemies"] = "确认敌人",

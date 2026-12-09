@@ -29,6 +29,7 @@ internal sealed class RoomToolsRuntime : IDisposable
     private ConfigEntry<bool> loadingPerformanceLog = null!;
     private ConfigEntry<bool> loadingPanelLog = null!;
     private ConfigEntry<bool> lateJoinLog = null!;
+    private ConfigEntry<bool> minimapLog = null!;
     private PlayerAbilities playerAbilities = null!;
     private ThirdPersonCamera thirdPerson = null!;
     private OutOfBodyCamera outOfBody = null!;
@@ -84,6 +85,8 @@ internal sealed class RoomToolsRuntime : IDisposable
         loadingPanelLog = config.Bind("Diagnostics", "LoadingPanel", false, "Log loading panel visibility changes and blockers.");
         lateJoinLog = config.Bind("Diagnostics", "LateJoin", false,
             "Log late-join access, arrival stages, world sync and intro waits.");
+        minimapLog = config.Bind("Diagnostics", "Minimap", false,
+            "Log minimap visibility decisions and camera state to the BepInEx log.");
         var reviveRules = new ReviveRules(config);
         crouchHeal = new CrouchHealRules(config);
         playerActions = new PlayerActions(reviveRules, activity, logger, () => activeRoom, () => menu?.InvalidatePlayers());
@@ -99,7 +102,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config);
         lifetime.Add(roomStateSync.Dispose);
         menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, minimapSettings, enemyHealthSync,
-            new ChangelogDocument(pluginVersion));
+            minimapLog, new ChangelogDocument(pluginVersion));
         lifetime.Add(menu.Dispose);
         menu.AddRoom(preventDeletion, restartAfterWipe, activity);
         menu.AddPlayers(playerActions, reviveRules, playerBans, roomAdmins, activity, playerAbilities);

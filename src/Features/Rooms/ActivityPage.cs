@@ -22,7 +22,7 @@ internal sealed class ActivityPage : VisualElement
     private int revision = -1;
 
     internal ActivityPage(UiText text, RoomActivity activity, ConfigEntry<bool> loadingPerformanceLog,
-        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog)
+        ConfigEntry<bool> loadingPanelLog, ConfigEntry<bool> lateJoinLog, ConfigEntry<bool> minimapLog)
     {
         this.text = text;
         this.activity = activity;
@@ -42,6 +42,8 @@ internal sealed class ActivityPage : VisualElement
             enabled => loadingPanelLog.Value = enabled).tooltip = text["loadPanelLogHint"];
         AddCompactSwitch(diagnostics, text["lateJoinLog"], lateJoinLog.Value,
             enabled => lateJoinLog.Value = enabled).tooltip = text["lateJoinLogHint"];
+        AddCompactSwitch(diagnostics, text["minimapLog"], minimapLog.Value,
+            enabled => minimapLog.Value = enabled).tooltip = text["minimapLogHint"];
         search = MakeTextField(250, TextAnchor.MiddleLeft);
         search.style.maxWidth = Length.Percent(100);
         search.textEdition.placeholder = text["activitySearch"];
