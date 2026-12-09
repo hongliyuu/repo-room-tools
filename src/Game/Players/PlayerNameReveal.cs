@@ -19,9 +19,11 @@ internal static class PlayerNameReveal
 
     internal static void Tick(float now, bool overlayActive)
     {
-        if (!overlayActive)
+        // 原作只在关卡对局中检测名字；大厅与菜单场景即使残留地图激活状态也必须退出。
+        if (!overlayActive || SemiFunc.MenuLevel() || !GameDirector.instance
+            || GameDirector.instance.currentState != GameDirector.gameState.Main)
         {
-            // 小地图收起后立刻恢复原版状态，下次打开时不必等满一个间隔。
+            // 小地图收起或离开关卡后立刻恢复原版状态，下次打开时不必等满一个间隔。
             nextCheck = 0f;
             return;
         }
