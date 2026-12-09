@@ -139,6 +139,10 @@ internal sealed class OutOfBodyCamera
             return;
         Active = false;
 
+        // 先解除转身锁定，不等 Apply 留下的计时器自然到期。
+        if (PlayerController.instance)
+            PlayerController.instance.OverrideDisableTurn(0f);
+
         if (CameraPosition.instance)
             overrideTimer(CameraPosition.instance) = 0f;
 
@@ -223,9 +227,13 @@ internal sealed class OutOfBodyCamera
             body.angularVelocity = Vector3.zero;
         }
 
-        // 本体保持原地，禁用移动、抓取和交互，但保留相机输入。
-        if (PlayerController.instance)
-            PlayerController.instance.InputDisable(0.2f);
+        // 本体保持原地：禁用移动、抓取和转身。转身锁定同时让 PlayerVisionTarget 不再把自由视角写进联网朝向，
+        // 否则本机看到的是静止的自己，队友却看到角色跟着自由相机扭头。
+        if (PlayerController.instance is { } controller)
+        {
+            controller.InputDisable(0.2f);
+            controller.OverrideDisableTurn(0.2f);
+        }
     }
 
     private static bool BeforeAimUpdate()
