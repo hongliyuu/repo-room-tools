@@ -57,11 +57,16 @@ internal sealed class ThirdPersonCamera
 
     internal bool Toggle()
     {
-        if (!Available || !Enabled.Value || !CanUse(CameraPosition.instance))
+        if (!Available || !Enabled.Value)
             return false;
-        active = !active;
-        if (!active)
+        if (active)
+        {
             Reset();
+            return true;
+        }
+        if (!CanUse(CameraPosition.instance))
+            return false;
+        active = true;
         return true;
     }
 
@@ -82,6 +87,12 @@ internal sealed class ThirdPersonCamera
     internal void Reset()
     {
         active = false;
+        Release();
+    }
+
+    // 临时不可用（看地图、开车、倒地、被其他相机接管、贴墙、切关）只交还镜头，退出第三人称只走 Reset。
+    internal void Release()
+    {
         if (Owns(ownedCamera))
             overrideTimer(ownedCamera!) = 0f;
         ownedCamera = null;
@@ -123,9 +134,15 @@ internal sealed class ThirdPersonCamera
         if (camera != CameraPosition.instance)
             return;
 
-        if (!Enabled.Value || !active || !CanUse(camera))
+        if (!Enabled.Value || !active)
         {
             Reset();
+            return;
+        }
+
+        if (!CanUse(camera))
+        {
+            Release();
             return;
         }
 
@@ -135,7 +152,7 @@ internal sealed class ThirdPersonCamera
 
         if (overrideActive(camera) && !Owns(camera))
         {
-            Reset();
+            Release();
             return;
         }
 
@@ -151,7 +168,7 @@ internal sealed class ThirdPersonCamera
 
         if (maximum < MinimumClearDistance)
         {
-            Reset();
+            Release();
             return;
         }
 

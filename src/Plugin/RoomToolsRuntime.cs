@@ -421,7 +421,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         EnemyControls.ResetFreezes();
         EnemyControls.ResetMenuKills();
         playerAbilities.StopFlight();
-        thirdPerson.Reset();
+        thirdPerson.Release();
         outOfBody.Reset();
         playerActions.Reset();
         checkpoints.Reset();
