@@ -203,9 +203,14 @@ internal sealed class SceneObjectsList : VisualElement
     private List<string> Choices() => new[] { text["spawnAll"] }
         .Concat(subCategories.Select(key => text[key])).ToList();
 
-    private bool InKind(SceneItems.Entry item) => valuables
-        ? item.Category is SceneItems.Kind.Valuable or SceneItems.Kind.Orb or SceneItems.Kind.CosmeticBox
-        : item.Category == SceneItems.Kind.Equipment;
+    private bool InKind(SceneItems.Entry item)
+    {
+        if (showVehicles)
+            return item.Category == SceneItems.Kind.Vehicle;
+        if (valuables)
+            return item.Category is SceneItems.Kind.Valuable or SceneItems.Kind.Orb or SceneItems.Kind.CosmeticBox;
+        return item.Category == SceneItems.Kind.Equipment;
+    }
 
     private static bool MatchesCategory(SceneItems.Entry item, string key)
     {
