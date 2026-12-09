@@ -1,6 +1,6 @@
 {
   "name": "RoomTools",
-  "version_number": "0.1.0",
+  "version_number": "0.1.1",
   "website_url": "",
   "description": "Host tools and room management for R.E.P.O. Manage players, late joins, saves, levels, and items. Press Insert to open. R.E.P.O. 房主与房间管理工具。",
   "dependencies": [

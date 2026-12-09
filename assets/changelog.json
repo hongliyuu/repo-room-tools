@@ -1,6 +1,47 @@
 {
   "entries": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-09",
+      "sections": [
+        {
+          "kind": "added",
+          "items": [
+            {
+              "zh": "对局状态面板显示房主标识与打开面板快捷键，房间信息改为单行。",
+              "en": "Match status panel shows the host marker and the panel shortcut, with room details on a single line."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "zh": "移除房主转让与房主接管逻辑；玩家行血量改为绿色、距离改为黄色，并统一间距。",
+              "en": "Removed host transfer and host takeover; player rows use green health, yellow distance and consistent spacing."
+            }
+          ]
+        },
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "zh": "修复加载面板在关卡生成过渡期不显示，以及加入与离开提示不显示。",
+              "en": "Fixed the loading panel during level generation and missing join/leave notices."
+            },
+            {
+              "zh": "第三人称不再因开地图、开车、贴墙、倒地或切关被关闭。",
+              "en": "Third-person mode no longer turns off when opening the map, driving, facing a wall, going down or changing levels."
+            },
+            {
+              "zh": "灵魂出窍时队友看到本体扭头的问题；小地图打开与大厅场景中队友名字的显示异常。",
+              "en": "Teammates no longer see your body turn while out of body; fixed teammate names with the minimap open and in lobby scenes."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-08",
       "sections": [
