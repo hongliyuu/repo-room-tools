@@ -59,9 +59,11 @@ internal sealed class ChangelogPage : VisualElement
     private VisualElement BuildEntry(ChangelogEntry entry)
     {
         var block = new VisualElement();
+        block.style.flexShrink = 0;
         block.style.marginBottom = 18;
 
         var header = MakeActionRow();
+        header.style.flexShrink = 0;
         var version = MakeHeading(entry.version, SectionTitle);
         version.style.marginBottom = 0;
         header.Add(version);
@@ -81,6 +83,7 @@ internal sealed class ChangelogPage : VisualElement
             if (caption.Length > 0)
             {
                 var title = MakeLabel(caption, SmallText, Accent);
+                title.style.flexShrink = 0;
                 title.style.marginTop = 6;
                 title.style.marginBottom = 2;
                 title.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -90,6 +93,7 @@ internal sealed class ChangelogPage : VisualElement
             foreach (var item in section.items)
             {
                 var line = MakeLabel("· " + Describe(item), BodyText, Ink);
+                line.style.flexShrink = 0;
                 line.style.whiteSpace = WhiteSpace.Normal;
                 line.style.marginBottom = 2;
                 block.Add(line);

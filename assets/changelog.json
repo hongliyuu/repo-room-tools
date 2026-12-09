@@ -1,6 +1,25 @@
 {
   "entries": [
     {
+      "version": "0.1.2",
+      "date": "2026-12-09",
+      "sections": [
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "zh": "载具 → 场上列表为空的问题。",
+              "en": "Empty on-field vehicle list in the Vehicles page."
+            },
+            {
+              "zh": "更新日志内容过多时条目文字重叠的问题。",
+              "en": "Overlapping entries in the changelog when the list is long."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.1.1",
       "date": "2026-12-09",
       "sections": [

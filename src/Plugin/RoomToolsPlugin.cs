@@ -10,7 +10,7 @@ namespace RoomTools;
 public sealed class RoomToolsPlugin : BaseUnityPlugin
 {
     private const string PluginId = "hongliyuu.roomtools";
-    private const string PluginVersion = "0.1.1";
+    private const string PluginVersion = "0.1.2";
     private RoomToolsRuntime? runtime;
 
     // BepInEx 创建插件后启动 RoomTools，再把 Unity 场景事件转给运行模块。

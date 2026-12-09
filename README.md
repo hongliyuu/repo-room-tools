@@ -1,7 +1,7 @@
 # RoomTools
 
-R.E.P.O. 房主工具与房间管理模组，当前版本 `0.1.1`。按 `Insert` 打开面板。  
-Host tools and room management for R.E.P.O., currently `0.1.1`. Press `Insert` to open.
+R.E.P.O. 房主工具与房间管理模组，当前版本 `0.1.2`。按 `Insert` 打开面板。  
+Host tools and room management for R.E.P.O., currently `0.1.2`. Press `Insert` to open.
 
 **QQ 游戏交流群 235823110** · QQ community for game discussion and mod feedback.
 
