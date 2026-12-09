@@ -47,11 +47,6 @@ internal sealed partial class PlayersPage : VisualElement
             && ((canManage && (down ? PlayerRoster.CanStandUp(controlTarget) : PlayerRoster.CanKnockdown(controlTarget)))
                 || admins.CanAct(controlTarget, knockdownAction)));
         SetControlEnabled(kick, canKick);
-        SetControlEnabled(transfer, canManage && selection is { } transferTarget
-            && PlayerRoster.CanTransferHost(transferTarget));
-        transfer.tooltip = selection is { } transferHint
-            && PlayerAbilities.RoomToolsInstalled(transferHint) != true
-            ? text["roomTransferHostNeedsMod"] : text["roomTransferHostHint"];
         bool canBan = selection is { } banTarget && (bans.CanBan(banTarget)
             || admins.CanAct(banTarget, RoomAdmins.Action.BanRoom));
         SetControlEnabled(banRoom, canBan);
@@ -224,19 +219,6 @@ internal sealed partial class PlayersPage : VisualElement
             { } result => text.Format("outfitCopiedPartial", result.Skipped),
         };
         notify(message, outcome != null);
-    }
-
-    private void AskTransferHost()
-    {
-        if (selection is not { } player || !PlayerRoster.CanTransferHost(player))
-            return;
-        ConfirmationOverlay.Show(transfer, text["roomTransferHostConfirm"],
-            () =>
-            {
-                bool transferred = PlayerRoster.TryTransferHost(player);
-                notify(text[transferred ? "roomTransferHostDone" : "playerActionUnavailable"], transferred);
-                RefreshActions();
-            }, text.Format("roomTransferHostPrompt", DisplayName(player)), caution: true);
     }
 
     private void AskKick()

@@ -89,13 +89,6 @@ internal sealed partial class RoomAdmins : IDisposable
         && PlayerAbilities.RoomToolsInstalled(target) == true;
     internal bool HasGrant(PlayerSummary target) => target.AccountId is { } id && grants.ContainsKey(id);
 
-    // 房主交接时把旧房主当前房间内的管理员角色带入本局，但不写入新房主的管理员名单。
-    internal void AdoptRoles()
-    {
-        foreach (int actor in roles)
-            inheritedRoles.Add(actor);
-        Revision++;
-    }
     internal bool CanRequest => room != null && room == RoomControls.CurrentRoom && host == room.MasterClientId
         && room != RoomControls.HostRoom && PhotonNetwork.LocalPlayer is { } local && IsAdmin(local.ActorNumber);
     internal static bool CanAdminRequest => Instance?.CanRequest == true;

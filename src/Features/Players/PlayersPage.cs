@@ -30,7 +30,6 @@ internal sealed partial class PlayersPage : VisualElement
     private readonly Button rescue;
     private readonly Button kill;
     private readonly Button knockdown;
-    private readonly Button transfer;
     private readonly (PlayerRoster.Move Move, Button Button)[] moveButtons;
     private readonly Button kick;
     private readonly Button banRoom;
@@ -177,7 +176,6 @@ internal sealed partial class PlayersPage : VisualElement
         admin = AddAction(access, "adminGrant", ToggleAdmin);
 
         var moderation = AddGroup("playerModerationGroup", out _);
-        transfer = AddAction(moderation, "roomTransferHost", AskTransferHost, ButtonTone.Caution);
         kick = AddAction(moderation, "kickPlayer", AskKick, ButtonTone.Destructive);
         banRoom = AddAction(moderation, "banRoom", () => AskBan(false), ButtonTone.Destructive);
         banPermanent = AddAction(moderation, "banPermanent", () => AskBan(true), ButtonTone.Destructive);

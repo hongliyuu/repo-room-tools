@@ -18,16 +18,10 @@ internal sealed partial class RoomStateSync : IDisposable
         "LateJoining", "Revival", "CrouchHeal", "Round", "Shop", "ShopDraw", "Enemies",
         "Items", "ChargingStation", "Vehicles", "TeamUpgrades",
     };
-    private static readonly HashSet<string> MigrationSections = new(StringComparer.Ordinal)
-    {
-        "LateJoining", "Revival", "Round",
-    };
     internal static bool IsSharedSection(string section) => SharedSections.Contains(section);
     internal static RoomStateSync? Instance { get; private set; }
     private readonly LoadBalancingClient client = PhotonNetwork.NetworkingClient;
     private readonly TeamUpgrades upgrades;
-    private readonly LateJoining lateJoining;
-    private readonly RoomAdmins admins;
     private readonly LoadingStatus loading;
     private readonly Dictionary<string, ConfigEntryBase> settings = new(StringComparer.Ordinal);
     private readonly Dictionary<int, float> nextReply = new();
@@ -43,17 +37,11 @@ internal sealed partial class RoomStateSync : IDisposable
     private float progressExpires;
     private int[]? upgradeRules;
     private Dictionary<string, object>? hostSettings;
-    private Dictionary<string, object>? lastHostSettings;
-    private int[]? lastUpgradeRules;
-    private int lastHostActor;
     private Dictionary<int, (LoadingStatus.Stage Phase, int Seconds)>? progress;
 
-    internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config, RoomAdmins admins,
-        LateJoining lateJoining)
+    internal RoomStateSync(TeamUpgrades upgrades, LoadingStatus loading, ConfigFile config)
     {
         this.upgrades = upgrades;
-        this.lateJoining = lateJoining;
-        this.admins = admins;
         this.loading = loading;
         foreach (var entry in config)
             if (SharedSections.Contains(entry.Key.Section) && IsSharedValueType(entry.Value.SettingType))
@@ -172,9 +160,6 @@ internal sealed partial class RoomStateSync : IDisposable
         request = 0;
         hostSettings = ValidateSettings(values);
         upgradeRules = ValidRules(receivedRules) ? receivedRules : null;
-        lastHostSettings = hostSettings;
-        lastUpgradeRules = upgradeRules;
-        lastHostActor = host;
         rulesExpire = now + 4.5f;
         progress = view != 0 ? ReadProgress(room, receivedRows) : null;
         progressExpires = now + 2.5f;

@@ -155,27 +155,6 @@ internal sealed partial class TeamUpgrades
 
     internal Rule GetRule(int index) => rules[index];
 
-    // 房主交接时只接管共享开关和上限；当前队伍等级仍由 StatsManager 中的实际值恢复。
-    internal void AdoptHostRules(int[] values)
-    {
-        if (values.Length != Attributes.Length + 1 || values[0] is not (0 or 1))
-            return;
-        for (int i = 0; i < Attributes.Length; i++)
-        {
-            int limit = values[i + 1];
-            if (limit < 0 || limit > Attributes[i].Maximum)
-                return;
-        }
-        shareUpgrades.Value = values[0] == 1;
-        for (int i = 0; i < Attributes.Length; i++)
-        {
-            int limit = values[i + 1];
-            savedLimits[i].Value = limit;
-            rules[i].Limit = limit;
-        }
-        ResetTeamLevels();
-    }
-
     internal bool RequiresPlayerIdentity => Shared || temporary.Count > 0
         || rules.Any(rule => rule.Limit > 0 || rule.TeamLevel.HasValue);
 

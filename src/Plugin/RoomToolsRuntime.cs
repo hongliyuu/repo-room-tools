@@ -95,7 +95,7 @@ internal sealed class RoomToolsRuntime : IDisposable
         ConfigureVehicles();
         var (preventDeletion, restartAfterWipe) = ConfigureSaves(activity);
         // 房间同步在功能配置全部绑定后收集设置，晚加入补丁则在菜单建好之后挂载。
-        roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config, roomAdmins, joins);
+        roomStateSync = new RoomStateSync(teamUpgrades, loadingStatus, config);
         lifetime.Add(roomStateSync.Dispose);
         menu = new RoomToolsMenu(config, logger, parent, loadingStatus, joins, labelSettings, minimapSettings, enemyHealthSync,
             new ChangelogDocument(pluginVersion));

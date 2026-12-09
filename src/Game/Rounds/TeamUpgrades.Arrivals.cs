@@ -47,7 +47,7 @@ internal sealed partial class TeamUpgrades
             ApplyCachedUpgrades(avatar, id);
     }
 
-    // 房主端定期核对所有玩家的生命上限和角色缓存升级，覆盖晚加入补发失败或房主交接后的残留。
+    // 房主端定期核对所有玩家的生命上限和角色缓存升级，覆盖晚加入补发失败后的残留。
     internal void RefreshPlayerState()
     {
         if (!HasAuthority || !InRun || !StatsManager.instance)
