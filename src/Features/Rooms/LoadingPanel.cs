@@ -122,8 +122,8 @@ internal sealed partial class LoadingPanel : VisualElement
 
     internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
     {
-        bool loadingNow = loading.CanShow;
-        if (!loadingNow && !expanded)
+        bool hasProgress = loading.HasProgress;
+        if (!loading.CanShow && !expanded)
         {
             Hide();
             return;
@@ -131,14 +131,14 @@ internal sealed partial class LoadingPanel : VisualElement
 
         bool host = RoomControls.HostRoom != null;
         bool interactive = allowInput;
-        if (Visible && !refreshRoster && !loadingNow && ReferenceEquals(displayedRoom, room)
-            && displayedLoading == loadingNow && Interactive == interactive)
+        if (Visible && !refreshRoster && !hasProgress && ReferenceEquals(displayedRoom, room)
+            && displayedLoading == hasProgress && Interactive == interactive)
             return;
 
-        if (!ReferenceEquals(displayedRoom, room) || displayedLoading != loadingNow)
+        if (!ReferenceEquals(displayedRoom, room) || displayedLoading != hasProgress)
             Hide();
         displayedRoom = room;
-        displayedLoading = loadingNow;
+        displayedLoading = hasProgress;
         style.display = DisplayStyle.Flex;
         Interactive = interactive;
         list.SetEnabled(allowInput);
@@ -149,12 +149,12 @@ internal sealed partial class LoadingPanel : VisualElement
                 focused.Blur();
         }
 
-        title.text = text[loadingNow ? "loadingDiagnostics" : "loadRoomPlayers"];
+        title.text = text[hasProgress ? "loadingDiagnostics" : "loadRoomPlayers"];
         bool confirmedProgress = host || loading.HasHostProgress;
-        track.style.display = loadingNow && confirmedProgress ? DisplayStyle.Flex : DisplayStyle.None;
-        count.style.color = loadingNow && loading.SharedDelay ? Warning : Positive;
+        track.style.display = hasProgress && confirmedProgress ? DisplayStyle.Flex : DisplayStyle.None;
+        count.style.color = hasProgress && loading.SharedDelay ? Warning : Positive;
 
-        if (loadingNow)
+        if (hasProgress)
         {
             int total = loading.Roster.Count;
             SetHeight(total);

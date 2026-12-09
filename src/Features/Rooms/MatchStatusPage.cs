@@ -65,5 +65,8 @@ internal sealed class MatchStatusPage : VisualElement
             value => $"{value}s", value => settings.NoticeSeconds.Value = value, width: 170);
         SetControlEnabled(seconds, settings.Notices.Value);
         notices.RegisterValueChangedCallback(evt => SetControlEnabled(seconds, evt.newValue));
+
+        AddCompactSwitch(body, text["matchStatusShortcutToggle"], settings.Shortcut.Value,
+            value => settings.Shortcut.Value = value);
     }
 }

@@ -22,6 +22,8 @@ internal sealed class MatchStatusSettings
         PlayerDistance = config.Bind("MatchStatus", "PlayerDistance", true,
             "Show each player's distance from you in the player list.");
         Notices = config.Bind("MatchStatus", "Notices", true, "Show player join and leave notices.");
+        Shortcut = config.Bind("MatchStatus", "ShortcutHint", true,
+            "Show the RoomTools panel shortcut under the match status HUD.");
         NoticeSeconds = config.Bind("MatchStatus", "NoticeSeconds", 10,
             new ConfigDescription("How long join and leave notices stay visible, in seconds.",
                 new AcceptableValueRange<int>(1, 30)));
@@ -34,5 +36,6 @@ internal sealed class MatchStatusSettings
     internal ConfigEntry<bool> PlayerHealth { get; }
     internal ConfigEntry<bool> PlayerDistance { get; }
     internal ConfigEntry<bool> Notices { get; }
+    internal ConfigEntry<bool> Shortcut { get; }
     internal ConfigEntry<int> NoticeSeconds { get; }
 }

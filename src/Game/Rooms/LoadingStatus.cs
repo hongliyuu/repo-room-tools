@@ -55,8 +55,19 @@ internal sealed partial class LoadingStatus
     internal List<Entry> Roster { get; } = new();
     internal int ReadyCount { get; private set; }
     internal bool HasHostProgress { get; private set; }
+    // 有生成器进度才按阶段列表展示；没有进度时面板退化为房间成员列表。
+    internal bool HasProgress => Roster.Count > 0;
+
     // 加载期间即使全员就绪也继续显示最后一次状态，等 LevelGenerator 真正离开加载阶段再收起。
-    internal bool CanShow => Roster.Count > 0 && ReadPanelBlockers(RoomControls.CurrentRoom) == PanelBlocker.None;
+    internal bool CanShow => ReadPanelBlockers(RoomControls.CurrentRoom) == PanelBlocker.None
+        || (Roster.Count == 0 && RoomControls.CurrentRoom != null && LoadingScreenVisible());
+
+    // 原版加载屏激活期间，关卡生成器常常还没建好，此时仍要保留面板位置。
+    internal static bool LoadingScreenVisible()
+    {
+        var ui = LoadingUI.instance;
+        return ui && ui.gameObject.activeInHierarchy && RunManager.instance && !SemiFunc.MenuLevel();
+    }
 
     internal static LevelGenerator? ActiveGenerator()
     {

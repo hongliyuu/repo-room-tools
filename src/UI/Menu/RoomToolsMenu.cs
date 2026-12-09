@@ -319,7 +319,7 @@ internal sealed class RoomToolsMenu : IDisposable
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
         loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
-        matchStatusHud = new MatchStatusHud(text, matchStatusSettings);
+        matchStatusHud = new MatchStatusHud(text, matchStatusSettings, toggleShortcut);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         minimap = new Minimap(minimapSettings);
         var pages = pageFactories.Select(build => build(text)).ToArray();
@@ -374,7 +374,7 @@ internal sealed class RoomToolsMenu : IDisposable
 
         string identity = RoomControls.HostRoom != null ? Text["statusHost"]
             : RoomAdmins.CanAdminRequest ? Text["statusAdmin"] : Text["statusPlayer"];
-        string roomName = RoomControls.PublicRoomName(room) ?? Text["roomUnnamed"];
+        string roomName = MatchStatusHud.DescribeRoomTitle(Text, room);
         string roomState = $"{roomName} · {MatchStatusHud.DescribeOccupancy(Text, room)}";
         string scene = Text[RoomControls.PhaseKey()];
         string sync = RoomControls.HostRoom != null ? Text["statusHostState"]
