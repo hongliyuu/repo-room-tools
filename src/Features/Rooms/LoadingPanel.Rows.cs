@@ -49,9 +49,9 @@ internal sealed partial class LoadingPanel : VisualElement
         bool suspected = delayed && !unconfirmed && entry?.SuspectedBottleneck == true;
         row.Stage.text = unconfirmed ? text["loadKickUnconfirmed"] : text[stage];
         row.Stage.tooltip = row.Stage.text;
-        row.Stage.style.color = unconfirmed || delayed ? Danger : waiting ? Muted : Positive;
-        row.Stage.style.backgroundColor = unconfirmed || delayed ? DangerBackground
-            : waiting ? WindowBackground : AccentBackground;
+        var (stageInk, stageBackground) = StageColors(stage, waiting);
+        row.Stage.style.color = unconfirmed || delayed ? Danger : stageInk;
+        row.Stage.style.backgroundColor = unconfirmed || delayed ? DangerBackground : stageBackground;
         row.Time.text = delayed && seconds is int elapsed ? text.Format(suspected ? "loadBottleneck" : "loadWaitLong", elapsed) : "";
         row.Time.tooltip = suspected ? text["loadBottleneckHint"] : row.Time.text;
         row.Time.style.color = suspected ? Warning : Danger;
@@ -71,6 +71,24 @@ internal sealed partial class LoadingPanel : VisualElement
         row.Kick.style.backgroundColor = canKick ? DangerBackground : WindowBackground;
         row.Kick.style.color = canKick ? Danger : Muted;
         SetControlEnabled(row.Kick, canKick);
+    }
+
+    // 按加载阶段配色，超时与未确认由调用处覆盖为红色。
+    private static (Color Ink, Color Background) StageColors(string stage, bool waiting)
+    {
+        switch (stage)
+        {
+            case "loadPending": return (Muted, WindowBackground);
+            case "loadAvatar": return (StageBlue, StageBlueBackground);
+            case "loadRooms": return (StagePurple, StagePurpleBackground);
+            case "loadEnemies": return (Warning, WarningBackground);
+            case "loadReady":
+            case "loadLocalReady":
+            case "midRunAwaitIntro": return (Positive, PositiveBackground);
+            case "loadConnected": return (Positive, AccentBackground);
+            case "loadAwaitingEntry": return (Muted, WindowBackground);
+            default: return waiting ? (Muted, WindowBackground) : (Muted, AccentBackground);
+        }
     }
 
     internal void Hide()

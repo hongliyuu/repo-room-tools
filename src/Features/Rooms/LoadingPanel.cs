@@ -185,7 +185,8 @@ internal sealed partial class LoadingPanel : VisualElement
             SetHeight(members.Count);
             count.text = text.Format("count", members.Count);
 
-            // 本地已生成角色才算真正进入对局；只在房间里但还没有角色的玩家单独计时。
+            // 加载屏期间生成器尚未建立时，房间成员不能算已进入加载，统一按等待加载计时。
+            bool loadingScreen = LoadingStatus.LoadingScreenVisible();
             var present = new HashSet<int>();
             foreach (var avatar in SemiFunc.PlayerGetAll())
                 if (avatar && avatar.photonView && avatar.photonView.OwnerActorNr != 0)
@@ -210,7 +211,7 @@ internal sealed partial class LoadingPanel : VisualElement
                     continue;
                 }
 
-                if (present.Contains(player.ActorNumber))
+                if (!loadingScreen && present.Contains(player.ActorNumber))
                 {
                     UpdateRow(index, player, player.NickName, "loadConnected", null);
                     memberFirstSeen.Remove(player.ActorNumber);
@@ -219,7 +220,8 @@ internal sealed partial class LoadingPanel : VisualElement
 
                 if (!memberFirstSeen.TryGetValue(player.ActorNumber, out float first))
                     memberFirstSeen[player.ActorNumber] = first = now;
-                UpdateRow(index, player, player.NickName, "loadAwaitingEntry", Mathf.FloorToInt(now - first));
+                UpdateRow(index, player, player.NickName,
+                    loadingScreen ? "loadPending" : "loadAwaitingEntry", Mathf.FloorToInt(now - first));
             }
         }
         else

@@ -28,6 +28,11 @@ internal static class UiStyle
     internal static readonly Color DangerBackground = new Color32(255, 239, 240, 255);
     internal static readonly Color Warning = new Color32(139, 66, 14, 255);
     internal static readonly Color WarningBackground = new Color32(255, 241, 220, 255);
+    // 加载阶段色：等待灰、角色蓝、房间紫、敌人橙、就绪绿。
+    internal static readonly Color StageBlue = new Color32(30, 64, 175, 255);
+    internal static readonly Color StageBlueBackground = new Color32(235, 242, 254, 255);
+    internal static readonly Color StagePurple = new Color32(109, 40, 217, 255);
+    internal static readonly Color StagePurpleBackground = new Color32(243, 232, 255, 255);
 
     internal static readonly Color DisabledInk = new Color32(100, 116, 139, 255);
     internal static readonly Color RedFill = new Color32(220, 38, 38, 255);
