@@ -124,24 +124,6 @@ internal sealed partial class LoadingPanel : VisualElement
         }, text.Format("kickPrompt", $"{row.Name.text} · #{player.ActorNumber}"));
     }
 
-    internal bool ShortcutHeld()
-    {
-        var binding = shortcut.Value;
-        if (!Application.isFocused || binding.MainKey == KeyCode.None)
-            return false;
-
-        var input = UnityInput.Current;
-        bool mainHeld = binding.MainKey is KeyCode.LeftAlt or KeyCode.RightAlt
-            ? input.GetKey(KeyCode.LeftAlt) || input.GetKey(KeyCode.RightAlt)
-            : input.GetKey(binding.MainKey);
-        if (!mainHeld)
-            return false;
-
-        foreach (var modifier in binding.Modifiers)
-            if (!input.GetKey(modifier))
-                return false;
-        return true;
-    }
 
     private static Label MakeReadout(string caption, int width)
     {

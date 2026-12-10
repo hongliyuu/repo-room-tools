@@ -52,8 +52,7 @@ internal sealed partial class RoomPage : VisualElement
 
     internal RoomPage(UiText text, ManualLogSource logger, VisualElement saves, LateJoining lateJoining,
         RoomActivity activity, MatchStatusSettings matchStatus, ConfigEntry<int> capacitySetting,
-        ShortcutCapture shortcutCapture,
-        ConfigEntry<KeyboardShortcut> rosterShortcut, ConfigEntry<bool> rosterEnabled, Action<string, bool> notify)
+        Action<string, bool> notify)
     {
         this.text = text;
         this.logger = logger;
@@ -207,25 +206,6 @@ internal sealed partial class RoomPage : VisualElement
                 RoomInventory.Instance?.SetDropOnLeave(current, enabled);
             RefreshJoiningRules(RoomControls.CurrentRoom);
         });
-
-        var display = AddJoinSection("roomInGameDisplay");
-
-        var shortcutField = shortcutCapture.CreateFixedField(text["roomRosterEnabled"], rosterShortcut, eitherAlt: true);
-        var rosterRow = MakeActionRow();
-        rosterRow.style.justifyContent = Justify.SpaceBetween;
-        rosterRow.style.minHeight = 42;
-        rosterRow.style.borderTopWidth = 1;
-        rosterRow.style.borderTopColor = Divider;
-        rosterRow.style.marginTop = 6;
-        AddCompactSwitch(rosterRow, text["roomRosterEnabled"], rosterEnabled.Value, enabled =>
-        {
-            rosterEnabled.Value = enabled;
-            shortcutCapture.Reset();
-            SetControlEnabled(shortcutField, enabled);
-        });
-        SetControlEnabled(shortcutField, rosterEnabled.Value);
-        rosterRow.Add(shortcutField);
-        display.AddContent(rosterRow);
 
         Tabs = new PageTabs(text["room"], (text["roomOverview"], scroll), (text["midRunJoining"], midRun),
             (text["matchStatusTab"], new MatchStatusPage(text, matchStatus)), (text["saves"], saves));

@@ -42,8 +42,6 @@ internal sealed class RoomToolsMenu : IDisposable
     private readonly ConfigEntry<bool> minimapLog;
     private readonly EnemyHealthSync enemyHealthSync;
     private readonly ConfigEntry<KeyboardShortcut> toggleShortcut;
-    private readonly ConfigEntry<KeyboardShortcut> rosterShortcut;
-    private readonly ConfigEntry<bool> rosterShortcutEnabled;
     private readonly ConfigEntry<string> languagePreference;
     private readonly ConfigEntry<string> themePreference;
     private readonly ConfigEntry<int> interfaceScale;
@@ -95,10 +93,6 @@ internal sealed class RoomToolsMenu : IDisposable
 
         toggleShortcut = config.Bind("Input", "ToggleMenu", new KeyboardShortcut(KeyCode.Insert),
             "Keyboard shortcut to open or close RoomTools.");
-        rosterShortcut = config.Bind("Input", "RoomRoster", new KeyboardShortcut(KeyCode.LeftAlt),
-            "Hold to show the loading and room player panel during gameplay.");
-        rosterShortcutEnabled = config.Bind("Input", "RoomRosterEnabled", true,
-            "Allow the shortcut to show the loading and room player panel during gameplay.");
         languagePreference = config.Bind("Interface", "Language", UiLanguage.Auto, new ConfigDescription(
             "RoomTools display language.", new AcceptableValueList<string>(UiLanguage.PreferenceIds)));
         themePreference = config.Bind("Interface", "Theme", UiTheme.Default.Key, new ConfigDescription(
@@ -124,7 +118,7 @@ internal sealed class RoomToolsMenu : IDisposable
     {
         var saves = new SaveSettingsPage(text, preventDeletion, restartAfterWipe);
         roomPage = new RoomPage(text, logger, saves, lateJoining, activity, matchStatusSettings, roomCapacity,
-            shortcutCapture, rosterShortcut, rosterShortcutEnabled, Notify);
+            Notify);
         roomPage.Tabs.Select(previous?.Tabs.Selected ?? 0);
         return roomPage;
     });
@@ -318,7 +312,7 @@ internal sealed class RoomToolsMenu : IDisposable
         UiStyle.Theme = theme;
         var text = Text = new UiText(language);
         shortcutCapture = new ShortcutCapture(text);
-        loadingPanel = new LoadingPanel(text, loadingStatus, rosterShortcut);
+        loadingPanel = new LoadingPanel(text, loadingStatus);
         matchStatusHud = new MatchStatusHud(text, matchStatusSettings, toggleShortcut);
         worldLabels = new WorldLabels(text, labelSettings, enemyHealthSync);
         minimap = new Minimap(minimapSettings, minimapLog, msg => logger.LogInfo(msg));
@@ -402,13 +396,8 @@ internal sealed class RoomToolsMenu : IDisposable
 
         bool gameplay = !window.IsOpen && !page && GameDirector.instance
             && GameDirector.instance.currentState is GameDirector.gameState.Main or GameDirector.gameState.Death;
-        bool waitingForOutro = !window.IsOpen && !page && RoomControls.HostRoom != null
-            && lateJoining.Progress.Exists(entry => entry.Stage == "midRunAwaitOutro");
-        bool rosterHeld = loadingPanel.ShortcutHeld();
-        bool expandRoster = (gameplay || waitingForOutro) && rosterShortcutEnabled.Value && rosterHeld
-            && RunManager.instance && RunManager.instance.levelCurrent && !SemiFunc.MenuLevel() && SemiFunc.NoTextInputsActive();
         // 加载看板独立于原版页面接管输入；只避开主窗口打开和失焦，避免点击被整列禁用。
-        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, expandRoster, Application.isFocused && !window.IsOpen,
+        loadingPanel.Refresh(RoomControls.CurrentRoom, lateJoining, Application.isFocused && !window.IsOpen,
             refreshRoom);
         UpdateLoadingCursor(loadingPanel.Interactive);
 

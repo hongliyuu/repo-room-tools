@@ -26,7 +26,6 @@ internal sealed partial class LoadingPanel : VisualElement
     private const int RowInset = 14;
     private readonly UiText text;
     private readonly LoadingStatus loading;
-    private readonly ConfigEntry<KeyboardShortcut> shortcut;
     private readonly Label title;
     private readonly Label count;
     private readonly VisualElement track;
@@ -44,11 +43,10 @@ internal sealed partial class LoadingPanel : VisualElement
     internal bool Visible => style.display == DisplayStyle.Flex;
     internal bool Interactive { get; private set; }
 
-    internal LoadingPanel(UiText text, LoadingStatus loading, ConfigEntry<KeyboardShortcut> shortcut)
+    internal LoadingPanel(UiText text, LoadingStatus loading)
     {
         this.text = text;
         this.loading = loading;
-        this.shortcut = shortcut;
         style.position = Position.Absolute;
         style.top = style.right = 18;
         style.width = 518;
@@ -121,10 +119,10 @@ internal sealed partial class LoadingPanel : VisualElement
         }
     }
 
-    internal void Refresh(Room? room, LateJoining lateJoining, bool expanded, bool allowInput, bool refreshRoster)
+    internal void Refresh(Room? room, LateJoining lateJoining, bool allowInput, bool refreshRoster)
     {
         bool hasProgress = loading.HasProgress;
-        if (!loading.CanShow && !expanded)
+        if (!loading.CanShow)
         {
             Hide();
             return;
@@ -210,7 +208,6 @@ internal sealed partial class LoadingPanel : VisualElement
                     memberFirstSeen.Remove(player.ActorNumber);
                     continue;
                 }
-
                 // 已有本地角色说明玩家已进入，不计时；只有缺角色的玩家才累计等待，避免全员超时。
                 if (present.Contains(player.ActorNumber))
                 {
