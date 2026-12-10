@@ -597,6 +597,7 @@ internal static class ChineseText
         ["loadObserved"] = "{0} 人 · 本机观测",
         ["loadRoomPlayers"] = "房间玩家",
         ["loadConnected"] = "已连接",
+        ["loadAwaitingEntry"] = "等待进入",
         ["loadLocalHost"] = "房主（自己）",
         ["loadRole"] = "身份",
         ["loadDistance"] = "距离",

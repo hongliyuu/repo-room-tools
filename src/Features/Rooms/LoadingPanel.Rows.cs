@@ -82,6 +82,7 @@ internal sealed partial class LoadingPanel : VisualElement
         ConfirmationOverlay.Dismiss(this);
         list.Clear();
         rows.Clear();
+        memberFirstSeen.Clear();
         list.scrollOffset = Vector2.zero;
         style.display = DisplayStyle.None;
     }

@@ -597,6 +597,7 @@ internal static class EnglishText
         ["loadObserved"] = "{0} players · Local view",
         ["loadRoomPlayers"] = "Room players",
         ["loadConnected"] = "Connected",
+        ["loadAwaitingEntry"] = "Waiting to enter",
         ["loadLocalHost"] = "Host (you)",
         ["loadRole"] = "Role",
         ["loadDistance"] = "Distance",

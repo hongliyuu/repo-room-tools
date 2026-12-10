@@ -35,6 +35,7 @@ internal sealed partial class LoadingPanel : VisualElement
     private readonly Dictionary<int, Row> rows = new();
     private readonly List<int> removed = new();
     private readonly List<Player> members = new();
+    private readonly Dictionary<int, float> memberFirstSeen = new();
     private Room? displayedRoom;
     private bool displayedLoading;
     private int memberCount;
@@ -183,12 +184,42 @@ internal sealed partial class LoadingPanel : VisualElement
 
             SetHeight(members.Count);
             count.text = text.Format("count", members.Count);
+
+            // 本地已生成角色才算真正进入对局；只在房间里但还没有角色的玩家单独计时。
+            var present = new HashSet<int>();
+            foreach (var avatar in SemiFunc.PlayerGetAll())
+                if (avatar && avatar.photonView && avatar.photonView.OwnerActorNr != 0)
+                    present.Add(avatar.photonView.OwnerActorNr);
+
+            float now = Time.unscaledTime;
+            var stale = new List<int>();
+            foreach (int actor in memberFirstSeen.Keys)
+                if (room.GetPlayer(actor, false) is not { IsInactive: false })
+                    stale.Add(actor);
+            foreach (int actor in stale)
+                memberFirstSeen.Remove(actor);
+
             for (int index = 0; index < members.Count; index++)
             {
                 var player = members[index];
                 var arrival = lateJoining.Progress.Find(progress => ReferenceEquals(progress.Player, player));
-                UpdateRow(index, player, player.NickName, arrival.Stage ?? "loadConnected",
-                    arrival.Player != null ? arrival.Seconds : null);
+                if (arrival.Player != null)
+                {
+                    UpdateRow(index, player, player.NickName, arrival.Stage, arrival.Seconds);
+                    memberFirstSeen.Remove(player.ActorNumber);
+                    continue;
+                }
+
+                if (present.Contains(player.ActorNumber))
+                {
+                    UpdateRow(index, player, player.NickName, "loadConnected", null);
+                    memberFirstSeen.Remove(player.ActorNumber);
+                    continue;
+                }
+
+                if (!memberFirstSeen.TryGetValue(player.ActorNumber, out float first))
+                    memberFirstSeen[player.ActorNumber] = first = now;
+                UpdateRow(index, player, player.NickName, "loadAwaitingEntry", Mathf.FloorToInt(now - first));
             }
         }
         else
