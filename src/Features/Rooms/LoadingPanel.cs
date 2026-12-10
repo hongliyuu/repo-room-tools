@@ -211,17 +211,18 @@ internal sealed partial class LoadingPanel : VisualElement
                     continue;
                 }
 
-                if (!loadingScreen && present.Contains(player.ActorNumber))
+                // 已有本地角色说明玩家已进入，不计时；只有缺角色的玩家才累计等待，避免全员超时。
+                if (present.Contains(player.ActorNumber))
                 {
-                    UpdateRow(index, player, player.NickName, "loadConnected", null);
+                    UpdateRow(index, player, player.NickName,
+                        loadingScreen ? "loadPending" : "loadConnected", null);
                     memberFirstSeen.Remove(player.ActorNumber);
                     continue;
                 }
 
                 if (!memberFirstSeen.TryGetValue(player.ActorNumber, out float first))
                     memberFirstSeen[player.ActorNumber] = first = now;
-                UpdateRow(index, player, player.NickName,
-                    loadingScreen ? "loadPending" : "loadAwaitingEntry", Mathf.FloorToInt(now - first));
+                UpdateRow(index, player, player.NickName, "loadAwaitingEntry", Mathf.FloorToInt(now - first));
             }
         }
         else
