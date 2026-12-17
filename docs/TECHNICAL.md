@@ -48,7 +48,6 @@ repo-room-tools/
 - 页面和功能交互放在对应的 `Features` 模块。搜索框、分类下拉、按钮状态、行高和窄窗规则等需要跨页一致的部分，由 `UI` 提供。物品、载具和怪物页面各自负责列表字段和操作。
 - 通过 C# 实现共用的按钮、页签和胶囊开关样式。在「设置 → 界面」的主题色系下拉框中切换浅蓝、青绿和雾紫，默认浅蓝。色系使用同一套控件尺寸与布局，样式随 `RoomTools.dll` 一起编译。
 - `PageTabs` 管理子页装卸，与生成页的类别切换共用 `TabStrip`。`ToggleFields` 提供开、关及同步未知三种胶囊外观。应用按钮、写入配置和权限判断由功能页和业务入口负责。
-- 样式参考工作区的 `D:\WorkSpace\repo\unity-ui-toolkit-design-system-main`。从 `Assets/DesignSystem/Resources/UI/Styles/DesignSystem/` 查看配色、尺寸及交互状态。 [上游设计系统](https://github.com/sinanata/unity-ui-toolkit-design-system)
 - `Controls/SidebarNavigation.cs` 管理左侧导航的选中态和紧凑模式。导航图标取自上游 MIT 图标集，转换为 PNG 后与许可证一起放在本仓库的 `assets/menu-icons/`，编译时嵌入 `RoomTools.dll`。
 - 菜单按功能登记页面和刷新操作。列表在对应页面显示时更新。房间同步、自动复活和存档检查点各自按照游戏条件运行。样板前先验证菜单的打开、切页、切语言和热重载。
 - 新版主面板和公共控件验证通过后，用「场上物品」样板检查实际业务交互，同时调整物品模块的职责。后续按功能把页面改版和结构调整一起推进。 [实施顺序](OPTIMIZATION.md#实施顺序)

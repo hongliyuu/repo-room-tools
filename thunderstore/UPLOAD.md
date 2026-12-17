@@ -4,12 +4,11 @@
 
 ## 1. 定版本号
 
-四处必须一致，漏一处包页就会显示旧版本：
+三处必须一致，漏一处包页就会显示旧版本：
 
 - `thunderstore/manifest.json` 的 `version_number`
 - `src/Plugin/RoomToolsPlugin.cs` 的 `PluginVersion`
 - `assets/changelog.json` 第一条的 `version`
-- `README.md` 第一段正文里的「当前版本 `x.y.z`」与 `currently \`x.y.z\``
 
 ## 2. 更新文档与更新日志
 

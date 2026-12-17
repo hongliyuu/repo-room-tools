@@ -1,7 +1,7 @@
 {
   "name": "RoomTools",
   "version_number": "0.1.2",
-  "website_url": "",
+  "website_url": "https://github.com/hongliyuu/repo-room-tools",
   "description": "Host tools and room management for R.E.P.O. Manage players, late joins, saves, levels, and items. Press Insert to open. R.E.P.O. 房主与房间管理工具。",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2305"

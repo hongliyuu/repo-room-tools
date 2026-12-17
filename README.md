@@ -1,9 +1,9 @@
 # RoomTools
 
-R.E.P.O. 房主工具与房间管理模组，当前版本 `0.1.2`。按 `Insert` 打开面板。  
-Host tools and room management for R.E.P.O., currently `0.1.2`. Press `Insert` to open.
+R.E.P.O. 房主工具与房间管理模组。按 `Insert` 打开面板。  
+Host tools and room management for R.E.P.O. Press `Insert` to open the panel.
 
-**QQ 游戏交流群 235823110** · QQ community for game discussion and mod feedback.
+项目地址 / Source: https://github.com/hongliyuu/repo-room-tools
 
 ## 中文
 
@@ -46,6 +46,10 @@ BepInEx/config/hongliyuu.roomtools.cfg
 
 诊断日志默认关闭。在「设置 → 日志」中打开后，加载性能、加载面板、中途加入与装备链路的记录会写入 BepInEx 本地日志，便于排查问题。
 
+### 问题反馈
+
+遇到问题或有建议，请到 [GitHub Issues](https://github.com/hongliyuu/repo-room-tools/issues) 提交。附上 RoomTools 版本、BepInEx 版本、复现步骤和相关日志；日志可在「设置 → 日志」开启诊断日志后获取。
+
 ---
 
 ## English
@@ -86,3 +90,14 @@ BepInEx/config/hongliyuu.roomtools.cfg
 Language, theme, UI scale, shortcuts and feature toggles can be changed in game. The last version whose changelog you opened is stored in the same file.
 
 Diagnostic logging is off by default. Enable it under Settings → Logs to write loading, panel, late-join and equipment records to the local BepInEx log.
+
+### Report an issue
+
+Report bugs and suggestions on [GitHub Issues](https://github.com/hongliyuu/repo-room-tools/issues). Include the RoomTools version, BepInEx version, steps to reproduce and relevant logs; enable diagnostic logging under Settings → Logs to collect them.
+
+---
+
+## 许可 / License
+
+本项目代码采用 [MIT 许可证](LICENSE)；菜单图标来自上游 MIT 图标集，许可见 [`assets/menu-icons/LICENSE`](assets/menu-icons/LICENSE)。  
+Code is licensed under [MIT](LICENSE); menu icons are from an upstream MIT icon set, see [`assets/menu-icons/LICENSE`](assets/menu-icons/LICENSE).
