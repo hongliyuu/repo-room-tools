@@ -19,6 +19,10 @@
             {
               "zh": "移除局内按住快捷键呼出的加载与房间玩家面板，以及相关开关和快捷键配置；左下角对局状态面板保留。",
               "en": "Removed the in-game shortcut-held loading and room player panel, along with its toggle and shortcut settings. The lower-left match status panel remains."
+            },
+            {
+              "zh": "项目开源，代码采用 MIT 许可；可在 GitHub 查看源码并通过 Issues 反馈问题。",
+              "en": "RoomTools is now open source under the MIT license; browse the source and report issues on GitHub."
             }
           ]
         },
