@@ -1,6 +1,43 @@
 {
   "entries": [
     {
+      "version": "0.2.0",
+      "date": "2026-12-17",
+      "sections": [
+        {
+          "kind": "added",
+          "items": [
+            {
+              "zh": "小地图诊断日志开关，设置可持久化，便于排查关卡内小地图不显示的原因。",
+              "en": "Toggleable minimap diagnostic logging with a persisted setting, to help diagnose why the minimap does not show in a level."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "zh": "移除局内按住快捷键呼出的加载与房间玩家面板，以及相关开关和快捷键配置；左下角对局状态面板保留。",
+              "en": "Removed the in-game shortcut-held loading and room player panel, along with its toggle and shortcut settings. The lower-left match status panel remains."
+            }
+          ]
+        },
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "zh": "加载屏：房间玩家未进入时不再显示已连接，按加载阶段区分状态并分色。",
+              "en": "Loading screen: players who have not entered no longer appear as connected; statuses are distinguished and colour-coded by loading stage."
+            },
+            {
+              "zh": "加载屏仅对缺角色的玩家计时，避免全员超时。",
+              "en": "The loading screen only counts players missing an avatar, avoiding a timeout for everyone."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.1.2",
       "date": "2026-12-09",
       "sections": [
