@@ -85,4 +85,21 @@ internal sealed partial class PlayerAbilities
     {
         private static bool Prefix(float __0, PlayerTumble __instance) => __0 <= 0f || !Immune(__instance);
     }
+
+    private static bool suppressHurtImpulse;
+
+    // 爆炸等受击击退在原版倒地被拦下后会改走 PlayerController.ForceImpulse，无僵直期间一并拦截。
+    [HarmonyPatch(typeof(HurtCollider), "PlayerHurt")]
+    private static class NoStaggerHurtCollider
+    {
+        private static void Prefix() => suppressHurtImpulse = true;
+        private static void Finalizer() => suppressHurtImpulse = false;
+    }
+
+    [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.ForceImpulse))]
+    private static class NoStaggerImpulse
+    {
+        private static bool Prefix(PlayerController __instance) => !suppressHurtImpulse
+            || instance?.IsStaggerImmune(__instance.playerAvatarScript) != true;
+    }
 }

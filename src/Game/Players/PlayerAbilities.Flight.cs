@@ -28,11 +28,11 @@ internal sealed partial class PlayerAbilities
         if (instance != this)
             return;
         flightInput = canReadInput;
-        if (flying && (flying != PlayerController.instance || !CanFly))
+        if (flying && (!FlightEnabledValue || flying != PlayerController.instance || !CanFly))
             StopFlight();
     }
 
-    // 进入飞行时当帧请求解除倒地并接管本地刚体，再次触发时恢复原来的物理设置。
+    // 开关开启后才允许用快捷键进入飞行；进入时当帧请求解除倒地并接管本地刚体，再次触发时恢复原来的物理设置。
     internal bool ToggleFlight()
     {
         if (IsFlying)
@@ -40,7 +40,7 @@ internal sealed partial class PlayerAbilities
             StopFlight();
             return true;
         }
-        if (!CanFly)
+        if (!FlightEnabledValue || !CanFly)
             return false;
         flying = PlayerController.instance;
         var avatar = flying.playerAvatarScript;

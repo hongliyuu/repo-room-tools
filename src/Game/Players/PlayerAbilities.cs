@@ -15,6 +15,7 @@ internal sealed partial class PlayerAbilities
         Stamina = config.Bind("PlayerAbilities", "UnlimitedStamina", false);
         Invincible = config.Bind("PlayerAbilities", "Invincible", false);
         NoStagger = config.Bind("PlayerAbilities", "NoStagger", false);
+        FlightEnabled = config.Bind("PlayerAbilities", "FlightEnabled", false);
         FlightShortcut = config.Bind("Input", "ToggleFlight", new KeyboardShortcut(KeyCode.H));
         sync = new PlayerAbilitySync(Stamina, Invincible, NoStagger);
     }
@@ -22,7 +23,18 @@ internal sealed partial class PlayerAbilities
     private ConfigEntry<bool> Stamina { get; }
     private ConfigEntry<bool> Invincible { get; }
     private ConfigEntry<bool> NoStagger { get; }
+    private ConfigEntry<bool> FlightEnabled { get; }
     internal bool NoStaggerValue => NoStagger.Value;
+    internal bool FlightEnabledValue => FlightEnabled.Value;
+    internal bool SetFlightEnabled(bool enabled)
+    {
+        if (!CanConfigure)
+            return false;
+        FlightEnabled.Value = enabled;
+        if (!enabled)
+            StopFlight();
+        return true;
+    }
     internal bool SetNoStagger(bool enabled)
     {
         if (!CanConfigure)
@@ -77,6 +89,8 @@ internal sealed partial class PlayerAbilities
         harmony.PatchAll(typeof(NoStaggerTumbleStun));
         harmony.PatchAll(typeof(NoStaggerTumbleOverride));
         harmony.PatchAll(typeof(NoStaggerTumbleOverrideTime));
+        harmony.PatchAll(typeof(NoStaggerHurtCollider));
+        harmony.PatchAll(typeof(NoStaggerImpulse));
         sync.Install();
         instance = this;
     }

@@ -45,19 +45,19 @@ internal sealed class LocalAbilitiesPage : VisualElement
         });
         noStagger.tooltip = text["playerNoStaggerHint"];
 
-        var flightRow = new ShortcutToggleRow(text["playerFlightToggle"], false, enabled =>
+        var flightRow = new ShortcutToggleRow(text["playerFlightToggle"], abilities.FlightEnabledValue, enabled =>
         {
-            if (enabled == abilities.IsFlying)
+            if (enabled == abilities.FlightEnabledValue)
                 return;
-            bool changed = abilities.ToggleFlight();
+            bool changed = abilities.SetFlightEnabled(enabled);
             notify(text[changed
-                ? abilities.IsFlying ? "playerFlightStarted" : "playerFlightStopped"
+                ? enabled ? "playerFlightStarted" : "playerFlightStopped"
                 : "playerActionUnavailable"], changed);
             Refresh();
         }, text["settingsShortcuts"], shortcutCapture.CreateFixedField(text["playerFlightShortcut"], abilities.FlightShortcut));
         card.AddContent(flightRow);
         flight = flightRow.Toggle;
-        flight.tooltip = text["playerFlightProtection"] + "\n" + text["playerFlightControls"];
+        flight.tooltip = text["playerFlightControls"] + "\n" + text["playerFlightProtection"];
 
         Refresh();
         RegisterCallback<AttachToPanelEvent>(_ => Refresh());
@@ -73,13 +73,13 @@ internal sealed class LocalAbilitiesPage : VisualElement
         SetSwitchValue(stamina, values?.Stamina);
         SetSwitchValue(invincible, values?.Invincible);
         SetSwitchValue(noStagger, abilities.NoStaggerValue);
-        SetSwitchValue(flight, abilities.IsFlying);
+        SetSwitchValue(flight, abilities.FlightEnabledValue);
 
         bool canEdit = abilities.CanConfigure && values.HasValue;
         SetControlEnabled(stamina, canEdit && !abilities.StaminaAssigned);
         SetControlEnabled(invincible, canEdit && !abilities.InvincibleAssigned);
         SetControlEnabled(noStagger, abilities.CanConfigure);
-        SetControlEnabled(flight, abilities.IsFlying || abilities.CanFly);
+        SetControlEnabled(flight, abilities.CanConfigure);
     }
 
     private void SetAbility(bool staminaAbility, bool value)
